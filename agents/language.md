@@ -106,6 +106,13 @@ this file can do
   other resolved more than 100 deep, each naming a type the next one
   inherits, are an error rather than a stack overflow (decided 2026-10-01);
   no real program comes near it.
+- **Code nested more than 512 levels deep is an error** (SF 5), rather than a
+  stack overflow, and the rest of its file is not read (decided 2026-11-27).
+  Every type, member, statement and value written inside another is one level
+  deeper, and so is each link of a chain, such as each `.Next` of
+  `a.Next.Next`, each `+ x` of `a + x + x`, each `else if`, each `[]` of an
+  array type and each name of `A.B.C`. So a nested call costs two levels, its
+  link and its argument. Ordinary code stays far below the limit.
 
 ## Member syntax
 
@@ -190,6 +197,17 @@ which takes the record by value, and a static constructor (decided 2026-09-30).
 Only that `: this(...)` is written is checked yet, not where the chain ends.
 Nothing else of C#'s records exists yet: no `Equals`, `ToString`, `Deconstruct`
 or `with`.
+
+**Record structures** are C#'s record structs (owner, 2026-11-27):
+`record struct Point(int X, int Y)`, and `readonly record struct`. `record
+class` is the long form of `record`. A record structure's positional
+parameters become public properties with `get` and `set`, or `get` and `init`
+in a readonly one, by the same rules as a record class's. It may list only
+interfaces, so it passes no base arguments. Every constructor it declares but
+a static one runs another first with `: this(...)`: a record structure has no
+copy constructor, its values being copied anyway, so one taking the structure
+by value has to as well. As for record classes, nothing else of C#'s exists
+yet.
 
 **Hiding** is C#'s, `new` modifier included (added 2026-09-29): a member with the
 name of an inherited one hides it, and is to be written `new` to say that is
@@ -307,6 +325,11 @@ access, events, iterators, what may be thrown and caught.
   still wraps. Confirmed by the owner on 2026-10-01, casts included, so
   `(byte)300` is an error: a constant out of its target type's range is
   always one, and there is neither `checked` nor `unchecked` for now.
+  **Decimal constants are the exception** (owner, 2026-11-27): they are
+  folded exactly as the runtime computes them, so dividing by zero gives an
+  infinity or NaN, overflow an infinity and underflow zero, with no error,
+  where C# reports CS0020 and CS0463. The library's `decimal.NaN` and
+  infinities are constants written that way, as `0m / 0m` and `1m / 0m`.
 - **Flow analysis** is C#'s: a local read before it is surely assigned, an
   `out` parameter left unassigned, a path which does not return a value, and a
   `switch` section falling through are errors, and unreachable code is a
@@ -440,9 +463,35 @@ Decimal     E    E     E     E      E     E      E     E      E    -
 Boxing and unboxing are the exception: they are rules of the language, as in C#,
 and are declared nowhere.
 
+Two rules make up for `int` not converting to `decimal` implicitly, both the
+owner's on 2026-11-27, and both KGVL's own, since C# needs neither:
+
+- **A constant of an integer type converts implicitly to `decimal` when the
+  decimal holds its value exactly**, within its 9 digits, as a constant `int`
+  converts implicitly to a smaller integer type when its value fits. So
+  `decimal price = 5;` and `price * 2` need no cast, while
+  `(decimal)1234567891` does, and so does a variable of type `int`.
+- **Choosing between operators or overloads, an integer type is a better
+  conversion target than `decimal`.** C# prefers `int + int` for `byte + byte`
+  because `int` converts implicitly to `decimal`; without that, both `int +
+  int` and `decimal + decimal` would apply equally, and every operator on the
+  8 and 16 bit integers and `char` would be ambiguous. With it, `byte + byte`
+  is `int + int`, as in C#, and `F(int)` is chosen over `F(decimal)` for a
+  `byte`.
+
+With no binary floating point, and `long` and `ulong` reaching `decimal` only by
+a cast, some operators C# has find none in KGVL: `long + ulong` and `int + ulong`
+are errors, where C# picks among float, double and decimal and reports them
+ambiguous; and `decimal + int` of a variable needs a cast, as `price * 2` of a
+constant does not.
+
 **`const`** follows C#: on fields and locals, with a value fixed at compile time
 of a primitive, string or enum type, and implicitly static. The value is
-required, and a `const` without one is a parse error.
+required, and a `const` without one is a parse error. Constant strings joined
+with `+` or compared are constants, as in C#. String's `+` and `!=` are written in
+KGVL by the library, but the compiler knows them as C#'s predefined operators, so
+they are found as C# finds its own, as `object + null` shows: it joins, as in C#,
+though neither operand is a string.
 
 **Static abstract and static virtual interface members** follow C#, including
 operators declared in interfaces, so the library can offer C#'s generic maths
@@ -531,14 +580,15 @@ inputs, everything lands within **1 to 5 units in the last place**, except:
 - `Pow` with a fractional exponent goes through a 9-digit logarithm, so a large
   result eats the low digits of the fraction — about `1e-7` relative for results
   near `1e30`.
-- **`%` is wrong, not merely imprecise.** It computes `a - b * Truncate(a / b)`
-  with every step rounded to 9 digits, so the remainder loses its low digits
-  whenever `b` times the quotient needs more than 9, and a quotient that rounds
-  up across a whole number breaks it outright: `8.99999999 % 3` gives
-  `-0.00000001`. An exact remainder, one digit of long division per unit of
-  exponent difference, is the fix.
-- `Pow` decides the sign of a negative base with `% 2`, so it inherits that bug:
-  integer powers of `1e9` and above can come out with the wrong sign.
+
+**`%` is exact** (fixed on 2026-11-27), as C#'s is, with the sign of the
+dividend. Two values are whole numbers of the smaller one's unit, so their
+remainder always fits nine digits: it is `(A × 10^d) mod B` of the mantissas,
+`d` being the difference of the exponents. It is worked out one digit of long
+division per unit of `d` up to 64, and past that by raising ten to the power `d`
+by squaring, so even the widest difference, about two billion, costs about
+thirty multiplications modulo `B`, each done by doubling. `Pow` takes a negative
+base's sign from the power's units digit.
 
 `TwoIntDecimal` is a **specification of the runtime's arithmetic**, executable in
 C# so it can be tested, not merely a convenience type for the compiler's own use.

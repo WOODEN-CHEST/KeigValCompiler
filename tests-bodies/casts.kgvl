@@ -1,0 +1,66 @@
+/* Casts and type tests the resolution stage has to accept, since C# accepts them: casts of constants which fit,
+ * folded as C# folds them, a decimal truncated towards zero and an integer made a decimal rounded to its nine digits
+ * by a cast; casts between numeric types and enums, through references, boxing and unboxing, Nullables and
+ * user-defined operators, of null and "default"; and "is" and "as" where only running the code can tell, between
+ * classes, interfaces, structures, Nullables and generic parameters, which C# gives no warning about. */
+
+namespace Casts;
+
+public enum Color { Red, Green }
+public interface IShape { }
+public class Animal { }
+public class Dog : Animal { }
+public struct Point : IShape { }
+
+public struct Meters
+{
+    public static explicit operator Meters(int value) => default;
+    public static explicit operator int(Meters value) => 0;
+}
+
+public class Casting
+{
+    public const int Truncated = (int)3.5m;
+    public const decimal Rounded = (decimal)1234567891;
+    public const long Widened = (long)5;
+    public const int Narrowed = (int)5L;
+    public const char Letter = (char)65;
+    public const int Code = (int)'A';
+    public const Color Third = (Color)2;
+    public const int GreenValue = (int)Color.Green;
+
+    public void Run(object obj, Animal animal, long big, int whole, Meters meters, int? maybe, IShape shape,
+        Point point)
+    {
+        Dog dog = (Dog)animal;
+        object boxed = (object)5;
+        int unboxed = (int)obj;
+        int narrowed = (int)big;
+        byte small = (byte)whole;
+        Meters fromInt = (Meters)whole;
+        int fromMeters = (int)meters;
+        int fromMaybe = (int)maybe;
+        int? wrapped = (int?)5;
+        Point unboxedPoint = (Point)shape;
+        Color fromDecimal = (Color)3.5m;
+        string text = (string)null;
+        int zero = (int)default;
+        bool isDog = animal is Dog;
+        bool isShape = obj is IShape;
+        bool isValue = maybe is int;
+        bool isPoint = shape is Point;
+        string? asText = obj as string;
+        Dog? asDog = animal as Dog;
+        int? asNumber = obj as int?;
+        object asObject = point as object;
+    }
+}
+
+public class Generic<T>
+{
+    public void Run(T value)
+    {
+        bool isText = value is string;
+        string? asText = value as string;
+    }
+}

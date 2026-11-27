@@ -1,0 +1,46 @@
+/* Default values of parameters the resolution stage has to accept, since C# accepts them: constants of the
+ * parameter's type, or converting to it by the language's own implicit conversions (numeric ones, a constant's to a
+ * smaller integer type, an integer constant to decimal, zero to an enum, a value to a Nullable of a built-in type or
+ * an enum, null to a reference type or a Nullable), constants made by operators from others, strings concatenated,
+ * "default" alone and with a type, a structure's default, null cast to a Nullable, a reference type's null cast to
+ * another, and a generic parameter's default; on functions, constructors, a record's parameters, indexers and
+ * delegates, naming constants of the types around them. */
+
+namespace Defaults;
+
+public struct Point { public int X; }
+public enum Color { Red = 1, Green = 2 }
+public class Animal { }
+public class Dog : Animal { }
+
+public class Defaults
+{
+    public const int Limit = 10;
+    public const string Name = "name";
+
+    public void Numbers(int a = 5, long b = 5, decimal c = 5, int? d = 5, ubyte e = 7, decimal f = 1.5,
+        decimal g = 5L, int h = 'a', long i = Limit, ubyte j = Limit) { }
+    public void Enums(Color a = Color.Green, Color b = 0, Color c = (Color)1, Color d = Color.Red | Color.Green,
+        Color? e = Color.Red, Color? f = default(Color)) { }
+    public void Nulls(string a = null, object b = null, Animal c = null, int? d = null, Point? e = null,
+        int? f = (int?)null, long? g = (int?)null) { }
+    public void References(string a = "text", Animal b = (Dog)null, object c = (Animal)null,
+        string d = (string)null) { }
+    public void Defaulted(int a = default, Animal b = default, Point c = default, Point d = default(Point),
+        int? e = default(int), int? f = default(int?), Point? g = default, string h = default(string)) { }
+    public void Constants(int a = Limit + 1, string b = "a" + "b", bool c = "a" != "b", int d = -Limit,
+        string e = Name + "s", int f = (5 > 3) ? Limit : 0, string g = true ? "x" : null, int h = (int)Color.Green) { }
+    public void Generic<T>(T a = default, T b = default(T)) { }
+}
+
+public delegate void Callback(int a = 5, string b = "text");
+public record Entry(int Count = Defaults.Limit, string Text = "a" + "b");
+
+public class Indexed
+{
+    public const int Start = 0;
+
+    public int this[int a, int b = Start, string c = null] => 0;
+    public Indexed(int a = Start) { }
+    public delegate void Nested(int a = Start);
+}

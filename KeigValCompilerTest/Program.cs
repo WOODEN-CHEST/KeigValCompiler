@@ -30,6 +30,7 @@ internal class Program
             new TypeModelTester(Library, Path.Combine(Root, "KeigValCompilerTest", "TypeModel")),
             new BaseListDepthTester(Library),
             new ConstantDepthTester(Library),
+            new NestingDepthTester(Library),
             new TwoIntDecimalTester()
         };
 

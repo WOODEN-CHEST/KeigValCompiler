@@ -111,9 +111,21 @@ internal sealed class ConversionClassifier
         return Conversion.None;
     }
 
+    /* The conversion between two types which is no user-defined one, implicit if there is one, else explicit:
+     * what "is" and "as" go by, which take no user-defined conversion into account, as in C#. */
+    internal Conversion ClassifyBuiltIn(SemanticType source, SemanticType target)
+    {
+        ArgumentNullException.ThrowIfNull(source, nameof(source));
+        ArgumentNullException.ThrowIfNull(target, nameof(target));
+
+        Conversion Implicit = ClassifyStandardImplicit(source, target);
+        return Implicit.DoesExist ? Implicit : ClassifyExplicitBuiltIn(source, target);
+    }
+
     /* Whether a constant of one type has an implicit conversion to another when its value fits: an int to a
-     * smaller integer type, or to uint or ulong, or a long to ulong. As in C#, a constant which does not fit is
-     * reported as not fitting, rather than as needing a cast, when its type and the target are such a pair. */
+     * smaller integer type, or to uint or ulong, or a long to ulong, and, KGVL's own, an int, uint, long or ulong
+     * to decimal (owner, 2026-11-27). As in C#, a constant which does not fit is reported as not fitting, rather
+     * than as needing a cast, when its type and the target are such a pair. */
     internal bool IsConstantConvertible(SemanticType source, SemanticType target)
     {
         ArgumentNullException.ThrowIfNull(source, nameof(source));
@@ -121,6 +133,11 @@ internal sealed class ConversionClassifier
 
         LibraryType? Source = NumericTypes.GetLibraryType(source);
         LibraryType? Target = NumericTypes.GetLibraryType(target);
+        if ((Target == LibraryTypes.Decimal) && ((Source == LibraryTypes.Int32) || (Source == LibraryTypes.UInt32)
+            || (Source == LibraryTypes.Int64) || (Source == LibraryTypes.UInt64)))
+        {
+            return true;
+        }
         if (Source == LibraryTypes.Int32)
         {
             return (Target == LibraryTypes.Int8) || (Target == LibraryTypes.UInt8)
@@ -137,6 +154,61 @@ internal sealed class ConversionClassifier
 
         IsNullable(type, out SemanticType? Underlying);
         return Underlying;
+    }
+
+    /* The interfaces a generic parameter is constrained to, directly or through the generic parameters it is
+     * constrained to, and when asked for, every interface those derive from. */
+    internal List<DeclaredType> GetConstraintInterfaces(GenericParameterType parameter, bool isWithBases)
+    {
+        ArgumentNullException.ThrowIfNull(parameter, nameof(parameter));
+
+        List<DeclaredType> Interfaces = new();
+        HashSet<GenericTypeParameter> Followed = new(ReferenceEqualityComparer.Instance);
+        Queue<GenericTypeParameter> ToFollow = new(new GenericTypeParameter[] { parameter.Parameter });
+        while (ToFollow.Count > 0)
+        {
+            GenericTypeParameter Current = ToFollow.Dequeue();
+            if (!Followed.Add(Current))
+            {
+                continue;
+            }
+            foreach (SemanticType Constraint in _context.Constraints.GetTypeConstraints(Current))
+            {
+                if (Constraint is GenericParameterType Other)
+                {
+                    ToFollow.Enqueue(Other.Parameter);
+                }
+                else if (Constraint is DeclaredType { Declaration: PackInterface } Interface)
+                {
+                    Interfaces.Add(Interface);
+                    if (isWithBases)
+                    {
+                        Interfaces.AddRange(_context.Hierarchy.GetInterfaces(Interface));
+                    }
+                }
+            }
+        }
+        return Interfaces.Distinct().ToList();
+    }
+
+    /* A structure or an enum, but not a Nullable, or a generic parameter constrained to be a structure. */
+    internal bool IsNonNullableValueType(SemanticType type)
+    {
+        ArgumentNullException.ThrowIfNull(type, nameof(type));
+
+        return _context.Hierarchy.IsValueType(type) && !IsNullable(type, out _);
+    }
+
+    /* The class a generic parameter's constraints make it derive from: the one of the classes it is constrained
+     * to, directly or through other generic parameters, which derives from all the others, or null when it is
+     * constrained to none, which leaves object. */
+    internal DeclaredType? GetEffectiveBaseClass(GenericParameterType parameter)
+    {
+        ArgumentNullException.ThrowIfNull(parameter, nameof(parameter));
+
+        IReadOnlyList<DeclaredType> Classes = _context.Hierarchy.GetConstraintClasses(parameter.Parameter);
+        return Classes.FirstOrDefault(candidate => Classes.All(
+            other => _context.Hierarchy.IsSameOrDerivedClass(candidate, other)));
     }
 
 
@@ -184,6 +256,13 @@ internal sealed class ConversionClassifier
         if (value.Kind != ConstantValueKind.Integer)
         {
             return Conversion.None;
+        }
+        /* An integer constant converts to decimal when the decimal holds it exactly (owner, 2026-11-27); those of
+         * the integer types which convert to decimal implicitly anyway never get here. */
+        if (NumericTypes.IsInteger(source) && NumericTypes.IsLibraryType(target, LibraryTypes.Decimal))
+        {
+            return NumericTypes.TryGetExactDecimal(value.Integer, out _) ? Conversion.ImplicitConstant
+                : Conversion.None;
         }
         if (IsConstantConvertible(source, target) && NumericTypes.IsInRange(value.Integer,
             NumericTypes.GetLibraryType(target)!))
@@ -594,39 +673,6 @@ internal sealed class ConversionClassifier
         holders.AddRange(Added.Where(added => !holders.Any(holder => holder.Holder.Equals(added.Holder))));
     }
 
-    /* The interfaces a generic parameter is constrained to, directly or through the generic parameters it is
-     * constrained to, and when asked for, every interface those derive from. */
-    private List<DeclaredType> GetConstraintInterfaces(GenericParameterType parameter, bool isWithBases)
-    {
-        List<DeclaredType> Interfaces = new();
-        HashSet<GenericTypeParameter> Followed = new(ReferenceEqualityComparer.Instance);
-        Queue<GenericTypeParameter> ToFollow = new(new GenericTypeParameter[] { parameter.Parameter });
-        while (ToFollow.Count > 0)
-        {
-            GenericTypeParameter Current = ToFollow.Dequeue();
-            if (!Followed.Add(Current))
-            {
-                continue;
-            }
-            foreach (SemanticType Constraint in _context.Constraints.GetTypeConstraints(Current))
-            {
-                if (Constraint is GenericParameterType Other)
-                {
-                    ToFollow.Enqueue(Other.Parameter);
-                }
-                else if (Constraint is DeclaredType { Declaration: PackInterface } Interface)
-                {
-                    Interfaces.Add(Interface);
-                    if (isWithBases)
-                    {
-                        Interfaces.AddRange(_context.Hierarchy.GetInterfaces(Interface));
-                    }
-                }
-            }
-        }
-        return Interfaces.Distinct().ToList();
-    }
-
     /* For an implicit conversion, the source itself if an operator converts from it, or else the type which
      * the source types of all the operators encompass. */
     private SemanticType? GetImplicitMostSpecificSource(List<UserDefinedCandidate> candidates,
@@ -775,12 +821,6 @@ internal sealed class ConversionClassifier
         return underlying != null;
     }
 
-    /* A structure or an enum, but not a Nullable, or a generic parameter constrained to be a structure. */
-    private bool IsNonNullableValueType(SemanticType type)
-    {
-        return _context.Hierarchy.IsValueType(type) && !IsNullable(type, out _);
-    }
-
     private bool IsReferenceType(SemanticType type)
     {
         return _context.Hierarchy.IsReferenceType(type);
@@ -806,15 +846,5 @@ internal sealed class ConversionClassifier
     private bool IsNullLiteral(BoundExpression value)
     {
         return (value is BoundLiteral) && (value.ConstantValue?.Kind == ConstantValueKind.Null);
-    }
-
-    /* The class a generic parameter's constraints make it derive from: the one of the classes it is constrained
-     * to, directly or through other generic parameters, which derives from all the others, or null when it is
-     * constrained to none, which leaves object. */
-    private DeclaredType? GetEffectiveBaseClass(GenericParameterType parameter)
-    {
-        IReadOnlyList<DeclaredType> Classes = _context.Hierarchy.GetConstraintClasses(parameter.Parameter);
-        return Classes.FirstOrDefault(candidate => Classes.All(
-            other => _context.Hierarchy.IsSameOrDerivedClass(candidate, other)));
     }
 }

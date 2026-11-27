@@ -185,7 +185,7 @@ internal class ModifierChecker : IPackResolver
                 | PackMemberModifiers.Sealed | PackMemberModifiers.Record | PackMemberModifiers.BuiltIn,
             PackClass => PackMemberModifiers.Abstract | PackMemberModifiers.Sealed | PackMemberModifiers.Static
                 | PackMemberModifiers.BuiltIn,
-            PackStruct => PackMemberModifiers.Readonly | PackMemberModifiers.BuiltIn,
+            PackStruct => PackMemberModifiers.Readonly | PackMemberModifiers.Record | PackMemberModifiers.BuiltIn,
             _ => PackMemberModifiers.None
         };
     }

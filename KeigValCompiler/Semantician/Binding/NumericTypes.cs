@@ -58,4 +58,94 @@ internal static class NumericTypes
     {
         return (type as DeclaredType)?.LibraryType;
     }
+
+    /* The decimal holding an integer exactly, which one does when the integer has at most nine significant
+     * digits, its trailing zeros going into the exponent, as 1000000000000 does; false when it has more. An
+     * integer constant converts implicitly to decimal only then (owner, 2026-11-27). Compiler side only. */
+    internal static bool TryGetExactDecimal(Int128 value, out TwoIntDecimal dec)
+    {
+        Int128 Digits = Int128.Abs(value);
+        int TrailingZeros = 0;
+        while ((Digits != 0) && ((Digits % 10) == 0))
+        {
+            Digits /= 10;
+            TrailingZeros++;
+        }
+
+        if (Digits > TwoIntDecimal.MAX_MANTISSA)
+        {
+            dec = TwoIntDecimal.Zero;
+            return false;
+        }
+        int Mantissa = (int)Digits;
+        dec = TwoIntDecimal.FromComponents((value < 0) ? -Mantissa : Mantissa,
+            TrailingZeros + TwoIntDecimal.MANTISSA_EXPONENT);
+        return true;
+    }
+
+    /* The decimal nearest to an integer, as the runtime converts one: rounded half away from zero to nine
+     * significant digits, which the first digit dropped decides. Compiler side only. */
+    internal static TwoIntDecimal ToDecimal(Int128 value)
+    {
+        if (TryGetExactDecimal(value, out TwoIntDecimal Exact))
+        {
+            return Exact;
+        }
+
+        Int128 Magnitude = Int128.Abs(value);
+        int DroppedCount = 0;
+        Int128 LastDropped = 0;
+        while (Magnitude > TwoIntDecimal.MAX_MANTISSA)
+        {
+            LastDropped = Magnitude % 10;
+            Magnitude /= 10;
+            DroppedCount++;
+        }
+        if (LastDropped >= 5)
+        {
+            /* At most MANTISSA_LIMIT, which FromComponents takes back to nine digits. */
+            Magnitude++;
+        }
+        int Mantissa = (int)Magnitude;
+        return TwoIntDecimal.FromComponents((value < 0) ? -Mantissa : Mantissa,
+            DroppedCount + TwoIntDecimal.MANTISSA_EXPONENT);
+    }
+
+    /* A decimal's integer part, truncated towards zero as the runtime's conversions to integers do; false for NaN,
+     * the infinities, and an integer part past every integer type's range, which no conversion can keep. Compiler
+     * side only. */
+    internal static bool TryGetTruncatedInteger(TwoIntDecimal dec, out Int128 value)
+    {
+        value = 0;
+        if (!TwoIntDecimal.IsFinite(dec))
+        {
+            return false;
+        }
+
+        TwoIntDecimal Whole = TwoIntDecimal.Truncate(dec);
+        if (TwoIntDecimal.IsZero(Whole))
+        {
+            return true;
+        }
+        /* The value is the mantissa times ten to this; past 20, it is beyond ulong's range of about 1.8e19, and
+         * Int128 still holds a mantissa so scaled. */
+        int Scale = Whole.Exponent - TwoIntDecimal.MANTISSA_EXPONENT;
+        if (Scale > 20)
+        {
+            return false;
+        }
+
+        Int128 Result = Whole.Mantissa;
+        for (int Step = 0; Step < Scale; Step++)
+        {
+            Result *= 10;
+        }
+        for (int Step = Scale; Step < 0; Step++)
+        {
+            /* Exact: Truncate left no digits after the point. */
+            Result /= 10;
+        }
+        value = Result;
+        return true;
+    }
 }

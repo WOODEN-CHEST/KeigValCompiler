@@ -22,4 +22,9 @@ internal readonly struct MessageTarget
     {
         Messages.AddError(error, Location, null);
     }
+
+    internal void AddWarning(WarningCreateOptions warning)
+    {
+        Messages.AddWarning(warning, Location, null);
+    }
 }

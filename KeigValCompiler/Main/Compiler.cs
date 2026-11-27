@@ -7,6 +7,7 @@ using KeigValCompiler.Semantician.Types;
 using KeigValCompiler.Source;
 using KeigValCompiler.Source.Parser;
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 
 namespace KeigValCompiler.Main;
 
@@ -18,6 +19,13 @@ public static class Compiler
     /* Process exit codes. */
     internal const int EXIT_CODE_SUCCESS = 0;
     internal const int EXIT_CODE_FAILURE = 1;
+
+
+    // Private static fields.
+    /* The stack the stages run on, whatever a system gives its main thread, which can be as little as 1 MB.
+     * Every stage walks the parse tree by recursion; nesting is limited to 512 levels, which cost the parser up
+     * to about 2 MB in a Debug build (measured on 2026-11-27), and this leaves room for each later stage. */
+    private const int COMPILER_STACK_SIZE = 64 * 1024 * 1024;
 
 
     // Internal static methods.
@@ -87,7 +95,8 @@ public static class Compiler
 
     /* Every stage reports everything it found before the next one is allowed to start. Running a
      * stage on what a failed one left behind only buries its errors under invented ones. Each stage's
-     * messages are handed on as soon as it is done, to be printed, or kept by the tests. */
+     * messages are handed on as soon as it is done, to be printed, or kept by the tests. The stages run
+     * on a stack of COMPILER_STACK_SIZE. */
     internal static bool CompilePack(CompilerOptions options,
         CompilerArguments arguments,
         ErrorRepository errorCreator,
@@ -98,29 +107,7 @@ public static class Compiler
         ArgumentNullException.ThrowIfNull(errorCreator, nameof(errorCreator));
         ArgumentNullException.ThrowIfNull(reportStage, nameof(reportStage));
 
-        CompilerMessageCollection Messages = new();
-        ParserUtilities ParserUtilities = new();
-        DataPack Pack = new();
-
-        PackParser Parser = new(errorCreator, ParserUtilities, Messages);
-        ParseLibrary(Parser, Pack, options, arguments, errorCreator, Messages);
-        Parser.ParseDirectory(Pack, options.SourceDirectory, SourceFileKind.User);
-
-        reportStage(Messages);
-        if (Messages.HasErrors || options.IsParseOnly)
-        {
-            return !Messages.HasErrors;
-        }
-
-        CompilerMessageCollection ResolutionMessages = ResolvePack(Pack, options, arguments, errorCreator);
-        reportStage(ResolutionMessages);
-        if (ResolutionMessages.HasErrors)
-        {
-            return false;
-        }
-
-        /* Emitting goes here, reporting before anything is written. */
-        return true;
+        return RunOnCompilerStack(() => RunStages(options, arguments, errorCreator, reportStage));
     }
 
     /* Everything the resolution stage shares between its passes, for a pack which has been parsed. */
@@ -153,6 +140,61 @@ public static class Compiler
 
 
     // Private static methods.
+    /* What CompilePack does, on the stack it runs it on. */
+    private static bool RunStages(CompilerOptions options,
+        CompilerArguments arguments,
+        ErrorRepository errorCreator,
+        Action<CompilerMessageCollection> reportStage)
+    {
+        CompilerMessageCollection Messages = new();
+        ParserUtilities ParserUtilities = new();
+        DataPack Pack = new();
+
+        PackParser Parser = new(errorCreator, ParserUtilities, Messages);
+        ParseLibrary(Parser, Pack, options, arguments, errorCreator, Messages);
+        Parser.ParseDirectory(Pack, options.SourceDirectory, SourceFileKind.User);
+
+        reportStage(Messages);
+        if (Messages.HasErrors || options.IsParseOnly)
+        {
+            return !Messages.HasErrors;
+        }
+
+        CompilerMessageCollection ResolutionMessages = ResolvePack(Pack, options, arguments, errorCreator);
+        reportStage(ResolutionMessages);
+        if (ResolutionMessages.HasErrors)
+        {
+            return false;
+        }
+
+        /* Emitting goes here, reporting before anything is written. */
+        return true;
+    }
+
+    /* Runs the work on a thread of its own with a stack of COMPILER_STACK_SIZE and waits for it. An exception
+     * thrown there is thrown here again, as it was, so that callers see no difference. */
+    private static T RunOnCompilerStack<T>(Func<T> work)
+    {
+        T? Result = default;
+        ExceptionDispatchInfo? Failure = null;
+        Thread Worker = new(() =>
+        {
+            try
+            {
+                Result = work();
+            }
+            catch (Exception e)
+            {
+                Failure = ExceptionDispatchInfo.Capture(e);
+            }
+        }, COMPILER_STACK_SIZE);
+
+        Worker.Start();
+        Worker.Join();
+        Failure?.Throw();
+        return Result!;
+    }
+
     private static void PrintStageMessages(CompilerMessageCollection messages)
     {
         CompilerMessagePrinter MessagePrinter = new();

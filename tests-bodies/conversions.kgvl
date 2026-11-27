@@ -1,7 +1,8 @@
 /* Implicit conversions the resolution stage has to accept, since C# accepts them, where a value of one type is
  * given where another is needed: the identity; the numeric conversions the standard library declares as implicit,
  * which differ from C#'s only in that int, uint, long and ulong convert to decimal explicitly; a constant int to a
- * smaller integer type when it fits, and a constant long to ulong; a zero, a decimal one included, to an enum; null
+ * smaller integer type when it fits, and a constant long to ulong; KGVL's own, an integer constant to decimal when
+ * the decimal holds it exactly (owner, 2026-11-27); a zero, a decimal one included, to an enum; null
  * to a reference type, a Nullable or a generic parameter known to be a reference type; "default" to anything; a
  * value into a Nullable, and one Nullable to another, as the value types convert; a class to its base classes, its
  * interfaces and object, an interface to those it derives from; boxing a structure, an enum or a Nullable to object
@@ -148,5 +149,20 @@ public class GenericMaths<T> where T : IConvertsInt<T>
         int toInt = value;
         T fromConstant = 5;
         long widened = value;
+    }
+}
+
+public class ExactDecimals
+{
+    public const decimal Five = 5;
+    public const decimal Trillion = 1000000000000;
+    public const decimal FromUnsignedLong = 18000000000000000000;
+
+    public void Run()
+    {
+        decimal price = 5;
+        decimal? maybePrice = 7;
+        decimal fromUnsigned = 4000000000u;
+        decimal fromLong = 123456789000L;
     }
 }

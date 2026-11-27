@@ -46,7 +46,9 @@ public builtin readonly struct Decimal : IEquatable<decimal>, IComparable<decima
     public static builtin bool TryParse(string? text, out decimal result);
 
     /* Classification. */
-    public static bool IsNaN(decimal value) => value != value;
+    /* Every comparison with NaN is false, so only NaN is not at least negative infinity. Written so rather than as
+     * "value != value", which C# warns about, as comparing a value with itself. */
+    public static bool IsNaN(decimal value) => !(value >= NegativeInfinity);
 
     public static bool IsPositiveInfinity(decimal value) => value == PositiveInfinity;
 

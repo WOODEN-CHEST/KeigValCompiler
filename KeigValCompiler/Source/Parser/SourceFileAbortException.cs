@@ -7,12 +7,15 @@ using System.Threading.Tasks;
 
 namespace KeigValCompiler.Source.Parser;
 
-/* Thrown when a source file has produced so many errors that carrying on with it is pointless.
- * Error recovery points must not catch this - it is meant to unwind all the way out of the file. */
+/* Thrown when carrying on with a source file is pointless: it has produced so many errors that the rest would be
+ * noise, or it is nested deeper than the parser reads. Error recovery points must not catch this - it is meant
+ * to unwind all the way out of the file. */
 internal class SourceFileAbortException : Exception
 {
     // Fields.
     internal string? FilePath { get; private init; }
+    /* Why the file was given up on, when that is a message of its own rather than the errors already queued. */
+    internal CompilerMessage? Reason { get; private init; }
 
 
     // Constructors.
@@ -21,5 +24,12 @@ internal class SourceFileAbortException : Exception
             + "errors. Any remaining errors in it were not looked for.")
     {
         FilePath = filePath;
+    }
+
+    internal SourceFileAbortException(CompilerMessage reason)
+        : base(reason?.ToString() ?? throw new ArgumentNullException(nameof(reason)))
+    {
+        FilePath = reason.Location.FilePath;
+        Reason = reason;
     }
 }

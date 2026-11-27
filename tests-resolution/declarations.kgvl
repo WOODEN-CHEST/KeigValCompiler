@@ -12,7 +12,11 @@
  * parameters, and in constructors, indexers, delegates and records; "params" arrays of arrays, with '?'
  * and written "Array<int>"; and a positional record's constructors chaining to its primary one, directly
  * or through another, beside its copy constructor, which need not, written with or without '?', and a
- * static constructor. Part of tests-resolution, so it has to compile with zero errors. */
+ * static constructor. Also record structures, readonly or not, positional or not, implementing an interface,
+ * their constructors chaining to the primary one, the parameterless one and one taking the structure among
+ * them, a member keeping a parameter's value, a field starting with one, and a property of one set after it
+ * is made, which a record structure which is not readonly allows; and a record written "record class". Part
+ * of tests-resolution, so it has to compile with zero errors. */
 
 using KGVL;
 using KGVL.Collections;
@@ -167,4 +171,43 @@ public record Measured(int Value)
 public record MeasuredAgain(int Value)
 {
     public MeasuredAgain(MeasuredAgain? original) { }
+}
+
+public interface ILocated
+{
+    int X { get; }
+}
+
+public record struct Location(int X, int Y);
+
+public readonly record struct FixedLocation(int X) : ILocated;
+
+public record class ExplicitRecord(int Value);
+
+public record struct Unpositioned
+{
+    public int Value;
+
+    public Unpositioned(int value) { Value = value; }
+}
+
+public record struct Restarted(int Count)
+{
+    public int Copy = Count;
+
+    public Restarted() : this(1) { }
+    public Restarted(Restarted other, int extra) : this(extra) { }
+}
+
+public record struct KeptLocation(int X)
+{
+    public int X { get; set; } = X;
+}
+
+public static class LocationMoves
+{
+    public static void Move(Location place)
+    {
+        place.X = 5;
+    }
 }

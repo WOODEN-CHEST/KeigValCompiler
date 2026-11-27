@@ -102,8 +102,10 @@ internal class StatementParser : AbstractParserBase
 
 
     // Private methods.
+    /* Every statement is read through here, so each one inside another is a level deeper. */
     private Statement ParseStatementInternal(char stopChar)
     {
+        using NestingLevel Level = Parser.Nesting.Enter();
         Parser.SkipUntilNonWhitespace(null);
 
         /* Captured before anything is consumed so that the origin points at the statement's start. */

@@ -5,13 +5,18 @@
  *
  *     dotnet run --project KeigValCompiler -- <repository root>/tests-body-errors
  *
- * The whole directory gives 177 errors and 0 warnings. Expected from this
- * file, 4 errors:
+ * The whole directory gives 297 errors and 41 warnings. Expected from this
+ * file, 9 errors:
  *
- *   line 21 EX error 67     two constants from each other, reported at the first (CS0110)
- *   line 23 EX error 67     three constants in a loop, reported at the first (CS0110)
- *   line 29 EX error 66     a constant from a static field (CS0133)
- *   line 34 EX error 75     a constant field of the type object given a string (CS0134)
+ *   line 26 EX error 67     two constants from each other, reported at the first (CS0110)
+ *   line 28 EX error 67     three constants in a loop, reported at the first (CS0110)
+ *   line 34 EX error 66     a constant from a static field (CS0133)
+ *   line 39 EX error 75     a constant field of the type object given a string (CS0134)
+ *   line 47 EX error 66     a string joined with a char, which C# makes no constant (CS0133)
+ *   line 48 EX error 66     a string joined with an int, which C# makes no constant (CS0133)
+ *   line 49 EX error 75     a constant of the type object given two strings joined (CS0134)
+ *   line 50 EX error 66     a constant of the type object given null cast to a Nullable, which would be boxed (CS0133)
+ *   line 51 EX error 75     a constant of the type object given a string cast to object twice (CS0134)
  */
 
 namespace Constants;
@@ -35,4 +40,13 @@ public class Later
     public const object Empty = null;
     public const string Text = "text";
     public const int FromFailed = Constants.FromStatic;
+}
+
+public class StringConstants
+{
+    public const string Character = "a" + 'b';
+    public const string Number = "a" + 1;
+    public const object Joined = "a" + "b";
+    public const object BoxedNull = (int?)null;
+    public const object CastText = (object)(object)"x";
 }

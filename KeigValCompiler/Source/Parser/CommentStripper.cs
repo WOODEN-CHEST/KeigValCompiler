@@ -98,6 +98,9 @@ internal class CommentStripper
 
             if (IsInterpolationSuggested && (Character != KGVL.OPEN_CURLY_BRACKET))
             {
+                /* A hole may hold interpolated strings of its own, each read a level deeper, so the limit on
+                 * nesting holds here too, before the parser sees the file. */
+                using NestingLevel Level = _parser.Nesting.Enter();
                 ParseCode(strippedData, true);
             }
             else

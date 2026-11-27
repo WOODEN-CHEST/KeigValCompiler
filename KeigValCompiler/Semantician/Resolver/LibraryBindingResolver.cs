@@ -8,7 +8,9 @@ namespace KeigValCompiler.Semantician.Resolver;
  * implements, and gives each matched function, or accessor of a matched property or indexer, the
  * operation it is. The match runs both ways, so a builtin member nothing implements and an
  * implementation nothing declares are both reported. Also checks the rest of what "builtin" asks of
- * the library: a builtin member has no body, and a builtin type no instance fields. */
+ * the library: a builtin member has no body, and a builtin type no instance fields. The library's
+ * other functions and operators are matched against the members the compiler relies on finding
+ * written in KGVL (WellKnownMember), each of which has to be found. */
 internal class LibraryBindingResolver : IPackResolver
 {
     // Private methods.
@@ -31,9 +33,16 @@ internal class LibraryBindingResolver : IPackResolver
 
         if (holder is IPackFunctionHolder FunctionHolder)
         {
-            foreach (PackFunction Function in FunctionHolder.Functions.Where(IsBuiltIn))
+            foreach (PackFunction Function in FunctionHolder.Functions)
             {
-                BindFunction(Function, null, holder, context);
+                if (IsBuiltIn(Function))
+                {
+                    BindFunction(Function, null, holder, context);
+                }
+                else
+                {
+                    FindWellKnown(Function, null, holder, context);
+                }
             }
             foreach (PackProperty Property in FunctionHolder.Properties.Where(IsBuiltIn))
             {
@@ -46,10 +55,16 @@ internal class LibraryBindingResolver : IPackResolver
         }
         if (holder is IOperatorOverloadHolder OverloadHolder)
         {
-            foreach (OperatorOverload Overload in OverloadHolder.OperatorOverloads.Where(
-                overload => IsBuiltIn(overload.Function)))
+            foreach (OperatorOverload Overload in OverloadHolder.OperatorOverloads)
             {
-                BindFunction(Overload.Function, Overload.OverloadedOperator, holder, context);
+                if (IsBuiltIn(Overload.Function))
+                {
+                    BindFunction(Overload.Function, Overload.OverloadedOperator, holder, context);
+                }
+                else
+                {
+                    FindWellKnown(Overload.Function, Overload.OverloadedOperator, holder, context);
+                }
             }
         }
         if (holder is IPackTypeHolder TypeHolder)
@@ -90,6 +105,29 @@ internal class LibraryBindingResolver : IPackResolver
         }
         MemberSignature? Signature = Reader.ReadFunction(function, overloadedOperator);
         function.Intrinsic = Match(Signature, Reader, function, function, context);
+    }
+
+    /* A function the library writes in KGVL is a well-known member when its signature is one the compiler
+     * relies on. One declared outside the types the compiler knows by name, or whose signature names a type it
+     * does not know, is none of them, and is left alone: it is the library's own, as any user code. */
+    private void FindWellKnown(PackFunction function,
+        OverloadableOperator? overloadedOperator,
+        object holder,
+        PackResolutionContext context)
+    {
+        LibraryType? DeclaringType = (holder is PackMember HolderType)
+            ? context.Registry.GetLibraryType(HolderType) : null;
+        if (DeclaringType == null)
+        {
+            return;
+        }
+
+        MemberSignature? Signature = new BuiltInSignatureReader(context.Registry, DeclaringType, (PackMember)holder)
+            .ReadFunction(function, overloadedOperator);
+        if (Signature != null)
+        {
+            function.WellKnown = context.BindingTable.MatchWellKnown(Signature);
+        }
     }
 
     private void BindProperty(PackProperty property, object holder, PackResolutionContext context)
@@ -210,6 +248,11 @@ internal class LibraryBindingResolver : IPackResolver
         foreach (MemberSignature Unmatched in context.BindingTable.UnmatchedSignatures)
         {
             context.Messages.AddError(context.ErrorCreator.BuiltInImplementationNotDeclared.CreateOptions(
+                Unmatched.ToString()), CompilerMessageLocation.None, null);
+        }
+        foreach (MemberSignature Unmatched in context.BindingTable.UnmatchedWellKnownSignatures)
+        {
+            context.Messages.AddError(context.ErrorCreator.WellKnownMemberNotDeclared.CreateOptions(
                 Unmatched.ToString()), CompilerMessageLocation.None, null);
         }
     }

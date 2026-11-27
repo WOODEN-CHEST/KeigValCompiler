@@ -413,6 +413,7 @@ internal static class MemberRelations
             PackClass when member.HasModifier(PackMemberModifiers.Record) => KGVL.NAME_RECORD_CLASS,
             PackClass when member.HasModifier(PackMemberModifiers.Static) => KGVL.NAME_STATIC_CLASS,
             PackClass => KGVL.NAME_CLASS,
+            PackStruct when member.HasModifier(PackMemberModifiers.Record) => KGVL.NAME_RECORD_STRUCT,
             PackStruct => KGVL.NAME_STRUCT,
             PackInterface => KGVL.NAME_INTERFACE,
             PackEnumeration => KGVL.NAME_ENUM,

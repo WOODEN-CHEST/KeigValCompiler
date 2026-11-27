@@ -39,6 +39,8 @@ public class SourceDataParser
     internal string? FilePath { get; set; } = null;
     internal int DataLength => _data.Length;
     internal bool IsMoreDataAvailable => DataIndex < DataLength;
+    /* How deeply what is being read is nested, which every parser of the file deepens and checks. */
+    internal NestingDepth Nesting { get; }
 
 
     // Private fields.
@@ -62,6 +64,7 @@ public class SourceDataParser
         _data = data;
         FilePath = filePath;
         _errorRepository = errorRepository ?? throw new ArgumentNullException(nameof(errorRepository));
+        Nesting = new(this, _errorRepository);
     }
 
 
@@ -486,6 +489,8 @@ public class SourceDataParser
     internal TypeTargetIdentifier ReadTypeTargetIdentifier(ErrorCreateOptions? error,
         Func<bool>? canFollowNullableMarker)
     {
+        /* A type is a level deeper than what names it, so each type argument is a level deeper than its type. */
+        using NestingLevel Level = Nesting.Enter();
         TypeTargetIdentifier TypeTarget = ReadTypeName(error);
         ReadTypeLevels(TypeTarget, canFollowNullableMarker);
         return TypeTarget;
@@ -498,10 +503,13 @@ public class SourceDataParser
      * name, as in C#, so that a value read speculatively as a type is never taken for a qualified one. */
     internal TypeTargetIdentifier ReadTypeName(ErrorCreateOptions? error)
     {
+        /* Each name after the first holds the ones before it, a link of a chain. */
+        using NestingLevel Chain = Nesting.Mark();
         TypeTargetIdentifier Name = ReadTypeNameSegment(null, error);
         while (!KGVL.NON_QUALIFIER_KEYWORDS.Contains(Name.MainTarget.SourceCodeName)
             && TrySkipQualifiedNameSeparator())
         {
+            Nesting.Deepen();
             Name = ReadTypeNameSegment(Name, error);
         }
         return Name;
@@ -545,9 +553,12 @@ public class SourceDataParser
      * innermost first. */
     internal void ReadTypeLevels(TypeTargetIdentifier type, Func<bool>? canFollowNullableMarker)
     {
+        /* Each "[]" wraps what came before it, a link of a chain. */
+        using NestingLevel Chain = Nesting.Mark();
         List<bool> NullabilityByLevel = new() { GetIsNullable(canFollowNullableMarker) };
         while (ReadOneArrayLevel())
         {
+            Nesting.Deepen();
             NullabilityByLevel.Add(GetIsNullable(canFollowNullableMarker));
         }
         type.SetNullabilityByLevel(NullabilityByLevel);
@@ -809,7 +820,7 @@ public class SourceDataParser
         string Suffix = _data.Substring(SuffixStartIndex, DataIndex - SuffixStartIndex);
         string Token = _data.Substring(StartIndex, DataIndex - StartIndex);
         string DigitText = Digits.ToString();
-        IntegerNumber Malformed = new(DigitText, 0UL, Base, false, false);
+        IntegerNumber Malformed = new(DigitText, 0UL, Base, false, false, false, false);
 
         /* Only a binary number can stop at a digit, since the other bases take all ten. */
         if ((Suffix.Length > 0) && char.IsAsciiDigit(Suffix[0]))
@@ -839,7 +850,7 @@ public class SourceDataParser
         }
 
         (bool IsLong, bool IsUnsigned) = GetIntegerType(Value, HasLongSuffix, HasUnsignedSuffix);
-        return new(DigitText, Value, Base, IsLong, IsUnsigned);
+        return new(DigitText, Value, Base, IsLong, IsUnsigned, HasLongSuffix, HasUnsignedSuffix);
     }
 
     /* An integer's suffix is nothing, 'u', 'l', or both in either order, in either case. */

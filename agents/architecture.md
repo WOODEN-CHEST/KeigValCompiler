@@ -37,6 +37,21 @@ line tracking, and the `Read*` / `Skip*` primitives every parser above is built
 on. `AbstractParserBase` gives the sub-parsers access to the shared
 `PackParsingContext`.
 
+Nesting is limited to 512 levels (`language.md`), counted by the cursor's
+`NestingDepth`: every place the parsers recurse enters a level, and every loop
+which builds a chain, such as binary operators or a postfix chain, deepens one
+level per link, each through a `NestingLevel` held in a `using`, which puts the
+depth back however the code reading it is left, error recovery included. Past
+the limit the file is given up on with one error (SF 5, through
+`SourceFileAbortException`). The comment stripper counts nested interpolated
+strings the same way. Since the parser and every later stage walk the tree by
+recursion, this is what keeps any stage from running out of stack.
+`NestingDepthTester` checks each way of nesting. The limit is sized for the
+stack `Compiler.CompilePack` runs every stage on, a thread of its own with
+64 MB (owner, 2026-11-27), since a system's main thread can have as little as
+1 MB: measured in a Debug build, a level costs the parser 1.8 to 3.6 KB,
+depending on what nests, so 512 levels take up to about 1.9 MB.
+
 ### Stage 2 — Resolve (`KeigValCompiler/Semantician/Resolver/`)
 
 Resolves every declaration, binds the standard library, and binds function
@@ -119,9 +134,11 @@ each relying on what the ones before it set:
 6. `MemberIdentifierResolver`: names every other member. A function's name
    carries its parameter types, so overloads stay apart.
 7. `LibraryBindingResolver`: binds the library, as described below.
-8. `RecordPropertyResolver`: gives each record a property for each positional
-   parameter, as C# does, unless it declares or inherits a member keeping that
-   value; see `language.md`. It runs last because which to make depends on
+8. `RecordPropertyResolver`: gives each record, class or structure, a
+   property for each positional parameter, as C# does, unless it declares or
+   inherits a member keeping that value; see `language.md`. A record
+   structure is a `PackStruct` with the `record` modifier, as a record class
+   is a `PackClass` with it. It runs last because which to make depends on
    inherited members, and it names what it makes. A made property has
    `IsSynthesized` set, and the checks of the types a member writes
    (`ConstraintChecker`, `StaticClassUsageChecker`) skip it, since its type is
@@ -156,9 +173,10 @@ it.
 - `MemberBodyChecker`: which functions and accessors need a body and which
   cannot have one, properties storing their own value, and what constructors
   can run first: as in C#, each constructor a record with a parameter list
-  declares runs another first with `: this(...)`, but for its copy
-  constructor, taking the record by value, and a static one. Only that
-  `: this(...)` is written is checked, not where the chain ends.
+  declares runs another first with `: this(...)`, but for a record class's
+  copy constructor, taking the record by value, and a static one; a record
+  structure has no copy constructor. Only that `: this(...)` is written is
+  checked, not where the chain ends.
 - `ParameterChecker`: what may follow what in a parameter list, as in C#: a
   `params` parameter comes last, and after a parameter with a default value
   only others with one and a `params` one. A `params` parameter's type is an
@@ -265,18 +283,25 @@ message, as Roslyn's error types do. A local is a `LocalSymbol`; parameters
 stay `FunctionParameter`s, a setter's `value` being made on demand
 (`PackFunction.ValueParameter`). Results live on the members:
 `PackFunction.BoundBody`, `PackField.BoundInitialValue` and `ConstantValue`,
-`PackProperty.BoundInitialValue`.
+`PackProperty.BoundInitialValue`, `PackEnumerationConstant.Value` and
+`FunctionParameter.BoundDefaultValue`.
 
 `BodyResolver` binds constant fields first, in declaration order, so that a
 loop of constants is reported once, at its first, as C# reports it (CS0110),
-then every other body, the library's included, which have to bind cleanly. The
-binding itself is in `Semantician/Binding/`:
+then enum constants, then parameters' default values, then every other body,
+the library's included, which have to bind cleanly. The binding itself is in
+`Semantician/Binding/`:
 
-- `BodyBindingContext`: what every body shares, and fields' starting values,
-  bound when first needed, since a constant may be named before the pass
-  reaches it. A constant may wait on others only so deep
-  (`MAX_CONSTANT_DEPTH`, 100), past which resolution stops with one error
-  rather than run out of stack; `ConstantDepthTester` checks the limit.
+- `BodyBindingContext`: what every body shares, and fields' starting values
+  and enum constants' values, each worked out when first needed, since a
+  constant may be named before the pass reaches it. An enum constant with no
+  value of its own needs those before it back to the nearest with one, which
+  are worked out from there in order, so a long enum never waits on itself
+  constant by constant. A constant, field or enum constant, may wait on others
+  only so deep (`MAX_CONSTANT_DEPTH`, 100), past which resolution stops with
+  one error rather than run out of stack; `ConstantDepthTester` checks the
+  limit. Within an enum constant's value, every enum's constants are ints, as
+  in Roslyn (`BodyBinder.IsEnumValue`).
 - `BodyBinder`: one body, with what its names depend on (the type around it,
   whether there is a `this`, what it returns, the locals and parameters in
   scope, through `BlockScope` and `ParameterScope`), and where its messages
@@ -296,8 +321,23 @@ binding itself is in `Semantician/Binding/`:
 - `ExpressionBinder`: literals (their C# types), `this`, `base`, `default`,
   assignment (what can be assigned, readonly fields, `init`, get-only
   properties, values of value types which are not variables), reading a
-  property through its getter, and converting a value to the type it is
-  needed as, reporting a conversion which does not exist as C# reports it.
+  property through its getter, converting a value to the type it is
+  needed as, reporting a conversion which does not exist as C# reports it,
+  casts, `is` and `as` with C#'s warnings for a test the types decide,
+  unary and binary operators, `&&` and `||`, with C#'s warnings about
+  comparisons which can tell nothing, compound assignment (with C#'s
+  implicit conversion back for builtin operators), `++` and `--`, the
+  conditional operator (typed by its operands, or by what it is converted
+  to when they have no common type, as C# 9 does), `??`, `??=`, `?.` on
+  fields and properties, and throw expressions. `null` and `default` written
+  alone are given to operators as Roslyn allows (CS8310, CS8716; `null ==
+  null` is a constant), and an operator on Nullables given a value which never
+  has one is warned about as Roslyn warns (CS0458, CS0464, CS0472). A
+  parameter's default value is bound with none of the parameters in sight and
+  checked as Roslyn checks it (CS1736, CS1750, CS1763, CS1770), a delegate's
+  being the delegate's own code, as in C#. An interpolated string is a
+  string, each value in it turned into text by its `ToString`, and a constant
+  when they all are constant strings, as in C# 10.
 - `ConversionClassifier`: C#'s conversions (§10), all of them but lambdas'
   and method groups': the library's builtin conversion operators on its
   built-in types are C#'s predefined numeric and nullable conversions, so they
@@ -307,15 +347,29 @@ binding itself is in `Semantician/Binding/`:
   covariance (decided 2026-10-01).
 - `StatementBinder`: blocks, with C#'s local scope rules, local declarations
   (`var` and `const` included), expression statements and `return`.
-- `ConstantFolder`: constants through conversions; the rest is step B.
+- `OperatorResolver`: the operator a unary or binary operator runs, as C#
+  finds it (§12.4.4 to §12.4.6): the operands' types' user-defined operators
+  first, then the library's builtin operators on its built-in types, standing
+  in for C#'s predefined ones, string's included, which the library writes in
+  KGVL (`WellKnownMember`), with the language's enum, delegate and reference
+  equality operators and lifted forms, and a Nullable compared with null as a
+  last resort. `OverloadResolver` chooses among the candidates (§12.6.4, for
+  arguments by value; calls are to extend it), with the owner's rule that an
+  integer type is a better conversion target than decimal, which makes
+  `byte + byte` an `int + int`, as in C#.
+- `ConstantFolder`: constants through implicit and explicit conversions, as
+  the runtime converts them, null converted to a Nullable staying a constant,
+  as in Roslyn, and through operators: integers as C# works them out, overflow
+  and a constant division by zero being errors, decimals as the runtime
+  computes them, and constant strings joined and compared, null joining as the
+  empty string.
 - `TypeNameResolver` (in `Resolver/`): the type-name lookup and its errors,
   which `SignatureResolver` and bodies share, reporting where it is told to.
 
 What is not bound yet becomes a `BoundNotYetSupported` value or a
-`BoundNotYetSupportedStatement`, never an error: operators, compound
-assignment and `??=`, `?:`, casts, calls and everything callable, `new`,
-arrays and indexing, lambdas, `?.`, `??`, `is`/`as`, throw expressions,
-`nameof`, `typeof`, interpolated strings, switch expressions, enum constants,
+`BoundNotYetSupportedStatement`, never an error: calls and everything
+callable (after `?.` too), `new`, arrays and indexing, lambdas,
+`nameof`, `typeof`, switch expressions,
 events, members reached through a generic parameter, and every statement but
 blocks, declarations, expression statements and `return`. In an iterator,
 `return` is left for later too, with `yield`. The last step deletes both node
@@ -342,14 +396,15 @@ The object model lives in `KeigValCompiler/Semantician/Member/` (`PackClass`,
 `Identifier` carries both its `SourceCodeName` and, after resolution, a
 `ResolvedName` and a `Target`.
 
-Three checks the parser cannot make are left to this stage, two not done yet,
-because they need function bodies' expressions resolved. **Enum constant values**
+Three checks the parser cannot make are left to this stage, because they need
+function bodies' expressions resolved. **Enum constant values**
 are stored as the expressions written for them
-(`PackEnumerationConstant.ValueExpression`), since they may name other constants;
-they are to be computed in declaration order, a constant without one being the
-previous value plus one, and each checked to fit `int`. **Default parameter
+(`PackEnumerationConstant.ValueExpression`), since they may name other constants,
+and worked out with function bodies (`PackEnumerationConstant.Value`), a constant
+without one being the previous value plus one, each checked to fit `int`. **Default parameter
 values** are stored the same way (`FunctionParameter.DefaultValue`), and each is
-to be checked to be a constant which converts to its parameter's type. And
+bound and checked, as C# checks it, to be known at compile time and to convert
+to its parameter's type (`FunctionParameter.BoundDefaultValue`). And
 **integer literals** carry their value, which body binding gives C#'s type and
 checks, as C# does, to fit an integer type it converts to as a constant
 (CS0031).
@@ -402,6 +457,9 @@ entry must be matched by one member. In `Semantician/Library/`:
   values are stored, not by library type.
 - `LibraryBindingTable`: `MatchIntrinsic` looks a builtin member's signature up
   and records it as matched, and `UnmatchedSignatures` is what no member claimed.
+  It also holds the well-known members (`AddWellKnown`, `MatchWellKnown`):
+  members the library writes in KGVL which the compiler relies on, each of
+  which has to be found.
 
 So renaming a builtin member, or changing its parameters, means editing one line
 in the family file that binds it, and renaming a type means editing its line in
@@ -419,11 +477,14 @@ an implementation no member declares (left out when the library already has
 other errors, which would cause it). The pass also checks that a builtin member
 has no body and a builtin type no instance fields. Resolution errors in library
 files get the same extra error as parse errors, saying the library is at fault.
-The same descriptors are meant to find the non-builtin members the compiler
-relies on, such as `Object.ToString` for interpolation and
-`IEnumerator<T>.MoveNext` for `foreach`; that is still to do, with function
-bodies. At the time of writing, all 308 bindings match the 308 builtin members
-the library declares.
+The same descriptors find the non-builtin members the compiler relies on
+(`WellKnownMember`, recorded in `PackFunction.WellKnown`), one missing being a
+`StandardLibrary` error: so far string's `+` and `!=`, which are among C#'s
+predefined operators and make constants of constant strings. Others, such as
+`Object.ToString` for interpolation and `IEnumerator<T>.MoveNext` for
+`foreach`, are to be added with the steps which need them. At the time of
+writing, all 308 bindings match the 308 builtin members the library declares,
+and the 4 well-known members are all found.
 
 ### Stage 3 — Emit
 
@@ -465,7 +526,7 @@ error in a file is useful or noise depends on the input. After a recovered error
 the object model holds a partially built, possibly nonsensical tree, which is
 the other reason the next stage must not run.
 
-## Current state (as of 2026-10-01)
+## Current state (as of 2026-11-27)
 
 The build is **green**. **The parser is syntactically complete** apart from the
 gaps in [`parser-gaps.md`](parser-gaps.md): it reads every construct, down to
@@ -474,11 +535,14 @@ expressions inside function bodies, and builds the full statement tree for them.
 
 **The resolver resolves declarations, binds the standard library, and checks
 declarations against C#'s rules**, apart from the gaps listed below, and binds
-function bodies in part (step A of 5.3): names, member access, literals,
-conversions, locals, assignment and `return`. Seven fixtures cover what
+function bodies in part (steps A and B of 5.3): names, member access,
+literals, conversions and casts, operators, constants, parameters' default
+values, interpolated strings, locals, assignment and `return`. Seven fixtures
+cover what
 exists, and `KeigValCompilerTest` runs them all (`dotnet run --project
 KeigValCompilerTest`), comparing every message with the headers, along with
-the type model and the limits on base lists and constants:
+the type model, the limits on base lists, constants and nesting, and
+`TwoIntDecimal`'s remainder:
 
 | Directory | Run with | Expect |
 |---|---|---|
@@ -513,19 +577,20 @@ types, static classes used as types, and accessibility.
 
 ### The blocking gap
 
-1. **Function bodies are only partly resolved.** Step A of 5.3 binds names,
-   member access, literals, conversions, locals, assignment and `return`;
-   operators, calls, object creation, lambdas and most statements are not
-   bound yet, and nothing inside them is checked. Its decisions were made with
+1. **Function bodies are only partly resolved.** Steps A and B of 5.3 bind
+   names, member access, literals, conversions and casts, operators,
+   constants, parameters' default values, interpolated strings, locals,
+   assignment and `return`; calls, object creation, lambdas and most
+   statements are not bound yet, and nothing inside them is checked. Its decisions were made with
    the owner on 2026-10-01 and are in `language.md`, "Function bodies".
 
-`TwoIntDecimalTester` is still a stub: nothing tests `TwoIntDecimal` yet.
+`TwoIntDecimalTester` checks only `TwoIntDecimal`'s remainder, against exact
+arithmetic, and the sign `Pow` gives a negative base; the rest of the type is
+not tested yet.
 
 ### Smaller known gaps
-- `TwoIntDecimal`'s `%` returns wrong remainders for most operands, and `Pow`
-  inherits it for the sign of huge integer powers of negative bases. `Pow` with a
-  fractional exponent also loses two or three digits to the logarithm it goes
-  through. All three are noted in `language.md`.
+- `TwoIntDecimal`'s `Pow` with a fractional exponent loses two or three digits
+  to the logarithm it goes through, as `language.md` notes.
 - No pattern matching beyond a bare `is SomeType`, by design.
 - `raw` and `constalloc` remain reserved with no meaning.
 - Parser gaps, each detailed in [`parser-gaps.md`](parser-gaps.md): an event's
@@ -565,9 +630,6 @@ types, static classes used as types, and accessibility.
   in one statement is sometimes not reported (CS0176 after CS0120, CS0201 after
   the value's own error, CS0819 with CS0822 and CS0818 with CS0819); and two
   equal messages on one line show once, since messages have no column.
-- About 20,000 assignments chained in one statement, or 5,000 nested brackets,
-  overflow the stack, in the binder and the parser respectively, where Roslyn
-  reports CS8078.
 
 ## Suggested order of work
 

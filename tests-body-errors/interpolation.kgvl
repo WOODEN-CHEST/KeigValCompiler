@@ -1,0 +1,40 @@
+/* Body binding error test source file, for interpolated strings. Every error in here is deliberate, and
+ * was compared with what C# reports for the same code, whose code each description gives, where C# has
+ * the construct. The directory parses cleanly, and the point is that each mistake is reported once,
+ * where it is, without errors which only follow from others. Run the directory with:
+ *
+ *     dotnet run --project KeigValCompiler -- <repository root>/tests-body-errors
+ *
+ * The whole directory gives 297 errors and 41 warnings. Expected from this
+ * file, 9 errors:
+ *
+ *   line 27 EX error 66     a constant interpolated string with an int in it, which C# makes no constant (CS0133)
+ *   line 28 EX error 66     a constant interpolated string with null cast to string in it, which Roslyn makes no constant (CS0133)
+ *   line 29 EX error 66     a constant interpolated string with a char in it (CS0133)
+ *   line 30 EX error 66     a constant interpolated string with null alone in it (CS0133)
+ *   line 31 EX error 75     a constant of the type object given a constant interpolated string (CS0134)
+ *   line 35 EX error 29     a type in an interpolated string (CS0119)
+ *   line 36 EX error 30     a namespace in an interpolated string (CS0118)
+ *   line 37 EX error 44     an interpolated string, which is a string, given to an int (CS0029)
+ *   line 38 EX error 28     an unknown name in an interpolated string, reported once (CS0103)
+ */
+
+namespace InterpolationErrors;
+
+public class Holder
+{
+    public const string Text = "text";
+    public const string Number = $"{1}";
+    public const string WithNull = $"a{(string)null}b";
+    public const string Character = $"{'c'}";
+    public const string NullAlone = $"{null}";
+    public const object Boxed = $"{Text}";
+
+    public void Run(int whole, string text)
+    {
+        string First = $"{Holder}";
+        string Second = $"{InterpolationErrors}";
+        int Third = $"{whole}";
+        string Fourth = $"{whole}{text}{Missing}";
+    }
+}

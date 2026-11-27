@@ -80,6 +80,16 @@ internal readonly struct TwoIntDecimal
 
 
     // Private static fields.
+    /* The highest powers of two that a mantissa's magnitude and a difference of two exponents can reach, from
+     * which their bits are read. */
+    private const int MANTISSA_HIGHEST_BIT = 536_870_912;
+    private const int EXPONENT_DIFFERENCE_HIGHEST_BIT = 1_073_741_824;
+
+    /* Up to this many powers of ten, a remainder is carried one digit of long division per power; past it, ten
+     * is raised to the power by squaring. This is roughly where squaring starts to cost fewer steps. Either
+     * way gives the same remainder, so the backend is free to tune it. */
+    private const int REMAINDER_DIGIT_STEP_LIMIT = 64;
+
     private static readonly int[] POWERS_OF_TEN = new int[]
     {
         1, 10, 100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000, 100_000_000, 1_000_000_000
@@ -167,17 +177,18 @@ internal readonly struct TwoIntDecimal
             return dec;
         }
 
-        /* Both operands are inside the usable exponent range, so the sum cannot wrap. */
-        int ResultExponent = dec.Exponent + Clamp(power, MIN_EXPONENT, MAX_EXPONENT);
-        if (ResultExponent > MAX_EXPONENT)
+        /* The power is compared with the room the exponent has left on each side rather than added to it, since
+         * any int may be given and the sum could wrap. The exponent is inside the usable range, so neither room
+         * leaves int's, and a power within both rooms adds without leaving the usable range. */
+        if (power > (MAX_EXPONENT - dec.Exponent))
         {
             return dec.Mantissa < 0 ? NegativeInfinity : PositiveInfinity;
         }
-        if (ResultExponent < MIN_EXPONENT)
+        if (power < (MIN_EXPONENT - dec.Exponent))
         {
             return Zero;
         }
-        return new(dec.Mantissa, ResultExponent);
+        return new(dec.Mantissa, dec.Exponent + power);
     }
 
     /* Classification. */
@@ -206,6 +217,20 @@ internal readonly struct TwoIntDecimal
             return false;
         }
         return GetFractionDigits(dec) == 0;
+    }
+
+    /* Whether the value is an integer whose units digit is odd. An integer with digits past the mantissa's
+     * is a whole number of tens, so even; any other has its units digit as the mantissa's last integer
+     * digit, so no division of the value is needed to tell. */
+    internal static bool IsOddInteger(TwoIntDecimal dec)
+    {
+        if (!IsInteger(dec) || (dec.Exponent > MANTISSA_EXPONENT))
+        {
+            return false;
+        }
+
+        int IntegerDigits = GetMagnitude(dec.Mantissa) / POWERS_OF_TEN[MANTISSA_EXPONENT - dec.Exponent];
+        return (IntegerDigits % 2) == 1;
     }
 
     internal static int Sign(TwoIntDecimal dec)
@@ -450,6 +475,74 @@ internal readonly struct TwoIntDecimal
 
         remainder = ScaledLow;
         return Digit;
+    }
+
+    /* (value * 10^power) mod divisor, for a value below a nine digit divisor and a power of zero or more. A
+     * short run of powers takes one digit of long division each, as Divide does; a longer one raises ten to the
+     * power by squaring, which the widest difference of exponents, about two billion, needs. */
+    private static int MultiplyByPowerOfTenModulo(int value, int power, int divisor)
+    {
+        if (power > REMAINDER_DIGIT_STEP_LIMIT)
+        {
+            return MultiplyModulo(value, PowerOfTenModulo(power, divisor), divisor);
+        }
+
+        int Remainder = value;
+        for (int Step = 0; Step < power; Step++)
+        {
+            /* Only what is left of ten times the remainder is wanted, not the quotient's digit. */
+            TakeNextQuotientDigit(divisor, ref Remainder);
+        }
+        return Remainder;
+    }
+
+    /* 10^power mod divisor, for a power above zero and a nine digit divisor, by squaring: the power's bits are
+     * read from the highest set one down, each squaring the result, and each set one then taking ten times it. */
+    private static int PowerOfTenModulo(int power, int divisor)
+    {
+        int Bit = EXPONENT_DIFFERENCE_HIGHEST_BIT;
+        while (Bit > power)
+        {
+            Bit /= 2;
+        }
+
+        /* The highest set bit squares one and takes ten times it, so the result starts at ten. */
+        int Result = 10;
+        Bit /= 2;
+        while (Bit > 0)
+        {
+            Result = MultiplyModulo(Result, Result, divisor);
+            if (((power / Bit) % 2) == 1)
+            {
+                TakeNextQuotientDigit(divisor, ref Result);
+            }
+            Bit /= 2;
+        }
+        return Result;
+    }
+
+    /* (left * right) mod divisor, for both below a nine digit divisor, without their product, which would need
+     * sixty bits. The right one's bits are read from the highest down, each doubling the result, and each set
+     * one then adding the left one; every sum stays below twice the divisor, which is under 2^31. */
+    private static int MultiplyModulo(int left, int right, int divisor)
+    {
+        int Result = 0;
+        for (int Bit = MANTISSA_HIGHEST_BIT; Bit > 0; Bit /= 2)
+        {
+            Result = AddModulo(Result, Result, divisor);
+            if (((right / Bit) % 2) == 1)
+            {
+                Result = AddModulo(Result, left, divisor);
+            }
+        }
+        return Result;
+    }
+
+    /* (left + right) mod divisor, for both below the divisor. */
+    private static int AddModulo(int left, int right, int divisor)
+    {
+        int Sum = left + right;
+        return (Sum >= divisor) ? (Sum - divisor) : Sum;
     }
 
     /* Arithmetic. */
@@ -1371,23 +1464,28 @@ internal readonly struct TwoIntDecimal
 
     public static TwoIntDecimal operator /(TwoIntDecimal a, TwoIntDecimal b) => Divide(a, b);
 
-    /* The truncated remainder, as a - b * Truncate(a / b). This is not exact. The quotient and the
-     * product are each rounded to nine digits, so whenever b times the whole quotient needs more
-     * digits than that, the low digits of the remainder are lost; and a quotient that rounds up across
-     * a whole number breaks it outright, so 8.99999999 % 3 gives -0.00000001 instead of 2.99999999.
-     * It needs replacing with a remainder computed digit by digit, which can be exact. */
+    /* The truncated remainder, a - b * Truncate(a / b), which takes the sign of a, as C#'s does, and is exact.
+     * Once a's exponent is at least b's, both are whole numbers of b's unit, 10^(b.Exponent - 8), so the
+     * remainder is one too, and being below |b| it fits nine digits. With d the difference of the exponents it
+     * is (A * 10^d) mod B of the mantissas' magnitudes, which is worked out without the quotient, whose digits
+     * could run to billions. */
     public static TwoIntDecimal operator %(TwoIntDecimal a, TwoIntDecimal b)
     {
         if (IsNaN(a) || IsNaN(b) || IsInfinity(a) || (b.Mantissa == 0))
         {
             return NaN;
         }
-        if (IsInfinity(b) || (a.Mantissa == 0))
+        /* A smaller exponent means a smaller magnitude, and then b does not go into a even once. */
+        if (IsInfinity(b) || (a.Mantissa == 0) || (a.Exponent < b.Exponent))
         {
             return a;
         }
 
-        return Add(a, -Multiply(b, Truncate(Divide(a, b))));
+        int Divisor = GetMagnitude(b.Mantissa);
+        /* Both exponents are inside the usable range, so the difference cannot wrap. */
+        int Remainder = MultiplyByPowerOfTenModulo(GetMagnitude(a.Mantissa) % Divisor, a.Exponent - b.Exponent,
+            Divisor);
+        return FromComponents((a.Mantissa < 0) ? -Remainder : Remainder, b.Exponent);
     }
 
     public static TwoIntDecimal operator ++(TwoIntDecimal dec) => Add(dec, One);

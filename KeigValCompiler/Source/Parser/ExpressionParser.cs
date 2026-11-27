@@ -118,9 +118,11 @@ internal class ExpressionParser : AbstractParserBase
 
 
     // Private methods.
-    /* Assignment is right associative, so "a = b = c" is "a = (b = c)". */
+    /* Assignment is right associative, so "a = b = c" is "a = (b = c)". Every value is read through here, so
+     * each one inside another is a level deeper, as is the value assigned in each link of "a = b = c". */
     private Statement ParseAssignment()
     {
+        using NestingLevel Level = Parser.Nesting.Enter();
         Statement Left = ParseTernary();
 
         Parser.SkipUntilNonWhitespace(null);
@@ -170,8 +172,10 @@ internal class ExpressionParser : AbstractParserBase
         return Ternary;
     }
 
+    /* Each operator the loop applies holds what came before it, a link of a chain. */
     private Statement ParseBinary(int minimumPrecedence)
     {
+        using NestingLevel Chain = Parser.Nesting.Mark();
         Statement Left = ParseUnary();
 
         while (true)
@@ -180,6 +184,7 @@ internal class ExpressionParser : AbstractParserBase
 
             if (TryReadTypeTest(Left, minimumPrecedence, out Statement? TypeTest))
             {
+                Parser.Nesting.Deepen();
                 Left = TypeTest!;
                 TryParseSwitchAfterTypeTest(ref Left);
                 continue;
@@ -196,6 +201,7 @@ internal class ExpressionParser : AbstractParserBase
 
             Parser.IncrementDataIndexNTimes(Spelling.Length);
             Parser.SkipUntilNonWhitespace(null);
+            Parser.Nesting.Deepen();
 
             /* Right associative operators re-enter at their own precedence so that they nest to the
              * right, left associative ones at one above so that they nest to the left. "??" alone may
@@ -233,6 +239,7 @@ internal class ExpressionParser : AbstractParserBase
         }
 
         Parser.SkipUntilNonWhitespace(null);
+        using NestingLevel Level = Parser.Nesting.Enter();
         result = new ThrowStatement(ParseBinary(0)) { Origin = Origin };
         return true;
     }
@@ -296,6 +303,7 @@ internal class ExpressionParser : AbstractParserBase
         {
             Parser.IncrementDataIndexNTimes(Spelling.Length);
             Parser.SkipUntilNonWhitespace(null);
+            using NestingLevel Level = Parser.Nesting.Enter();
             return new UnaryOperatorStatement(Operator, ParseUnary(), true) { Origin = Origin };
         }
 
@@ -348,6 +356,7 @@ internal class ExpressionParser : AbstractParserBase
             return false;
         }
 
+        using NestingLevel Level = Parser.Nesting.Enter();
         result = new CastStatement(TargetType, ParseUnary()) { Origin = Origin };
         return true;
     }
@@ -409,8 +418,11 @@ internal class ExpressionParser : AbstractParserBase
         return (Word == KGVL.KEYWORD_IS) || (Word == KGVL.KEYWORD_AS) || (Word == KGVL.KEYWORD_SWITCH);
     }
 
+    /* Each link the loop adds, a member access, call, index, "?.", "++", "--" or switch, holds what came before
+     * it, a link of a chain, even where a member chain is kept flat. */
     private Statement ParsePostfix()
     {
+        using NestingLevel Chain = Parser.Nesting.Mark();
         Statement Current = ParsePrimary();
 
         while (true)
@@ -422,6 +434,7 @@ internal class ExpressionParser : AbstractParserBase
             {
                 Parser.IncrementDataIndexNTimes(KGVL.OPERATOR_CONDITIONAL_ACCESS.Length);
                 Parser.SkipUntilNonWhitespace(null);
+                Parser.Nesting.Deepen();
                 /* Everything after "?." is skipped as a unit when the left side is null, so the
                  * rest of the chain becomes the right operand rather than another link. */
                 Current = new BinaryOperatorStatement(StatementOperator.ContinueIfNotNull,
@@ -433,30 +446,35 @@ internal class ExpressionParser : AbstractParserBase
             {
                 Parser.IncrementDataIndex();
                 Parser.SkipUntilNonWhitespace(null);
+                Parser.Nesting.Deepen();
                 Current = AppendAccess(Current, ParseAccessComponent());
                 continue;
             }
 
             if (Character == KGVL.OPEN_SQUARE_BRACKET)
             {
+                Parser.Nesting.Deepen();
                 Current = ParseIndexAccess(Current);
                 continue;
             }
 
             if (Character == KGVL.OPEN_PARENTHESIS)
             {
+                Parser.Nesting.Deepen();
                 Current = ConvertToCall(Current, null);
                 continue;
             }
 
             if ((Character == KGVL.GENERIC_TYPE_START) && TryParseGenericSuffix(ref Current))
             {
+                Parser.Nesting.Deepen();
                 continue;
             }
 
             if (Parser.HasStringAtIndex(Parser.DataIndex, KGVL.OPERATOR_INCREMENT))
             {
                 Parser.IncrementDataIndexNTimes(KGVL.OPERATOR_INCREMENT.Length);
+                Parser.Nesting.Deepen();
                 Current = new UnaryOperatorStatement(StatementOperator.Increment, Current, false)
                 {
                     Origin = Current.Origin
@@ -467,6 +485,7 @@ internal class ExpressionParser : AbstractParserBase
             if (Parser.HasStringAtIndex(Parser.DataIndex, KGVL.OPERATOR_DECREMENT))
             {
                 Parser.IncrementDataIndexNTimes(KGVL.OPERATOR_DECREMENT.Length);
+                Parser.Nesting.Deepen();
                 Current = new UnaryOperatorStatement(StatementOperator.Decrement, Current, false)
                 {
                     Origin = Current.Origin
@@ -476,6 +495,7 @@ internal class ExpressionParser : AbstractParserBase
 
             if (TryParseSwitchExpression(Current, out Statement? SwitchExpression))
             {
+                Parser.Nesting.Deepen();
                 Current = SwitchExpression!;
                 continue;
             }
@@ -920,6 +940,7 @@ internal class ExpressionParser : AbstractParserBase
     {
         CompilerMessageLocation Location = GetLocationOnLine(keywordIndex);
         Parser.SkipUntilNonWhitespace(null);
+        using NestingLevel Level = Parser.Nesting.Enter();
         ThrowStatement Throw = new(ParseBinary(0)) { Origin = origin };
         AddError(ErrorCreator.MisplacedThrowExpression.CreateOptions(), Location);
         return Throw;
@@ -931,6 +952,8 @@ internal class ExpressionParser : AbstractParserBase
     {
         ExpectOpenParenthesis();
         CompilerMessageLocation TargetLocation = GetCurrentLocation();
+        /* Each name after the first is a link of a chain, as in any member chain. */
+        using NestingLevel Chain = Parser.Nesting.Mark();
         Statement Target = ParseNameOfPart(true);
         while (true)
         {
@@ -941,6 +964,7 @@ internal class ExpressionParser : AbstractParserBase
             }
             Parser.IncrementDataIndex();
             Parser.SkipUntilNonWhitespace(null);
+            Parser.Nesting.Deepen();
             Target = AppendAccess(Target, ParseNameOfPart(false));
         }
         ExpectCloseParenthesis();
@@ -1146,10 +1170,12 @@ internal class ExpressionParser : AbstractParserBase
         Parser.IncrementDataIndex();
 
         /* Any further empty brackets deepen the element type rather than adding lengths, so that
-         * "new int[2][]" is two arrays of int rather than two ints. */
+         * "new int[2][]" is two arrays of int rather than two ints. Each is a link of a chain, as in a type. */
+        using NestingLevel Chain = Parser.Nesting.Mark();
         int ExtraRank = 0;
         while (Parser.ReadOneArrayLevel())
         {
+            Parser.Nesting.Deepen();
             ExtraRank++;
         }
 

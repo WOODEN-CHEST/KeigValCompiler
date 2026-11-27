@@ -225,6 +225,10 @@ internal sealed class StatementBinder
         }
 
         BoundExpression Value = _body.Expressions.BindValue(declared.Value);
+        if ((Value is BoundConditional { Type: null } Conditional) && !Value.HasErrors)
+        {
+            return _body.Expressions.ReportConditionalWithoutType(Conditional);
+        }
         if ((Value.Type == null) && !Value.HasErrors)
         {
             _body.AddError((Value is BoundDefault) ? ErrorCreator.DefaultWithoutType.CreateOptions()

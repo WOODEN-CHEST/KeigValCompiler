@@ -1,0 +1,72 @@
+/* Body binding error test source file, for enum constants and their values. Every error in here is
+ * deliberate, and was compared with what C# reports for the same code, whose code each description
+ * gives, where C# has the construct. The directory parses cleanly, and the point is that each mistake
+ * is reported once, where it is, without errors which only follow from others. Run the directory with:
+ *
+ *     dotnet run --project KeigValCompiler -- <repository root>/tests-body-errors
+ *
+ * The whole directory gives 297 errors and 41 warnings. Expected from this
+ * file, 9 errors:
+ *
+ *   line 26 EX error 67     two constants naming each other, reported once, at the first (CS0110)
+ *   line 33 EN error 10     counting on past int's largest value (CS0543)
+ *   line 38 EX error 45     a uint constant as an enum constant's value (CS0266)
+ *   line 43 EX error 45     a decimal constant as an enum constant's value (CS0266)
+ *   line 53 EX error 66     a static field as an enum constant's value (CS0133)
+ *   line 62 EX error 45     an enum constant as an int (CS0266; C# checks no body here, for the declarations' errors)
+ *   line 63 EX error 45     an int as an enum (CS0266; C# checks no body here, for the declarations' errors)
+ *   line 64 EX error 45     an enum constant as a long (CS0266; C# checks no body here, for the declarations' errors)
+ *   line 70 EX error 67     a constant counting on from one whose value needs it, reported at the first (CS0110)
+ */
+
+namespace EnumErrors;
+
+public enum Circular
+{
+    First = Second,
+    Second = First
+}
+
+public enum TooLarge
+{
+    Max = int.MaxValue,
+    Past
+}
+
+public enum Unsigned
+{
+    Big = 3000000000
+}
+
+public enum Fractional
+{
+    Half = 1.5m
+}
+
+public class Holder
+{
+    public static int Field = 1;
+}
+
+public enum NotConstant
+{
+    FromField = Holder.Field
+}
+
+public enum Basic { A, B }
+
+public class EnumUse
+{
+    public void Run()
+    {
+        int fromEnum = Basic.A;
+        Basic fromInt = 1;
+        long widened = Basic.B;
+    }
+}
+
+public enum CountingCircle
+{
+    First = Second + 1,
+    Second
+}

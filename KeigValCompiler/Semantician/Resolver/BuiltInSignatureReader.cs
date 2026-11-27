@@ -4,7 +4,8 @@ using KeigValCompiler.Semantician.Member;
 namespace KeigValCompiler.Semantician.Resolver;
 
 /* Reads the signature of one resolved builtin member, for matching against those the compiler
- * implements. Every type in it has to be one the compiler knows by name. When one is not, reading
+ * implements, or of a member the library writes in KGVL, for matching against those it relies on
+ * (WellKnownMember). Every type in it has to be one the compiler knows by name. When one is not, reading
  * fails and the first such type is kept for the error; when one is not even resolved, reading fails
  * quietly, since that has already been reported. */
 internal class BuiltInSignatureReader

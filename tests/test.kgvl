@@ -152,6 +152,15 @@ public record TestRecord6(int a, string b, decimal c, int e) : TestRecord3(a + e
 
 public record TestRecord7<T>(T d) : TestRecord5<T>(1, "b", 2.5m, d) where T : class { }
 
+/* A record may say it is a class, and may be a structure, readonly or not, as in C#. */
+public record class TestRecord9(int a);
+
+public record struct TestRecordStruct1(int a, string b);
+
+public readonly record struct TestRecordStruct2<T>(T a) : IInterface1 where T : struct { }
+
+public record struct TestRecordStruct3 { public int a; }
+
 
 /* Enum tests. */
 public enum TestEnum1

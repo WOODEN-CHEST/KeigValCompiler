@@ -69,8 +69,10 @@ internal class MemberParser : AbstractParserBase
 
 
     // Methods.
+    /* Every member is read through here, so each one, a type included, is a level deeper than what holds it. */
     internal void ParseMember(object memberHolder, string memberHolderTypeName, string memberHolderName)
     {
+        using NestingLevel Level = Parser.Nesting.Enter();
         PackMemberModifiers Modifiers = ParseMemberModifiers(memberHolderTypeName, memberHolderName);
         ErrorCreateOptions ExpectedMemberError = ErrorCreator.ExpectedMember.CreateOptions(memberHolderTypeName);
         Parser.SkipUntilNonWhitespace(ExpectedMemberError);
@@ -80,19 +82,21 @@ internal class MemberParser : AbstractParserBase
         string FirstSegment = (TypeTarget.Qualifier == null)
             ? TypeTarget.MainTarget.SourceCodeName : string.Empty;
 
+        /* "record" is read as a modifier, so a record names what it is, as "record class" or "record struct",
+         * or is a record class with only "record" written, its name having been read here. */
         bool IsRecord = (Modifiers & PackMemberModifiers.Record) != PackMemberModifiers.None;
         if (FirstSegment == KGVL.KEYWORD_CLASS)
         {
             ParseClass(memberHolder, Modifiers);
         }
+        else if (FirstSegment == KGVL.KEYWORD_STRUCT)
+        {
+            ParseStruct(memberHolder, Modifiers);
+        }
         else if (IsRecord)
         {
             Parser.DataIndex = StartParserIndex;
             ParseClass(memberHolder, Modifiers);
-        }
-        else if (FirstSegment == KGVL.KEYWORD_STRUCT)
-        {
-            ParseStruct(memberHolder, Modifiers);
         }
         else if (FirstSegment == KGVL.KEYWORD_DELEGATGE)
         {
@@ -214,11 +218,13 @@ internal class MemberParser : AbstractParserBase
         return ErrorCreator.ExpectedBodyOrExtension.CreateOptions(typeName, Name);
     }
 
-    /* Null when the record has no parameter list, and so no primary constructor. */
-    private PackConstructor? ParseRecordPrimaryConstructor(PackClass recordClass)
+    /* Null when the record has no parameter list, and so no primary constructor. A record class and a record
+     * structure have one alike. */
+    private PackConstructor? ParseRecordPrimaryConstructor<T>(T record, string recordKindName)
+        where T : PackMember, IPackFunctionHolder, IGenericParameterHolder
     {
-        string RecordName = recordClass.SelfIdentifier.SourceCodeName;
-        bool IsGenericsHolder = recordClass.GenericParameters.Count > 0;
+        string RecordName = record.SelfIdentifier.SourceCodeName;
+        bool IsGenericsHolder = record.GenericParameters.Count > 0;
 
         Parser.SkipUntilNonWhitespace(GetRecordPrimaryConstructorErrorMessage(RecordName, IsGenericsHolder));
 
@@ -232,14 +238,14 @@ internal class MemberParser : AbstractParserBase
             .CreateOptions(RecordName));
 
         /* Public, as a record's primary constructor is in C#. */
-        PackConstructor Constructor = new(new(recordClass.SelfIdentifier.SourceCodeName), SourceFile)
+        PackConstructor Constructor = new(new(RecordName), SourceFile)
         {
             Modifiers = PackMemberModifiers.Public,
             SourceFileOrigin = new(Parser.Line),
             IsPrimary = true
         };
-        Constructor.Parameters.SetFrom(ParseFunctionParameters(recordClass.SelfIdentifier.SourceCodeName,
-            KGVL.NAME_RECORD_CLASS, KGVL.CLOSE_PARENTHESIS));
+        Constructor.Parameters.SetFrom(ParseFunctionParameters(RecordName, recordKindName,
+            KGVL.CLOSE_PARENTHESIS));
 
         if (Parser.GetCharAtDataIndex() != KGVL.CLOSE_PARENTHESIS)
         {
@@ -249,7 +255,7 @@ internal class MemberParser : AbstractParserBase
                 .CreateOptions(RecordName)); 
         }
 
-        recordClass.AddFunction(Constructor);
+        record.AddFunction(Constructor);
         Parser.IncrementDataIndex();
         return Constructor;
     }
@@ -296,8 +302,9 @@ internal class MemberParser : AbstractParserBase
 
     private void ParseStruct(object parentObject, PackMemberModifiers modifiers)
     {
-        ParseExtendableType(parentObject, 
-            KGVL.NAME_STRUCT,
+        bool IsRecord = (modifiers & PackMemberModifiers.Record) != PackMemberModifiers.None;
+        ParseExtendableType(parentObject,
+            IsRecord ? KGVL.NAME_RECORD_STRUCT : KGVL.NAME_STRUCT,
             modifiers, 
             KGVL.NAME_STRUCT,
             (identifier) => new PackStruct(identifier, SourceFile),
@@ -346,14 +353,16 @@ internal class MemberParser : AbstractParserBase
         bool HasGenerics = (GenericsHolder != null) && (GenericsHolder.GenericParameters.Count > 0);
         Parser.SkipUntilNonWhitespace(GetExtendableTypeWrongStartExceptionMessage(
             CreatedType, IsRecord, HasGenerics, typeName));
-        PackConstructor? PrimaryConstructor = null;
-        if ((CreatedType is PackClass ClassType) && IsRecord)
+        string KindName = Utils.MemberHolderToString(CreatedType);
+        PackConstructor? PrimaryConstructor = (IsRecord ? CreatedType : null) switch
         {
-            PrimaryConstructor = ParseRecordPrimaryConstructor(ClassType);
-        }
+            PackClass RecordClass => ParseRecordPrimaryConstructor(RecordClass, KindName),
+            PackStruct RecordStruct => ParseRecordPrimaryConstructor(RecordStruct, KindName),
+            _ => null
+        };
 
         Parser.SkipUntilNonWhitespace(GetExtendableTypeEOFErrorMessage(Name.SourceCodeName, typeName, HasGenerics));
-        ParseMemberExtensions((IPackMemberExtender)CreatedType, IsRecord ? KGVL.NAME_RECORD_CLASS : typeName,
+        ParseMemberExtensions((IPackMemberExtender)CreatedType, KindName,
             CreatedType.SelfIdentifier.SourceCodeName, PrimaryConstructor);
         if (GenericsHolder != null)
         {
@@ -725,6 +734,8 @@ internal class MemberParser : AbstractParserBase
         int StartIndex = Parser.DataIndex;
         Parser.SkipUntilNonWhitespace(null);
 
+        /* Each name after the first holds the ones before it, a link of a chain, as in any type's name. */
+        using NestingLevel Chain = Parser.Nesting.Mark();
         TypeTargetIdentifier? Interface = null;
         while (Parser.IsIdentifierFirstChar(Parser.GetCharAtDataIndex()))
         {
@@ -732,6 +743,7 @@ internal class MemberParser : AbstractParserBase
             TypeTargetIdentifier Segment = Parser.ReadTypeNameSegment(Interface, null);
             if (Parser.TrySkipQualifiedNameSeparator())
             {
+                Parser.Nesting.Deepen();
                 Interface = Segment;
                 continue;
             }
@@ -1400,7 +1412,8 @@ internal class MemberParser : AbstractParserBase
         bool isFirstBase)
     {
         CompilerMessageLocation Location = GetCurrentLocation();
-        if ((primaryConstructor != null) && isFirstBase)
+        /* A record structure has a primary constructor too, but no base class to pass anything to. */
+        if ((primaryConstructor != null) && isFirstBase && isClass)
         {
             primaryConstructor.ChainKind = ConstructorChainKind.Base;
             ParseChainArguments(primaryConstructor.ChainArguments);

@@ -1,4 +1,5 @@
-﻿using KeigValCompiler.Semantician.Member.Code;
+﻿using KeigValCompiler.Semantician.Bound;
+using KeigValCompiler.Semantician.Member.Code;
 
 namespace KeigValCompiler.Semantician.Member;
 
@@ -16,6 +17,10 @@ internal class FunctionParameter : IIdentifiable
      * kept as the expression written, which has to be a constant, to be computed and checked once the
      * expressions of function bodies are resolved. */
     internal Statement? DefaultValue { get; init; }
+
+    /* The default value as resolution binds it, converted to the parameter's type, once it is; null for a
+     * parameter without one, or whose default value has a mistake, which has been reported. */
+    internal BoundExpression? BoundDefaultValue { get; set; } = null;
 
 
     // Constructors.

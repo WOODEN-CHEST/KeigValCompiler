@@ -1,0 +1,84 @@
+/* Body binding error test source file, for casts and type tests. Every error in here is deliberate, and
+ * was compared with what C# reports for the same code, whose code each description gives, where C# has
+ * the construct. The directory parses cleanly, and the point is that each mistake is reported once,
+ * where it is, without errors which only follow from others. Run the directory with:
+ *
+ *     dotnet run --project KeigValCompiler -- <repository root>/tests-body-errors
+ *
+ * The whole directory gives 297 errors and 41 warnings. Expected from this
+ * file, 13 errors and 13 warnings:
+ *
+ *   line 50 EX error 80     a string cast to int, with no conversion at all (CS0030)
+ *   line 51 EX error 46     a constant cast to an unsigned byte it does not fit (CS0221)
+ *   line 52 EX error 46     a decimal constant cast to an int it does not fit (CS0031)
+ *   line 53 EX error 46     a constant cast to a char it does not fit (CS0221)
+ *   line 54 EX error 47     null cast to a value type (CS0037)
+ *   line 55 EX error 80     an int cast to string, with no conversion at all (CS0030)
+ *   line 56 EX error 46     a constant cast to a signed byte it does not fit (CS0221)
+ *   line 57 EX error 81     a cast to a static class (CS0716)
+ *   line 58 EX error 46     a long constant cast to an int it does not fit, in a constant (CS0221)
+ *   line 59 EX error 46     a decimal constant cast to a long it does not fit, in a constant (CS0031)
+ *   line 60 EX warning 2    a warning: an int is always an int (CS0183)
+ *   line 61 EX warning 3    a warning: an int is never a string (CS0184)
+ *   line 62 EX warning 3    a warning: a string is never a class unrelated to it (CS0184)
+ *   line 63 EX warning 3    a warning: null is never a string (CS0184)
+ *   line 64 EX warning 4    a warning: is with a static class (CS7023)
+ *   line 65 EX warning 3    a warning: an int is never a long, a numeric conversion making another value (CS0184)
+ *   line 66 EX warning 2    a warning: an int is always an int? (CS0183)
+ *   line 67 EX warning 3    a warning: an int? is never a long (CS0184)
+ *   line 68 EX error 82     as with a value type, which cannot hold null (CS0077)
+ *   line 69 EX error 83     as between unrelated classes (CS0039)
+ *   line 70 EX error 84     as with a generic parameter not known to be a reference type (CS0413)
+ *   line 71 EX warning 5    a warning: as from long to int? always gives null (CS0458)
+ *   line 72 EX warning 4    a warning: as with a static class (CS7023)
+ *   line 73 EX warning 3    a warning: zero, though it converts to an enum, is never one (CS0184)
+ *   line 81 EX warning 3    "is" on null cast to a Nullable, which is a constant null, as in Roslyn (CS0184)
+ *   line 82 EX warning 3    "is object" on null cast to a Nullable (CS0184)
+ */
+
+namespace CastErrors;
+
+public enum Color { Red }
+public class Animal { }
+public class Dog : Animal { }
+public static class Helpers { }
+
+public class Casting<T>
+{
+    public void Run(object obj, string text, int number, int? maybe, long big)
+    {
+        int a = (int)text;
+        ubyte b = (ubyte)300;
+        int c = (int)1e20m;
+        char d = (char)70000;
+        int e = (int)null;
+        string f = (string)5;
+        byte g = (byte)200;
+        object h = (Helpers)obj;
+        const int I = (int)2147483648L;
+        const long J = (long)9.99e18m;
+        bool k = number is int;
+        bool l = number is string;
+        bool m = text is Dog;
+        bool n = null is string;
+        bool o = obj is Helpers;
+        bool p = number is long;
+        bool q = number is int?;
+        bool r = maybe is long;
+        object s = obj as int;
+        object t = text as Dog;
+        object u = obj as T;
+        object v = big as int?;
+        object w = obj as Helpers;
+        bool x = 0 is Color;
+    }
+}
+
+public class NullCasts
+{
+    public void Run()
+    {
+        bool First = (int?)null is int;
+        bool Second = (int?)null is object;
+    }
+}

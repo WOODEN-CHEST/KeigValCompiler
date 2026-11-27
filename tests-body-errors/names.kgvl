@@ -5,7 +5,7 @@
  *
  *     dotnet run --project KeigValCompiler -- <repository root>/tests-body-errors
  *
- * The whole directory gives 177 errors and 0 warnings. Expected from this
+ * The whole directory gives 297 errors and 41 warnings. Expected from this
  * file, 43 errors:
  *
  *   line 85 EX error 43     an instance field in an instance field's starting value (CS0236)

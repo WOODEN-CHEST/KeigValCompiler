@@ -1,42 +1,54 @@
 /* Declaration check test source file, for records: the properties made from positional parameters, base
- * arguments and constructor chaining. Every error in here is deliberate. The directory parses cleanly,
- * so that resolution runs at all, and the point is that each mistake is reported once, where it is,
- * without errors which only follow from others. Run the directory with:
+ * arguments and constructor chaining, and what a record structure cannot be or do. Every error in here
+ * is deliberate. The directory parses cleanly, so that resolution runs at all, and the point is that
+ * each mistake is reported once, where it is, without errors which only follow from others. Run the
+ * directory with:
  *
  *     dotnet run --project KeigValCompiler -- <repository root>/tests-declaration-errors
  *
- * The whole directory gives 410 errors and 18 warnings. Expected from this
- * file, 28 errors and 1 warnings:
+ * The whole directory gives 421 errors and 18 warnings. Expected from this
+ * file, 39 errors and 1 warnings:
  *
- *   line 44 RE error 8      a declared property of another type
- *   line 49 RE error 8      a declared static property
- *   line 54 RE error 8      a declared property without get
- *   line 61 RS error 7      a declared function sharing the made property's name
- *   line 64 RS error 6      a positional parameter named like its record
- *   line 71 RE error 8      an inherited property of another type
- *   line 78 RE error 8      an inherited function
- *   line 85 RE error 8      an inherited constant
- *   line 92 RS error 27     overriding an abstract property without a setter
- *   line 99 RS error 47     overriding an abstract set with init
- *   line 103 RTMC error 43  a static class as a positional parameter's type, reported once
- *   line 112 RS error 47    a written override of set with init
- *   line 126 RE error 8     a declared override with init but no get of its own
- *   line 131 RE error 8     an inherited override with init but no get of its own
- *   line 139 RE error 9     inherited members keeping the values, hidden by the record's own, each reported
- *   line 139 RE error 9     inherited members keeping the values, hidden by the record's own, each reported
- *   line 141 RS warning 1   the record's function hiding the inherited property, also warned
- *   line 145 RE error 10    ref and out positional parameters, each reported
- *   line 145 RE error 10    ref and out positional parameters, each reported
- *   line 149 MM error 10    a static abstract property in a class, and no error for the class deriving from it
- *   line 161 RS error 47    an init overriding a set, and no error for the interface wanting set
- *   line 164 RS error 2     an inherited function, with the parameter's type named as written
- *   line 164 RE error 8     an inherited function, with the parameter's type named as written
- *   line 168 RE error 13    base arguments passed to an interface
- *   line 172 RE error 15    a positional record's constructor chaining to nothing
- *   line 173 RE error 15    a positional record's constructor chaining to base
- *   line 180 RE error 15    a constructor taking the record by "in", which is no copy constructor
- *   line 185 RE error 15    a constructor taking the record by "ref", which is no copy constructor
- *   line 190 RS error 2     a constructor's parameter of an unknown type, and no error for its missing chain
+ *   line 56 RE error 8      a declared property of another type
+ *   line 61 RE error 8      a declared static property
+ *   line 66 RE error 8      a declared property without get
+ *   line 73 RS error 7      a declared function sharing the made property's name
+ *   line 76 RS error 6      a positional parameter named like its record
+ *   line 83 RE error 8      an inherited property of another type
+ *   line 90 RE error 8      an inherited function
+ *   line 97 RE error 8      an inherited constant
+ *   line 104 RS error 27    overriding an abstract property without a setter
+ *   line 111 RS error 47    overriding an abstract set with init
+ *   line 115 RTMC error 43  a static class as a positional parameter's type, reported once
+ *   line 124 RS error 47    a written override of set with init
+ *   line 138 RE error 8     a declared override with init but no get of its own
+ *   line 143 RE error 8     an inherited override with init but no get of its own
+ *   line 151 RE error 9     inherited members keeping the values, hidden by the record's own, each reported
+ *   line 151 RE error 9     inherited members keeping the values, hidden by the record's own, each reported
+ *   line 153 RS warning 1   the record's function hiding the inherited property, also warned
+ *   line 157 RE error 10    ref and out positional parameters, each reported
+ *   line 157 RE error 10    ref and out positional parameters, each reported
+ *   line 161 MM error 10    a static abstract property in a class, and no error for the class deriving from it
+ *   line 173 RS error 47    an init overriding a set, and no error for the interface wanting set
+ *   line 176 RS error 2     an inherited function, with the parameter's type named as written
+ *   line 176 RE error 8     an inherited function, with the parameter's type named as written
+ *   line 180 RE error 13    base arguments passed to an interface
+ *   line 184 RE error 15    a positional record's constructor chaining to nothing
+ *   line 185 RE error 15    a positional record's constructor chaining to base
+ *   line 192 RE error 15    a constructor taking the record by "in", which is no copy constructor
+ *   line 197 RE error 15    a constructor taking the record by "ref", which is no copy constructor
+ *   line 202 RS error 2     a constructor's parameter of an unknown type, and no error for its missing chain
+ *   line 207 RS error 10    a record structure deriving from a class
+ *   line 211 RE error 16    a record structure's constructor chaining to nothing
+ *   line 212 RE error 16    a record structure's parameterless constructor chaining to nothing
+ *   line 213 RE error 16    a record structure's constructor taking it by value, which is no copy constructor
+ *   line 216 MM error 3     an abstract record structure
+ *   line 218 MM error 3     a sealed record structure
+ *   line 220 MM error 3     a static record structure
+ *   line 222 MG error 12    a record structure holding itself through its positional parameter
+ *   line 226 MG error 9     a property with set in a readonly record structure
+ *   line 229 RE error 8     a record structure's field of a parameter's name and another type
+ *   line 234 MM error 3     a readonly record class
  */
 
 namespace Test.Records;
@@ -189,3 +201,34 @@ public record UnknownCopy(int Value)
 {
     public UnknownCopy(Missing original) { }
 }
+
+public class StructBase { }
+
+public record struct StructFromClass(int X) : StructBase;
+
+public record struct UnchainedStruct(int X)
+{
+    public UnchainedStruct(string text) { }
+    public UnchainedStruct() { }
+    public UnchainedStruct(UnchainedStruct other) { }
+}
+
+public abstract record struct AbstractStruct(int X);
+
+public sealed record struct SealedStruct(int X);
+
+public static record struct StaticStruct(int X);
+
+public record struct HoldsItself(HoldsItself Inner);
+
+public readonly record struct ReadonlyWithSetter(int X)
+{
+    public int Y { get; set; }
+}
+
+public record struct MismatchedStruct(int X)
+{
+    public string X = "";
+}
+
+public readonly record class ReadonlyClass(int X);

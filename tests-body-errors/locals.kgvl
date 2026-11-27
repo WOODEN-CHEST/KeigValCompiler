@@ -5,7 +5,7 @@
  *
  *     dotnet run --project KeigValCompiler -- <repository root>/tests-body-errors
  *
- * The whole directory gives 177 errors and 0 warnings. Expected from this
+ * The whole directory gives 297 errors and 41 warnings. Expected from this
  * file, 30 errors:
  *
  *   line 55 ST error 28     a local declared twice in a block (CS0128)

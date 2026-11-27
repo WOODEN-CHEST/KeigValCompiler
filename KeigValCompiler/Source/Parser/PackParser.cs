@@ -61,9 +61,14 @@ internal class PackParser
             {
                 _messages.Add(e.CompilerMessage);
             }
-            catch (SourceFileAbortException)
+            catch (SourceFileAbortException e)
             {
-                /* Hit the error limit for this file. Its errors are already queued. */
+                /* Given up on: at the error limit, whose errors are already queued, or for a reason of its own,
+                 * such as code nested too deep, which is queued here. */
+                if (e.Reason != null)
+                {
+                    _messages.Add(e.Reason);
+                }
             }
         }
     }

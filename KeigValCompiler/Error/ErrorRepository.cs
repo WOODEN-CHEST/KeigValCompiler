@@ -423,6 +423,11 @@ internal class ErrorRepository
         CompilerMessageCategory.Enum,
         "The enum \"{0}\" already has a constant named \"{1}\", on line {2}");
 
+    internal virtual ErrorDefinition EnumConstantTooLarge { get; } = new(10,
+        CompilerMessageCategory.Enum,
+        "The enum constant \"{0}\" has no value of its own, so it takes the previous constant's plus one, which " +
+        "is past the largest an enum's values can be, those of an int");
+
 
     /* Record. */
     internal virtual ErrorDefinition ExpectedRecordPrimaryConstructorOrBody { get; } = new(1,
@@ -498,8 +503,8 @@ internal class ErrorRepository
     internal virtual ErrorDefinition BaseArgumentsWithoutBaseClass { get; } = new(14,
         CompilerMessageCategory.Record,
         "The {0} \"{1}\" passes arguments to \"{2}\" in its base list, but it derives from no class, so " +
-        "it has no base constructor to give them to. Only a record with a parameter list passes arguments in " +
-        "its base list, to its base record's constructor");
+        "it has no base constructor to give them to. Only a record class with a parameter list passes arguments " +
+        "in its base list, to its base record's constructor");
 
     internal virtual ErrorDefinition RecordConstructorWithoutThis { get; } = new(15,
         CompilerMessageCategory.Record,
@@ -507,6 +512,14 @@ internal class ErrorRepository
         $"\"{KGVL.COLON} {KGVL.KEYWORD_THIS}{KGVL.OPEN_PARENTHESIS}...{KGVL.CLOSE_PARENTHESIS}\". A record " +
         "with a parameter list is created through its primary constructor, which every other constructor has " +
         "to lead to. Only its copy constructor, which takes a \"{0}\", and a static constructor need not");
+
+    internal virtual ErrorDefinition RecordStructConstructorWithoutThis { get; } = new(16,
+        CompilerMessageCategory.Record,
+        "A constructor of the record structure \"{0}\" has to run another of its constructors first, with " +
+        $"\"{KGVL.COLON} {KGVL.KEYWORD_THIS}{KGVL.OPEN_PARENTHESIS}...{KGVL.CLOSE_PARENTHESIS}\". A record " +
+        "with a parameter list is created through its primary constructor, which every other constructor has " +
+        "to lead to. A record structure has no copy constructor, as its values are copied anyway, so only a " +
+        "static constructor need not, and one taking a \"{0}\" has to run another too");
 
 
     /* Generics. */
@@ -732,6 +745,32 @@ internal class ErrorRepository
         CompilerMessageCategory.Function,
         $"The {{0}} \"{{1}}\" returns nothing, so a \"{KGVL.KEYWORD_RETURN}\" in it cannot give a value");
 
+    internal virtual ErrorDefinition DefaultValueNotConstant { get; } = new(16,
+        CompilerMessageCategory.Function,
+        "The default value of the parameter \"{0}\" of the {1} \"{2}\" is not known at compile time, which a " +
+        "default value has to be, since every call leaving the argument out is given it. It may be a constant, " +
+        $"made of literals, other constants and the operators working on them, or \"{KGVL.KEYWORD_DEFAULT}\"");
+
+    internal virtual ErrorDefinition DefaultValueWithoutConversion { get; } = new(17,
+        CompilerMessageCategory.Function,
+        "The default value of the parameter \"{0}\" of the {1} \"{2}\" is a value of the type \"{3}\", which " +
+        "the language does not convert to the parameter's type \"{4}\" implicitly. A default value has to " +
+        "convert by one of the language's own implicit conversions, not by a cast, nor by a conversion operator " +
+        "a type declares");
+
+    internal virtual ErrorDefinition DefaultValueReferenceNotNull { get; } = new(18,
+        CompilerMessageCategory.Function,
+        $"The parameter \"{{0}}\" of the {{1}} \"{{2}}\" has the type \"{{3}}\", a reference type other than " +
+        $"\"{KGVL.KEYWORD_STRING}\", whose only default value can be \"{KGVL.KEYWORD_NULL}\": a string or a " +
+        "value of a value type given to it would have to be converted when the code runs");
+
+    internal virtual ErrorDefinition DefaultValueNullableNotSimple { get; } = new(19,
+        CompilerMessageCategory.Function,
+        "The default value of the nullable parameter \"{0}\" of the {1} \"{2}\" is a value of the type " +
+        "\"{3}\", but a Nullable's default value can wrap only a built-in value type, such as " +
+        $"\"{KGVL.KEYWORD_INT}\", or an enum. Give it \"{KGVL.KEYWORD_NULL}\" or \"{KGVL.KEYWORD_DEFAULT}\" " +
+        "instead");
+
 
     /* Literals. */
     internal virtual ErrorDefinition InvalidHexEscapeSequence { get; } = new(1,
@@ -854,6 +893,15 @@ internal class ErrorRepository
         CompilerMessageCategory.SourceFile,
         "The source file \"{0}\" could not be read. The file itself exists, so this is a problem with " +
         "the file system rather than with the code in it");
+
+    internal virtual ErrorDefinition NestedTooDeep { get; } = new(5,
+        CompilerMessageCategory.SourceFile,
+        "The code here is nested more than {0} levels deep, which the compiler does not read, rather than run " +
+        "out of stack on it, so the rest of this file is not read either. Every type, member, statement and " +
+        "value written inside another is one level deeper, and so is each link of a chain, such as each " +
+        $"\"{KGVL.MEMBER_ACCESS}Next\" of \"a{KGVL.MEMBER_ACCESS}Next{KGVL.MEMBER_ACCESS}Next\" or each " +
+        $"\"{KGVL.OPERATOR_ADD} x\" of \"a {KGVL.OPERATOR_ADD} x {KGVL.OPERATOR_ADD} x\". Taking parts out into " +
+        "locals or functions of their own makes each part shallower");
 
 
     /* Expressions. */
@@ -1253,6 +1301,85 @@ internal class ErrorRepository
         "The record's positional parameter \"{0}\" can only be used in the starting values of its instance " +
         "members, which are worked out with the values a new record is given, and this starting value is a " +
         "static or constant member's");
+
+    internal virtual ErrorDefinition NoExplicitConversion { get; } = new(80,
+        CompilerMessageCategory.Expression,
+        "A value of the type \"{0}\" cannot be cast to the type \"{1}\": no conversion takes one to the other, " +
+        "not even one which has to be written");
+
+    internal virtual ErrorDefinition CastToStaticClass { get; } = new(81,
+        CompilerMessageCategory.Expression,
+        "Nothing can be cast to the type \"{0}\", which is a static class: a static class has no instances, so no " +
+        "value can be one");
+
+    internal virtual ErrorDefinition AsToValueType { get; } = new(82,
+        CompilerMessageCategory.Expression,
+        $"\"{KGVL.KEYWORD_AS}\" gives \"{KGVL.KEYWORD_NULL}\" when the value is not of the type it names, so that " +
+        $"type has to be able to hold \"{KGVL.KEYWORD_NULL}\", and \"{{0}}\" is a value type, which cannot. Its " +
+        $"nullable form, \"{{0}}{KGVL.TYPE_NULLABLE_INDICATOR}\", can, or a cast or \"{KGVL.KEYWORD_IS}\" can test " +
+        "the value instead");
+
+    internal virtual ErrorDefinition AsWithoutConversion { get; } = new(83,
+        CompilerMessageCategory.Expression,
+        "A value of the type \"{0}\" is never of the type \"{1}\" when the code runs: " +
+        $"\"{KGVL.KEYWORD_AS}\" only finds what a value already is, through a reference, boxing, unboxing or " +
+        "nullable conversion, and no such conversion joins the two types");
+
+    internal virtual ErrorDefinition BinaryOperatorNotApplicable { get; } = new(85,
+        CompilerMessageCategory.Expression,
+        "The operator \"{0}\" cannot be applied to values of the types \"{1}\" and \"{2}\": no operator either " +
+        "type declares takes them, and neither does any operator the language gives");
+
+    internal virtual ErrorDefinition UnaryOperatorNotApplicable { get; } = new(86,
+        CompilerMessageCategory.Expression,
+        "The operator \"{0}\" cannot be applied to a value of the type \"{1}\": no operator the type declares " +
+        "takes it, and neither does any operator the language gives");
+
+    internal virtual ErrorDefinition BinaryOperatorAmbiguous { get; } = new(87,
+        CompilerMessageCategory.Expression,
+        "The operator \"{0}\" on values of the types \"{1}\" and \"{2}\" could be more than one operator, such as " +
+        "\"{3}\" and \"{4}\", and none of them fits better than the others. Converting an operand to the type " +
+        "meant makes it clear");
+
+    internal virtual ErrorDefinition UnaryOperatorAmbiguous { get; } = new(88,
+        CompilerMessageCategory.Expression,
+        "The operator \"{0}\" on a value of the type \"{1}\" could be more than one operator, such as \"{2}\" and " +
+        "\"{3}\", and none of them fits better than the others");
+
+    internal virtual ErrorDefinition ConstantOverflow { get; } = new(89,
+        CompilerMessageCategory.Expression,
+        "Working out this constant gives a value outside the type \"{0}\". Constants are worked out when the code " +
+        "is compiled, and as in C#, one which overflows is an error, with no way to allow it as C#'s unchecked does");
+
+    internal virtual ErrorDefinition ConstantDivisionByZero { get; } = new(90,
+        CompilerMessageCategory.Expression,
+        "This divides by the constant zero, or takes the remainder of it, which has no answer: both values are " +
+        "constants, so it would fail every time it ran");
+
+    internal virtual ErrorDefinition ConditionalWithoutType { get; } = new(91,
+        CompilerMessageCategory.Expression,
+        $"The two values of this \"{KGVL.TYPE_NULLABLE_INDICATOR} {KGVL.TERNARY_BRANCH_SEPARATOR}\" are of the " +
+        "types \"{0}\" and \"{1}\", and neither converts implicitly to the other, so it has no type of its own, " +
+        "nor does it get one from where it is used. Converting one of the values to the type meant gives it one");
+
+    internal virtual ErrorDefinition IncrementOperandNotVariable { get; } = new(92,
+        CompilerMessageCategory.Expression,
+        "Only a variable, a property or an indexer can be counted up or down, since the new value has to be kept " +
+        "somewhere");
+
+    internal virtual ErrorDefinition OperatorOnTypelessValue { get; } = new(93,
+        CompilerMessageCategory.Expression,
+        "The operator \"{0}\" cannot be applied to \"{1}\" written alone, which has no type of its own, and which " +
+        "this operator gives none. Write the type meant, as in " +
+        $"\"{KGVL.KEYWORD_DEFAULT}{KGVL.OPEN_PARENTHESIS}{KGVL.KEYWORD_INT}{KGVL.CLOSE_PARENTHESIS}\" or " +
+        $"\"{KGVL.OPEN_PARENTHESIS}{KGVL.KEYWORD_INT}{KGVL.TYPE_NULLABLE_INDICATOR}{KGVL.CLOSE_PARENTHESIS}" +
+        $"{KGVL.KEYWORD_NULL}\"");
+
+    internal virtual ErrorDefinition AsToUnconstrainedParameter { get; } = new(84,
+        CompilerMessageCategory.Expression,
+        $"The generic parameter \"{{0}}\" may stand for a value type, which cannot hold the " +
+        $"\"{KGVL.KEYWORD_NULL}\" that \"{KGVL.KEYWORD_AS}\" gives when the value is not one. A " +
+        $"\"{KGVL.KEYWORD_CLASS}\" constraint, or a class to derive from, makes it a reference type");
 
 
     /* Return typed members: fields, properties, indexers, functions, constructors and operators. */
@@ -1742,6 +1869,11 @@ internal class ErrorRepository
         CompilerMessageCategory.StandardLibrary,
         "\"{0}\" is builtin, but its signature uses \"{1}\", which is not a type the compiler knows by name");
 
+    internal virtual ErrorDefinition WellKnownMemberNotDeclared { get; } = new(10,
+        CompilerMessageCategory.StandardLibrary,
+        "The compiler relies on the standard library writing \"{0}\" in KGVL, since a rule of the language " +
+        "names it, but the library declares no member with that signature which is not builtin");
+
 
     /* Resolution. */
     internal virtual ErrorDefinition DuplicateType { get; } = new(1,
@@ -2149,6 +2281,78 @@ internal class ErrorRepository
         $"\"{KGVL.KEYWORD_AS}\" test before it, as in C#, though it reads as though it belonged to the type. " +
         $"Bracket the test, as in \"{KGVL.OPEN_PARENTHESIS}value {KGVL.KEYWORD_AS} SomeType" +
         $"{KGVL.CLOSE_PARENTHESIS} {KGVL.KEYWORD_SWITCH} ...\", to say so",
+        CompilerMessageCategory.Expression);
+
+    internal virtual WarningDefinition TypeTestAlwaysTrue { get; } = new(2,
+        WarningSeverity.Normal,
+        $"This \"{KGVL.KEYWORD_IS}\" test is always true: the value, which cannot be \"{KGVL.KEYWORD_NULL}\", is " +
+        "always of the type \"{0}\"",
+        CompilerMessageCategory.Expression);
+
+    internal virtual WarningDefinition TypeTestNeverTrue { get; } = new(3,
+        WarningSeverity.Normal,
+        $"This \"{KGVL.KEYWORD_IS}\" test is never true: the value is never of the type \"{{0}}\". " +
+        $"\"{KGVL.KEYWORD_IS}\" finds only what a value already is, so a numeric or enum conversion, which would " +
+        $"make another value, does not count, and \"{KGVL.KEYWORD_NULL}\" is nothing",
+        CompilerMessageCategory.Expression);
+
+    internal virtual WarningDefinition TypeTestStaticClass { get; } = new(4,
+        WarningSeverity.Normal,
+        $"\"{{0}}\" is a static class, which has no instances, so no value is ever one, and \"{KGVL.KEYWORD_IS}\" " +
+        $"or \"{KGVL.KEYWORD_AS}\" testing for it is pointless",
+        CompilerMessageCategory.Expression);
+
+    internal virtual WarningDefinition ValueComparedWithNull { get; } = new(6,
+        WarningSeverity.Normal,
+        $"A value of the type \"{{0}}\" is never \"{KGVL.KEYWORD_NULL}\", so comparing it with " +
+        $"\"{KGVL.KEYWORD_NULL}\" always gives {{1}}",
+        CompilerMessageCategory.Expression);
+
+    internal virtual WarningDefinition ComparisonWithItself { get; } = new(7,
+        WarningSeverity.Normal,
+        "This compares \"{0}\" with itself, which always gives the same answer; another value was likely meant",
+        CompilerMessageCategory.Expression);
+
+    internal virtual WarningDefinition ComparisonOutsideRange { get; } = new(8,
+        WarningSeverity.Normal,
+        "The constant {0} is outside the values of the type \"{1}\", so this comparison always gives the same answer",
+        CompilerMessageCategory.Expression);
+
+    internal virtual WarningDefinition ReferenceComparisonCastLeft { get; } = new(9,
+        WarningSeverity.Normal,
+        "This compares references, not values: the right value's type, \"{0}\", has its own \"{1}\", which is not " +
+        "the one used, since the left value is not of that type. Cast the left value to \"{0}\" to compare values",
+        CompilerMessageCategory.Expression);
+
+    internal virtual WarningDefinition ReferenceComparisonCastRight { get; } = new(10,
+        WarningSeverity.Normal,
+        "This compares references, not values: the left value's type, \"{0}\", has its own \"{1}\", which is not " +
+        "the one used, since the right value is not of that type. Cast the right value to \"{0}\" to compare values",
+        CompilerMessageCategory.Expression);
+
+    internal virtual WarningDefinition LiftedComparisonWithNull { get; } = new(11,
+        WarningSeverity.Normal,
+        $"This comparison always gives false: one side never has a value, being \"{KGVL.KEYWORD_NULL}\" of the " +
+        "type \"{0}\", and comparing the order of Nullables gives false whenever one of them has no value",
+        CompilerMessageCategory.Expression);
+
+    internal virtual WarningDefinition LiftedOperatorAlwaysNull { get; } = new(12,
+        WarningSeverity.Normal,
+        $"This always gives \"{KGVL.KEYWORD_NULL}\" of the type \"{{0}}\": an operator on Nullables gives " +
+        $"\"{KGVL.KEYWORD_NULL}\" when a value it is given has none, and one of these never has one",
+        CompilerMessageCategory.Expression);
+
+    internal virtual WarningDefinition AsOfNull { get; } = new(13,
+        WarningSeverity.Normal,
+        $"This \"{KGVL.KEYWORD_AS}\" always gives \"{KGVL.KEYWORD_NULL}\" of the type \"{{0}}\", since the " +
+        $"value it tests is always \"{KGVL.KEYWORD_NULL}\"",
+        CompilerMessageCategory.Expression);
+
+    internal virtual WarningDefinition AsAlwaysNull { get; } = new(5,
+        WarningSeverity.Normal,
+        $"This \"{KGVL.KEYWORD_AS}\" always gives \"{KGVL.KEYWORD_NULL}\": a value of the type \"{{0}}\" is never " +
+        "of the type \"{1}\", since only a numeric conversion could make one, and " +
+        $"\"{KGVL.KEYWORD_AS}\" finds only what a value already is",
         CompilerMessageCategory.Expression);
 
     internal virtual WarningDefinition UnusableDefaultOnExplicitImplementation { get; } = new(1,

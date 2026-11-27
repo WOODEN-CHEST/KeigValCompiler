@@ -1,5 +1,6 @@
 using KeigValCompiler.Semantician.Bound;
 using KeigValCompiler.Semantician.Library;
+using KeigValCompiler.Semantician.Member;
 using KeigValCompiler.Semantician.Types;
 
 namespace KeigValCompiler.Semantician.Binding;
@@ -10,11 +11,11 @@ internal static class ConstantFolder
     // Internal static methods.
     /* A constant converted implicitly, which is still a constant when C# says so: through the identity, a numeric
      * conversion, a constant's own conversion to a smaller integer type or a zero to an enum, the literal null to
-     * a reference type, and a reference conversion of a constant which is null. Null when the result is no
-     * constant. An implicit numeric conversion never loses
+     * a reference type or a Nullable, which Roslyn keeps a constant too, and a reference conversion of a constant
+     * which is null. Null when the result is no constant. An implicit numeric conversion never loses
      * the value, so it is only given its new type, or for a decimal, the decimal it is. */
     internal static ConstantValue? FoldImplicitConversion(ConstantValue? value, Conversion conversion,
-        SemanticType target, bool isTargetReference)
+        SemanticType target)
     {
         ArgumentNullException.ThrowIfNull(conversion, nameof(conversion));
         ArgumentNullException.ThrowIfNull(target, nameof(target));
@@ -29,6 +30,14 @@ internal static class ConstantFolder
                 return value;
 
             case ConversionKind.ImplicitConstant:
+                /* An integer constant converted to decimal is the decimal holding it exactly. */
+                if (NumericTypes.IsLibraryType(target, LibraryTypes.Decimal)
+                    && NumericTypes.TryGetExactDecimal(value.Integer, out TwoIntDecimal Exact))
+                {
+                    return ConstantValue.FromDecimal(Exact);
+                }
+                return ConstantValue.FromInteger(value.Integer);
+
             case ConversionKind.ImplicitEnumeration:
                 return ConstantValue.FromInteger(value.Integer);
 
@@ -36,7 +45,7 @@ internal static class ConstantFolder
                 return FoldWideningNumeric(value, target);
 
             case ConversionKind.NullLiteral:
-                return isTargetReference ? ConstantValue.Null : null;
+                return ConstantValue.Null;
 
             case ConversionKind.ImplicitReference:
                 return (value.Kind == ConstantValueKind.Null) ? value : null;
@@ -47,7 +56,284 @@ internal static class ConstantFolder
     }
 
 
+    /* A constant converted explicitly, which is still a constant when C# says so. Between the numeric types, and
+     * between them and enums, whose values are ints, the value is converted as the runtime converts it: an integer
+     * or a char kept as it is, a decimal truncated towards zero, and an integer made a decimal rounded to its nine
+     * digits. A value which does not fit its target is no constant, and isOutOfRange says so, for the caller to
+     * report, since a constant out of its target's range is an error, casts included (owner, 2026-10-01). Null
+     * stays a constant through an explicit reference conversion, as in C#; every other conversion keeps a constant
+     * only where an implicit one would. */
+    internal static ConstantValue? FoldExplicitConversion(ConstantValue? value, Conversion conversion,
+        SemanticType target, out bool isOutOfRange)
+    {
+        ArgumentNullException.ThrowIfNull(conversion, nameof(conversion));
+        ArgumentNullException.ThrowIfNull(target, nameof(target));
+
+        isOutOfRange = false;
+        if (value == null)
+        {
+            return null;
+        }
+        if (conversion.Kind == ConversionKind.ExplicitReference)
+        {
+            return (value.Kind == ConstantValueKind.Null) ? value : null;
+        }
+        if ((conversion.Kind != ConversionKind.ExplicitNumeric)
+            && (conversion.Kind != ConversionKind.ExplicitEnumeration))
+        {
+            return FoldImplicitConversion(value, conversion, target);
+        }
+
+        bool IsTargetEnum = target is DeclaredType { Declaration: PackEnumeration };
+        LibraryType? Target = IsTargetEnum ? LibraryTypes.Int32 : NumericTypes.GetLibraryType(target);
+        if (Target == LibraryTypes.Decimal)
+        {
+            return (value.Kind == ConstantValueKind.Decimal) ? value
+                : ConstantValue.FromDecimal(NumericTypes.ToDecimal(value.Integer));
+        }
+
+        Int128 Whole = value.Integer;
+        if ((value.Kind == ConstantValueKind.Decimal)
+            && !NumericTypes.TryGetTruncatedInteger(value.Decimal, out Whole))
+        {
+            isOutOfRange = true;
+            return null;
+        }
+        if ((Target == null) || !NumericTypes.IsInRange(Whole, Target))
+        {
+            isOutOfRange = Target != null;
+            return null;
+        }
+        return (Target == LibraryTypes.Char) ? ConstantValue.FromChar((char)Whole) : ConstantValue.FromInteger(Whole);
+    }
+
+
+    /* An operator on constants, worked out as C# works it out, when C# says it gives a constant: one of the
+     * library's builtin operators, its string concatenation and inequality (WellKnownMember), or one the language
+     * gives enums, never a lifted one, on constant operands already converted to what it takes. An integer result
+     * outside its type, or an integer divided by zero, is an error, as in C#, and gives no constant; decimals are
+     * worked out as the runtime works them out, with no error (owner, 2026-11-27). */
+    internal static ConstantValue? FoldOperator(OperatorCandidate candidate, IReadOnlyList<ConstantValue?> operands,
+        out ConstantFoldError error)
+    {
+        ArgumentNullException.ThrowIfNull(candidate, nameof(candidate));
+        ArgumentNullException.ThrowIfNull(operands, nameof(operands));
+
+        error = ConstantFoldError.None;
+        if (candidate.IsLifted || operands.Any(operand => operand == null))
+        {
+            return null;
+        }
+
+        ConstantValue First = operands[0]!;
+        ConstantValue? Second = (operands.Count > 1) ? operands[1] : null;
+        if (candidate.Source == OperatorSource.Enumeration)
+        {
+            return FoldEnumeration(candidate.Operator, First.Integer, Second?.Integer, out error);
+        }
+        if ((candidate.Source == OperatorSource.Declared) && (candidate.Method?.WellKnown is WellKnownMember Known)
+            && (Second != null))
+        {
+            return FoldWellKnownString(Known, First.Text, Second.Text);
+        }
+        if ((candidate.Source != OperatorSource.Declared)
+            || (candidate.Method?.Intrinsic is not IntrinsicOperation Operation))
+        {
+            return null;
+        }
+
+        return First.Kind switch
+        {
+            ConstantValueKind.Decimal => FoldDecimal(Operation, First.Decimal, Second?.Decimal),
+            ConstantValueKind.Boolean => FoldBoolean(Operation, First.Boolean, Second?.Boolean ?? false),
+            ConstantValueKind.Integer => FoldInteger(Operation, candidate.ParameterTypes[0], candidate.ReturnType,
+                First.Integer, Second?.Integer ?? 0, out error),
+            ConstantValueKind.String or ConstantValueKind.Null when Second != null => FoldStringEquality(Operation,
+                First.Text, Second.Text),
+            _ => null
+        };
+    }
+
+
     // Private static methods.
+    /* An operation of the library's on integers, of the operand type given, giving the result type given, worked
+     * out exactly and then checked to fit, or, for bits and shifts, kept to the type's width, as C# keeps them: a
+     * shift's count masked to the width, and an unsigned shift of a signed value shifting its bits. */
+    private static ConstantValue? FoldInteger(IntrinsicOperation operation, SemanticType operandType,
+        SemanticType resultType, Int128 first, Int128 second, out ConstantFoldError error)
+    {
+        error = ConstantFoldError.None;
+        IntegerFacts? Operand = IntegerFacts.Of(NumericTypes.GetLibraryType(operandType)!);
+        IntegerFacts? Result = (NumericTypes.GetLibraryType(resultType) is LibraryType Type) ? IntegerFacts.Of(Type)
+            : null;
+        if (Operand == null)
+        {
+            return null;
+        }
+
+        int ShiftCount = (int)(second & (Operand.BitCount - 1));
+        switch (operation)
+        {
+            case IntrinsicOperation.Plus:
+                return ConstantValue.FromInteger(first);
+            case IntrinsicOperation.Negate:
+                return CheckFits(-first, Result, out error);
+            case IntrinsicOperation.Complement:
+                return ConstantValue.FromInteger(Wrap(~first, Operand));
+            case IntrinsicOperation.Add:
+                return CheckFits(first + second, Result, out error);
+            case IntrinsicOperation.Subtract:
+                return CheckFits(first - second, Result, out error);
+            case IntrinsicOperation.Multiply:
+                return CheckFits(first * second, Result, out error);
+            case IntrinsicOperation.Divide:
+            case IntrinsicOperation.Remainder:
+                if (second == 0)
+                {
+                    error = ConstantFoldError.DivisionByZero;
+                    return null;
+                }
+                return CheckFits((operation == IntrinsicOperation.Divide) ? (first / second) : (first % second),
+                    Result, out error);
+            case IntrinsicOperation.And:
+                return ConstantValue.FromInteger(Wrap(first & second, Operand));
+            case IntrinsicOperation.Or:
+                return ConstantValue.FromInteger(Wrap(first | second, Operand));
+            case IntrinsicOperation.Xor:
+                return ConstantValue.FromInteger(Wrap(first ^ second, Operand));
+            case IntrinsicOperation.ShiftLeft:
+                return ConstantValue.FromInteger(Wrap(first << ShiftCount, Operand));
+            case IntrinsicOperation.ShiftRight:
+                return ConstantValue.FromInteger(first >> ShiftCount);
+            case IntrinsicOperation.ShiftRightUnsigned:
+                Int128 Bits = first & ((Int128.One << Operand.BitCount) - 1);
+                return ConstantValue.FromInteger(Wrap(Bits >> ShiftCount, Operand));
+            default:
+                return FoldComparison(operation, first.CompareTo(second));
+        }
+    }
+
+    /* The operators C# gives enums, on their values, ints: E + U, U + E, E - E, E - U, the bitwise ones, ~ and the
+     * comparisons. */
+    private static ConstantValue? FoldEnumeration(OverloadableOperator enumOperator, Int128 first, Int128? second,
+        out ConstantFoldError error)
+    {
+        error = ConstantFoldError.None;
+        IntegerFacts Values = IntegerFacts.Of(LibraryTypes.Int32)!;
+        Int128 Other = second ?? 0;
+        return enumOperator switch
+        {
+            OverloadableOperator.Addition => CheckFits(first + Other, Values, out error),
+            OverloadableOperator.Subtraction => CheckFits(first - Other, Values, out error),
+            OverloadableOperator.BitwiseAnd => ConstantValue.FromInteger(first & Other),
+            OverloadableOperator.BitwiseOr => ConstantValue.FromInteger(first | Other),
+            OverloadableOperator.BitwiseXor => ConstantValue.FromInteger(first ^ Other),
+            OverloadableOperator.BitwiseComplement => ConstantValue.FromInteger(~first),
+            OverloadableOperator.Equals => ConstantValue.FromBoolean(first == Other),
+            OverloadableOperator.NotEquals => ConstantValue.FromBoolean(first != Other),
+            OverloadableOperator.LessThan => ConstantValue.FromBoolean(first < Other),
+            OverloadableOperator.LargerThan => ConstantValue.FromBoolean(first > Other),
+            OverloadableOperator.LessThanOrEqual => ConstantValue.FromBoolean(first <= Other),
+            OverloadableOperator.LargerOrEqual => ConstantValue.FromBoolean(first >= Other),
+            _ => null
+        };
+    }
+
+    /* The library's operations on decimals, through TwoIntDecimal, which is what the runtime computes. */
+    private static ConstantValue? FoldDecimal(IntrinsicOperation operation, TwoIntDecimal first,
+        TwoIntDecimal? second)
+    {
+        TwoIntDecimal Other = second ?? TwoIntDecimal.Zero;
+        return operation switch
+        {
+            IntrinsicOperation.Plus => ConstantValue.FromDecimal(first),
+            IntrinsicOperation.Negate => ConstantValue.FromDecimal(-first),
+            IntrinsicOperation.Add => ConstantValue.FromDecimal(first + Other),
+            IntrinsicOperation.Subtract => ConstantValue.FromDecimal(first - Other),
+            IntrinsicOperation.Multiply => ConstantValue.FromDecimal(first * Other),
+            IntrinsicOperation.Divide => ConstantValue.FromDecimal(first / Other),
+            IntrinsicOperation.Remainder => ConstantValue.FromDecimal(first % Other),
+            IntrinsicOperation.Equal => ConstantValue.FromBoolean(first == Other),
+            IntrinsicOperation.NotEqual => ConstantValue.FromBoolean(first != Other),
+            IntrinsicOperation.LessThan => ConstantValue.FromBoolean(first < Other),
+            IntrinsicOperation.GreaterThan => ConstantValue.FromBoolean(first > Other),
+            IntrinsicOperation.LessThanOrEqual => ConstantValue.FromBoolean(first <= Other),
+            IntrinsicOperation.GreaterThanOrEqual => ConstantValue.FromBoolean(first >= Other),
+            _ => null
+        };
+    }
+
+    private static ConstantValue? FoldBoolean(IntrinsicOperation operation, bool first, bool second)
+    {
+        return operation switch
+        {
+            IntrinsicOperation.Not => ConstantValue.FromBoolean(!first),
+            IntrinsicOperation.And => ConstantValue.FromBoolean(first & second),
+            IntrinsicOperation.Or => ConstantValue.FromBoolean(first | second),
+            IntrinsicOperation.Xor => ConstantValue.FromBoolean(first ^ second),
+            IntrinsicOperation.Equal => ConstantValue.FromBoolean(first == second),
+            IntrinsicOperation.NotEqual => ConstantValue.FromBoolean(first != second),
+            _ => null
+        };
+    }
+
+    /* The library's string operators written in KGVL which C# makes constants of, on constant strings, null among
+     * them: null is concatenated as the empty string, as in C#. */
+    private static ConstantValue? FoldWellKnownString(WellKnownMember member, string? first, string? second)
+    {
+        return member switch
+        {
+            WellKnownMember.StringConcatenation => ConstantValue.FromString((first ?? string.Empty)
+                + (second ?? string.Empty)),
+            WellKnownMember.StringInequality => ConstantValue.FromBoolean(first != second),
+            _ => null
+        };
+    }
+
+    /* The library's builtin string equality, on constant strings, null among them. */
+    private static ConstantValue? FoldStringEquality(IntrinsicOperation operation, string? first, string? second)
+    {
+        return operation switch
+        {
+            IntrinsicOperation.Equal => ConstantValue.FromBoolean(first == second),
+            IntrinsicOperation.NotEqual => ConstantValue.FromBoolean(first != second),
+            _ => null
+        };
+    }
+
+    private static ConstantValue? FoldComparison(IntrinsicOperation operation, int comparison)
+    {
+        return operation switch
+        {
+            IntrinsicOperation.Equal => ConstantValue.FromBoolean(comparison == 0),
+            IntrinsicOperation.NotEqual => ConstantValue.FromBoolean(comparison != 0),
+            IntrinsicOperation.LessThan => ConstantValue.FromBoolean(comparison < 0),
+            IntrinsicOperation.GreaterThan => ConstantValue.FromBoolean(comparison > 0),
+            IntrinsicOperation.LessThanOrEqual => ConstantValue.FromBoolean(comparison <= 0),
+            IntrinsicOperation.GreaterThanOrEqual => ConstantValue.FromBoolean(comparison >= 0),
+            _ => null
+        };
+    }
+
+    /* An integer result, which has to fit its type, as a constant's does in C#. */
+    private static ConstantValue? CheckFits(Int128 value, IntegerFacts? type, out ConstantFoldError error)
+    {
+        error = ConstantFoldError.None;
+        if ((type != null) && ((value < type.Minimum) || (value > type.Maximum)))
+        {
+            error = ConstantFoldError.Overflow;
+            return null;
+        }
+        return ConstantValue.FromInteger(value);
+    }
+
+    /* A value kept to an integer type's width, as its bits would be. */
+    private static Int128 Wrap(Int128 value, IntegerFacts type)
+    {
+        Int128 Mask = (Int128.One << type.BitCount) - 1;
+        return ((value - type.Minimum) & Mask) + type.Minimum;
+    }
+
     private static ConstantValue? FoldWideningNumeric(ConstantValue value, SemanticType target)
     {
         if ((value.Kind != ConstantValueKind.Integer) && (value.Kind != ConstantValueKind.Char))

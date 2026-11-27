@@ -1,3 +1,4 @@
+using KeigValCompiler.Error;
 using KeigValCompiler.Semantician.Member;
 using KeigValCompiler.Semantician.Types;
 
@@ -185,24 +186,32 @@ internal class MemberBodyChecker : IPackResolver
         }
         else if (IsUnchainedRecordConstructor(constructor, context))
         {
-            context.AddError(context.ErrorCreator.RecordConstructorWithoutThis.CreateOptions(TypeName),
-                constructor);
+            ErrorDefinition Unchained = (MemberRelations.GetHoldingMember(constructor) is PackStruct)
+                ? context.ErrorCreator.RecordStructConstructorWithoutThis
+                : context.ErrorCreator.RecordConstructorWithoutThis;
+            context.AddError(Unchained.CreateOptions(TypeName), constructor);
         }
     }
 
     /* As in C#, a record with a parameter list is created through its primary constructor, so each other
      * constructor it declares runs another of its own first, with ": this(...)", which in the end leads there.
-     * Its copy constructor, taking the record itself by value, need not, nor a static constructor, checked
-     * apart. One whose only parameter's type did not resolve, which has been reported, is not checked, since
-     * it may have been meant as the copy constructor. */
+     * A record class's copy constructor, taking the record itself by value, need not, nor a static constructor,
+     * checked apart. A record structure has no copy constructor, as in C#, so one taking it by value is like
+     * any other. One whose only parameter's type did not resolve, which has been reported, is not checked,
+     * since it may have been meant as the copy constructor. */
     private bool IsUnchainedRecordConstructor(PackConstructor constructor, PackResolutionContext context)
     {
+        PackMember? Record = MemberRelations.GetHoldingMember(constructor);
         if (constructor.IsPrimary || (constructor.ChainKind == ConstructorChainKind.This)
-            || (MemberRelations.GetHoldingMember(constructor) is not PackClass Record)
+            || (Record is not IPackFunctionHolder RecordFunctions)
             || !Record.HasModifier(PackMemberModifiers.Record)
-            || !Record.Functions.OfType<PackConstructor>().Any(other => other.IsPrimary))
+            || !RecordFunctions.Functions.OfType<PackConstructor>().Any(other => other.IsPrimary))
         {
             return false;
+        }
+        if (Record is PackStruct)
+        {
+            return true;
         }
 
         FunctionParameter? OnlyParameter = (constructor.Parameters.Count == 1)

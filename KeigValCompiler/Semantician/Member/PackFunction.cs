@@ -32,6 +32,10 @@ internal class PackFunction : PackMember, IGenericParameterHolder, IExplicitInte
      * other function. A builtin property's or indexer's accessors carry theirs. */
     internal IntrinsicOperation? Intrinsic { get; set; } = null;
 
+    /* Which member the compiler knows a function the library writes in KGVL as, once the library is
+     * bound, when a rule of the language names it (WellKnownMember); null for any other function. */
+    internal WellKnownMember? WellKnown { get; set; } = null;
+
 
     // Constructors.
     internal PackFunction(Identifier identifier, PackSourceFile sourceFile) : base(identifier, sourceFile) { }

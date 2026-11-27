@@ -246,6 +246,7 @@ internal static class KGVL
     public const string NAME_INDEXER = "indexer";
     public const string NAME_NAMESPACE = "namespace";
     public const string NAME_RECORD_CLASS = "record class";
+    public const string NAME_RECORD_STRUCT = "record structure";
     public const string NAME_EVENT = "event";
     public const string NAME_CONSTRUCTOR = "constructor";
     public const string NAME_OPERATOR_OVERLOAD = "operator overload";

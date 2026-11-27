@@ -1,0 +1,85 @@
+/* Compound assignment, "++" and "--", "?:", "??", "??=", "?." and throw expressions the resolution stage has to
+ * accept, since C# accepts them: a builtin operator's result converted back to a smaller target, as "tiny += 1"
+ * does, a shift's too, string concatenation, lifted operators, an enum's operators and user-defined "++", through
+ * locals, parameters, fields and properties; "?:" of a common type, of null and a reference, and of no common type
+ * given one by where it is used, as C# allows since version 9, constant when all three parts are; "??" giving a
+ * Nullable's value type, the left value's type, or the right value's, with a throw on its right; "??=" alike;
+ * "?." on a reference, chained, giving a Nullable of a value type; and a throw as a branch of "?:". */
+
+using KGVL;
+namespace Compound;
+
+public class Animal { }
+public class Dog : Animal { }
+public class Cat : Animal { }
+public enum Level { Low, High }
+
+public class Holder
+{
+    public int Field;
+    public int Property { get; set; }
+    public string Text;
+    public Holder Next;
+    public int? Maybe;
+}
+
+public struct Counter
+{
+    public static Counter operator ++(Counter value) => value;
+}
+
+public class Compound
+{
+    public void Run(int whole, ubyte tiny, long big, bool flag, string text, object anything, int? maybe,
+        Holder holder, Dog dog, Cat cat, Animal animal, decimal price, Counter counter, char letter, Level level,
+        Exception exception)
+    {
+        whole += 1;
+        tiny += 1;
+        big += whole;
+        text += "x";
+        text += 5;
+        price += 1;
+        maybe += 1;
+        flag &= true;
+        whole <<= 2;
+        tiny <<= 1;
+        tiny >>= 1;
+        holder.Field += 1;
+        holder.Property *= 2;
+        level += 1;
+        whole++;
+        ++whole;
+        tiny++;
+        letter--;
+        price++;
+        maybe++;
+        counter++;
+        holder.Property++;
+        holder.Field--;
+        level++;
+        int first = flag ? 1 : 2;
+        long widened = flag ? 1 : 2L;
+        Animal common = flag ? dog : animal;
+        Animal targeted = flag ? dog : cat;
+        string nullable = flag ? null : "x";
+        int? targetedNull = flag ? 1 : null;
+        object boxed = flag ? 1 : "x";
+        const int Chosen = true ? 1 : 2;
+        const int Added = 1 + (false ? 2 : 3);
+        int unwrapped = maybe ?? 0;
+        int? stillNullable = maybe ?? maybe;
+        string fallback = text ?? "x";
+        object widest = text ?? anything;
+        string thrown = text ?? throw exception;
+        int thrownValue = maybe ?? throw exception;
+        text ??= "y";
+        maybe ??= 3;
+        anything ??= dog;
+        int? field = holder?.Field;
+        string reference = holder?.Text;
+        int? chained = holder?.Next?.Field;
+        int? alreadyNullable = holder?.Maybe;
+        int branchThrows = flag ? throw exception : 1;
+    }
+}

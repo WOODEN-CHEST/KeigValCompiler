@@ -289,7 +289,9 @@ internal static class TwoIntDecimalMath
         }
 
         bool IsPowerAnInteger = TwoIntDecimal.IsInteger(power);
-        bool IsPowerOdd = IsPowerAnInteger && !TwoIntDecimal.IsZero(power % TwoIntDecimal.Two);
+        /* Read from the units digit rather than worked out as power % 2, which for a power of a billion or more
+         * would cost a remainder by squaring. */
+        bool IsPowerOdd = TwoIntDecimal.IsOddInteger(power);
         bool IsResultNegative = (TwoIntDecimal.Sign(dec) < 0) && IsPowerOdd;
 
         if (TwoIntDecimal.IsInfinity(dec))

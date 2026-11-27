@@ -5,47 +5,49 @@
  *
  *     dotnet run --project KeigValCompiler -- <repository root>/tests-body-errors
  *
- * The whole directory gives 177 errors and 0 warnings. Expected from this
- * file, 38 errors:
+ * The whole directory gives 297 errors and 41 warnings. Expected from this
+ * file, 40 errors:
  *
- *   line 76 EX error 45     a base class to a derived one (CS0266)
- *   line 77 EX error 45     object to string (CS0266)
- *   line 78 EX error 45     an interface to a class implementing it (CS0266)
- *   line 79 EX error 45     int to an enum (CS0266)
- *   line 80 EX error 45     an enum to int (CS0266)
- *   line 81 EX error 45     long to int (CS0266)
- *   line 82 EX error 45     int? to int (CS0266)
- *   line 83 EX error 45     object to int, unboxing (CS0266)
- *   line 84 EX error 44     string to int (CS0029)
- *   line 85 EX error 44     a structure to an interface it does not implement (CS0029)
- *   line 86 EX error 44     a sealed class to an interface it does not implement (CS0029)
- *   line 87 EX error 45     a class to an interface it does not implement (CS0266)
- *   line 88 EX error 49     two equally good user-defined conversions (CS0457)
- *   line 89 EX error 48     null to an unconstrained generic parameter (CS0403)
- *   line 91 EX error 47     null to int (CS0037)
- *   line 93 EX error 45     a constant 1 to an enum (CS0266)
- *   line 94 EX error 46     128 as a byte (CS0031)
- *   line 95 EX error 46     256 as a ubyte (CS0031)
- *   line 96 EX error 46     40000 as a short (CS0031)
- *   line 97 EX error 46     70000 as a ushort (CS0031)
- *   line 98 EX error 45     ushort to char (CS0266)
- *   line 99 EX error 45     char to ubyte (CS0266)
- *   line 100 EX error 45    a constant uint to int (CS0266)
- *   line 101 EX error 47    null to a structure (CS0037)
- *   line 103 EX error 44    int to an unconstrained generic parameter (CS0029)
- *   line 104 EX error 44    an unconstrained generic parameter to int (CS0029)
- *   line 105 EX error 45    a nullable to a type its value converts to, which lifting does not give (CS0266)
- *   line 106 EX error 45    int to a type converting from ubyte (CS0266)
- *   line 107 EX error 45    a type with an explicit conversion to int (CS0266)
- *   line 109 EX error 49    two equally good conversions from ubyte (CS0457)
- *   line 110 EX error 44    a conversion to a derived class does not give its base (CS0029)
- *   line 111 EX error 44    a nullable structure to an interface it does not implement (CS0029)
- *   line 112 EX error 45    int to decimal, explicit in KGVL as its 9 digits may not hold it, unlike C#'s implicit one
- *   line 125 EX error 44    zero to a structure converting from an enumeration, which zero does not encompass (CS0029)
- *   line 126 EX error 44    string[] to object[], which C# allows by array covariance and KGVL does not
- *   line 127 EX error 44    Dog[] to Animal[], which C# allows by array covariance and KGVL does not
- *   line 146 EX error 45    two explicit operators equally good, with no implicit one, reported as needing a cast (CS0266)
- *   line 147 EX error 45    a Nullable to a type converting from a wider type, through the lifted operator (CS0266)
+ *   line 78 EX error 45     a base class to a derived one (CS0266)
+ *   line 79 EX error 45     object to string (CS0266)
+ *   line 80 EX error 45     an interface to a class implementing it (CS0266)
+ *   line 81 EX error 45     int to an enum (CS0266)
+ *   line 82 EX error 45     an enum to int (CS0266)
+ *   line 83 EX error 45     long to int (CS0266)
+ *   line 84 EX error 45     int? to int (CS0266)
+ *   line 85 EX error 45     object to int, unboxing (CS0266)
+ *   line 86 EX error 44     string to int (CS0029)
+ *   line 87 EX error 44     a structure to an interface it does not implement (CS0029)
+ *   line 88 EX error 44     a sealed class to an interface it does not implement (CS0029)
+ *   line 89 EX error 45     a class to an interface it does not implement (CS0266)
+ *   line 90 EX error 49     two equally good user-defined conversions (CS0457)
+ *   line 91 EX error 48     null to an unconstrained generic parameter (CS0403)
+ *   line 93 EX error 47     null to int (CS0037)
+ *   line 95 EX error 45     a constant 1 to an enum (CS0266)
+ *   line 96 EX error 46     128 as a byte (CS0031)
+ *   line 97 EX error 46     256 as a ubyte (CS0031)
+ *   line 98 EX error 46     40000 as a short (CS0031)
+ *   line 99 EX error 46     70000 as a ushort (CS0031)
+ *   line 100 EX error 45    ushort to char (CS0266)
+ *   line 101 EX error 45    char to ubyte (CS0266)
+ *   line 102 EX error 45    a constant uint to int (CS0266)
+ *   line 103 EX error 47    null to a structure (CS0037)
+ *   line 105 EX error 44    int to an unconstrained generic parameter (CS0029)
+ *   line 106 EX error 44    an unconstrained generic parameter to int (CS0029)
+ *   line 107 EX error 45    a nullable to a type its value converts to, which lifting does not give (CS0266)
+ *   line 108 EX error 45    int to a type converting from ubyte (CS0266)
+ *   line 109 EX error 45    a type with an explicit conversion to int (CS0266)
+ *   line 111 EX error 49    two equally good conversions from ubyte (CS0457)
+ *   line 112 EX error 44    a conversion to a derived class does not give its base (CS0029)
+ *   line 113 EX error 44    a nullable structure to an interface it does not implement (CS0029)
+ *   line 114 EX error 45    int to decimal, explicit in KGVL as its 9 digits may not hold it, unlike C#'s implicit one
+ *   line 127 EX error 44    zero to a structure converting from an enumeration, which zero does not encompass (CS0029)
+ *   line 128 EX error 44    string[] to object[], which C# allows by array covariance and KGVL does not
+ *   line 129 EX error 44    Dog[] to Animal[], which C# allows by array covariance and KGVL does not
+ *   line 148 EX error 45    two explicit operators equally good, with no implicit one, reported as needing a cast (CS0266)
+ *   line 149 EX error 45    a Nullable to a type converting from a wider type, through the lifted operator (CS0266)
+ *   line 157 EX error 46    an int constant too precise for the decimal it converts to; C# has no error, its int converting to decimal implicitly
+ *   line 158 EX error 45    an int variable to decimal, which only a constant does implicitly; C# has no error, its int converting to decimal implicitly
  */
 
 namespace Conversions;
@@ -145,5 +147,14 @@ public class Last
     {
         ExplicitPair pair = small;
         FromShort lifted = maybeSmall;
+    }
+}
+
+public class InexactDecimals
+{
+    public void Run(int whole)
+    {
+        decimal tooPrecise = 1234567891;
+        decimal fromVariable = whole;
     }
 }

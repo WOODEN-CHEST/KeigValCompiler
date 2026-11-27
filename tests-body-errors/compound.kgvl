@@ -1,0 +1,71 @@
+/* Body binding error test source file, for compound assignment, increments and the conditional and null
+ * operators. Every error in here is deliberate, and was compared with what C# reports for the same
+ * code, whose code each description gives, where C# has the construct. The directory parses cleanly,
+ * and the point is that each mistake is reported once, where it is, without errors which only follow
+ * from others. Run the directory with:
+ *
+ *     dotnet run --project KeigValCompiler -- <repository root>/tests-body-errors
+ *
+ * The whole directory gives 297 errors and 41 warnings. Expected from this
+ * file, 19 errors:
+ *
+ *   line 50 EX error 46     += of a constant an unsigned byte cannot hold (CS0031)
+ *   line 51 EX error 45     += on a char, whose int result does not convert back to char implicitly (CS0266)
+ *   line 52 EX error 85     += of a bool and an int (CS0019)
+ *   line 53 EX error 85     += of an int variable on a decimal, int reaching decimal by a cast only; C# has no error
+ *   line 54 EX error 55     += on a property without a setter (CS0200)
+ *   line 55 EX error 86     ++ of a bool (CS0023)
+ *   line 56 EX error 55     ++ on a property without a setter (CS0200)
+ *   line 57 EX error 92     ++ of a literal (CS1059)
+ *   line 59 EX error 92     ++ of a constant local (CS1059)
+ *   line 60 EX error 91     ?: of two classes neither converts to, with no type to take (CS0173)
+ *   line 61 EX error 91     ?: of an int and null, with no type to take (CS0173)
+ *   line 62 EX error 44     ?: with an int as its condition (CS0029)
+ *   line 63 EX error 85     ?? on an int, which is never null (CS0019)
+ *   line 64 EX error 85     ?? of a string and an int (CS0019)
+ *   line 65 EX error 85     ??= on an int, which is never null (CS0019)
+ *   line 66 EX error 45     ?. on a reference giving an int?, put in an int (CS0266)
+ *   line 67 EX error 45     a throw of an object, which is not converted to Exception implicitly (CS0266)
+ *   line 68 EX error 85     ?? of two constants (CS0019)
+ *   line 69 EX error 86     ?. on an int, which is never null (CS0023)
+ */
+
+namespace CompoundErrors;
+
+public class Animal { }
+public class Dog : Animal { }
+public class Cat : Animal { }
+
+public class Holder
+{
+    public int Field;
+    public int ReadOnlyProperty { get; }
+}
+
+public class CompoundErrors
+{
+    public void Run(int whole, ubyte tiny, bool flag, string text, object anything, Holder holder, Dog dog, Cat cat,
+        decimal price, char letter)
+    {
+        tiny += 300;
+        letter += 1;
+        flag += 1;
+        price += whole;
+        holder.ReadOnlyProperty += 1;
+        flag++;
+        holder.ReadOnlyProperty++;
+        5++;
+        const int Fixed = 1;
+        Fixed++;
+        var mixed = flag ? dog : cat;
+        var withNull = flag ? 1 : null;
+        int notBoolean = whole ? 1 : 2;
+        int notNullable = whole ?? 0;
+        string unrelated = text ?? 5;
+        whole ??= 3;
+        int stillNullable = holder?.Field;
+        int notException = flag ? 1 : throw anything;
+        int constants = 5 ?? 4;
+        int? onValue = whole?.Field;
+    }
+}

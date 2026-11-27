@@ -19,7 +19,8 @@ internal class ParserUtilities
             PackNameSpace => KGVL.NAME_NAMESPACE,
             PackClass ClassHolder => ClassHolder.HasModifier(PackMemberModifiers.Record)
                 ? KGVL.NAME_RECORD_CLASS : KGVL.NAME_CLASS,
-            PackStruct => KGVL.NAME_STRUCT,
+            PackStruct StructHolder => StructHolder.HasModifier(PackMemberModifiers.Record)
+                ? KGVL.NAME_RECORD_STRUCT : KGVL.NAME_STRUCT,
             PackInterface => KGVL.NAME_INTERFACE,
             PackEnumeration => KGVL.NAME_ENUM,
             PackDelegate => KGVL.NAME_DELEGATE,

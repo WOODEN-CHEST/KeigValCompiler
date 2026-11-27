@@ -1,0 +1,114 @@
+/* Operators the resolution stage has to accept, since C# accepts them, chosen as C# chooses them: binary numeric
+ * promotion through the library's builtin operators, which stand in for C#'s predefined ones, byte + byte being
+ * int + int by the rule that an integer type is a better conversion target than decimal (owner, 2026-11-27); the
+ * unary operators, shifts, comparisons and bool's operators, "&&" and "||"; string concatenation through String's
+ * own operators; the operators C# gives enums and delegates, equality of references and of a Nullable with null;
+ * lifted operators on Nullables; user-defined operators of a structure, of a class's base class, and a generic
+ * parameter's static ones through its constraint; and constants worked out as C# works them out, a shift's count
+ * masked, "-2147483648" an int, a decimal divided by zero an infinity rather than C#'s error (owner, 2026-11-27),
+ * and an integer constant converting to decimal when it fits. */
+
+namespace Operators;
+
+public enum Color { Red, Green, Blue }
+public class Animal { }
+public class Dog : Animal { }
+public delegate void Handler();
+
+public struct Vector
+{
+    public static Vector operator +(Vector left, Vector right) => left;
+    public static Vector operator -(Vector value) => value;
+    public static bool operator ==(Vector left, Vector right) => true;
+    public static bool operator !=(Vector left, Vector right) => false;
+    public override bool Equals(object other) => true;
+    public override int GetHashCode() => 0;
+}
+
+public class Money
+{
+    public static Money operator *(Money amount, int times) => amount;
+}
+
+public class Euros : Money { }
+
+public struct Point { }
+
+public interface IAddable<T> where T : IAddable<T>
+{
+    static abstract T operator +(T left, T right);
+}
+
+public class Generic
+{
+    public T Sum<T>(T first, T second) where T : IAddable<T> => first + second;
+}
+
+public class Operating
+{
+    public const int Shifted = 1 << 33;
+    public const int Truncated = 7 / 2;
+    public const int Remainder = -7 % 3;
+    public const int Smallest = -2147483648;
+    public const long SmallestLong = -9223372036854775808;
+    public const bool Ordered = 1 < 2;
+    public const bool Both = true && false;
+    public const decimal Third = 1m / 3m;
+    public const decimal Infinite = 1m / 0m;
+    public const decimal Price = 5;
+    public const int Blue = (int)Color.Blue + 1;
+    public const Color Shifted2 = Color.Red + 2;
+    public const uint Unsigned = 4000000000u + 1;
+    public const long Mixed = 2147483647 + 1L;
+
+    public void Run(int whole, uint unsigned, long big, ulong huge, byte small, ubyte tiny, short half, ushort unsignedHalf,
+        char letter, decimal price, bool flag, string text, object anything, Animal animal, Dog dog, Color color,
+        int? maybe, bool? maybeFlag, Vector vector, Euros euros, Point? point, Handler handler)
+    {
+        int promoted = small + small;
+        int bytes = tiny + tiny;
+        long widened = whole + unsigned;
+        ulong unsignedSum = unsigned + huge;
+        int letters = letter + letter;
+        int halves = half * unsignedHalf;
+        long negated = -unsigned;
+        int complement = ~whole;
+        bool not = !flag;
+        int shifted = whole << 2;
+        long shiftedBig = big >> whole;
+        int shiftedTiny = tiny << 1;
+        bool both = flag && flag;
+        bool either = flag || !flag;
+        bool exclusive = flag ^ flag;
+        string joined = text + whole;
+        string joinedObject = text + anything;
+        string joinedText = text + text;
+        bool same = anything == animal;
+        bool related = dog == animal;
+        bool textEqual = text == joined;
+        bool textDifferent = text != null;
+        Color next = color + 1;
+        int distance = color - color;
+        bool isRed = color == Color.Red;
+        Color combined = color | Color.Green;
+        bool ordered = color < Color.Blue;
+        Color inverted = ~color;
+        int? lifted = maybe + 1;
+        bool hasValue = maybe != null;
+        bool? liftedFlag = maybeFlag & flag;
+        bool liftedEqual = flag == maybeFlag;
+        bool liftedOrder = maybe > 5;
+        bool pointMissing = point == null;
+        Vector added = vector + vector;
+        Vector minus = -vector;
+        bool vectorsEqual = vector == added;
+        Money doubled = euros * 2;
+        Handler both2 = handler + handler;
+        Handler fewer = handler - handler;
+        bool sameHandler = handler == both2;
+        decimal doubledPrice = price * 2;
+        decimal sum = price + price;
+        bool cheaper = price < 10;
+        decimal remainder = price % 3;
+    }
+}

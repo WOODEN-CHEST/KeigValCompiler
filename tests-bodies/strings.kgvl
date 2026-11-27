@@ -1,0 +1,87 @@
+/* Strings joined, compared and interpolated, and null and "default" with operators, which the resolution stage has
+ * to accept without a message, since C# does. String's operators are among C#'s predefined ones, so "+" joins a
+ * string with any value, or with null, when neither operand's type is string. Constant strings joined or compared are
+ * constants, null joining as the empty string, and so are "null == null" and "null != null", and an interpolated
+ * string whose values are all constant strings, as in C# 10, nested ones included; each is checked by a constant
+ * ubyte which would not fit if it were wrong. An interpolated string takes any value, null and "default" alone
+ * included, and is a string. "default" alone compared with a value takes that value's type; "&" and "|" between bools
+ * with null can give a value, so they are not warned about; nor is "as" on null itself or on a Nullable's default,
+ * nor a lifted operator on values which may have one. */
+
+namespace Strings;
+
+public class Animal { }
+
+public class Strings
+{
+    public const string Joined = "a" + "b" + "c";
+    public const string WithNull = "a" + null;
+    public const string NullFirst = null + "a";
+    public const string BothNull = (string)null + (string)null;
+    public const string WithDefault = "a" + default(string);
+    public const bool Different = "ab" != "a" + "b";
+    public const bool NotNull = "a" != null;
+    public const bool Same = "a" == "a" + "";
+    public const bool NullsEqual = null == null;
+    public const bool NullsDifferent = null != null;
+
+    public const ubyte CheckJoined = (Joined == "abc") ? 1 : 300;
+    public const ubyte CheckWithNull = (WithNull == "a") ? 1 : 300;
+    public const ubyte CheckNullFirst = (NullFirst == "a") ? 1 : 300;
+    public const ubyte CheckBothNull = (BothNull == "") ? 1 : 300;
+    public const ubyte CheckWithDefault = (WithDefault == "a") ? 1 : 300;
+    public const ubyte CheckDifferent = Different ? 300 : 1;
+    public const ubyte CheckNotNull = NotNull ? 1 : 300;
+    public const ubyte CheckSame = Same ? 1 : 300;
+    public const ubyte CheckNullsEqual = NullsEqual ? 1 : 300;
+    public const ubyte CheckNullsDifferent = NullsDifferent ? 300 : 1;
+
+    public const string Interpolated = $"{Joined} and {WithNull}";
+    public const string Plain = $"plain";
+    public const string Empty = $"";
+    public const string Nested = $"{$"{Joined}"}!";
+    public const ubyte CheckInterpolated = (Interpolated == "abc and a") ? 1 : 300;
+    public const ubyte CheckPlain = (Plain == "plain") ? 1 : 300;
+    public const ubyte CheckEmpty = (Empty == "") ? 1 : 300;
+    public const ubyte CheckNested = (Nested == "abc!") ? 1 : 300;
+
+    public void Join(object thing, int number, char letter, string text)
+    {
+        string First = thing + null;
+        string Second = null + thing;
+        string Third = letter + text;
+        string Fourth = text + number;
+        string Fifth = thing + text;
+        text += number;
+        text += null;
+    }
+
+    public void Compare<T>(int whole, int? maybe, bool flag, bool? state, Animal animal, object thing, string text,
+        T value) where T : class
+    {
+        bool First = animal == default;
+        bool Second = thing != default;
+        bool Third = text == default;
+        bool Fourth = maybe == default;
+        bool Fifth = whole == default;
+        bool Sixth = value == default;
+        bool? Seventh = flag | null;
+        bool? Eighth = state & (bool?)null;
+        int? Ninth = maybe ?? default;
+        object Tenth = null as object;
+        object Eleventh = default(int?) as object;
+        bool Twelfth = whole == maybe;
+        int? Thirteenth = whole + maybe;
+        int? Fourteenth = (int?)default(int?) + whole;
+    }
+
+    public void Interpolate(int whole, int? maybe, object thing, string text, bool flag)
+    {
+        string First = $"{whole} {maybe} {thing} {text} {flag}";
+        string Second = $"{null}{default}{whole = 5}";
+        string Third = $"{whole > 0} {{braces}}";
+        object Fourth = $"{text}";
+        bool Fifth = $"{whole}" == "5";
+        string Sixth = $"{text}" + $"{thing}";
+    }
+}

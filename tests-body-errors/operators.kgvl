@@ -1,0 +1,90 @@
+/* Body binding error test source file, for operators. Every error in here is deliberate, and was
+ * compared with what C# reports for the same code, whose code each description gives, where C# has the
+ * construct. The directory parses cleanly, and the point is that each mistake is reported once, where
+ * it is, without errors which only follow from others. Run the directory with:
+ *
+ *     dotnet run --project KeigValCompiler -- <repository root>/tests-body-errors
+ *
+ * The whole directory gives 297 errors and 41 warnings. Expected from this
+ * file, 20 errors and 8 warnings:
+ *
+ *   line 61 EX error 85     long + ulong, which no operator takes; C# finds three, ambiguous (CS0034)
+ *   line 62 EX error 85     int + ulong, likewise; C# finds three, ambiguous (CS0034)
+ *   line 63 EX error 85     decimal + an int variable, int reaching decimal by a cast only; C# has no error
+ *   line 64 EX error 86     - of a ulong (CS0023)
+ *   line 65 EX error 86     ~ of a decimal (CS0023)
+ *   line 66 EX error 86     ! of an int (CS0023)
+ *   line 67 EX error 85     && of an int and a bool (CS0019)
+ *   line 68 EX warning 10   a warning: string == object compares references, cast the right value (CS0253)
+ *   line 69 EX warning 9    a warning: object == string compares references, cast the left value (CS0252)
+ *   line 70 EX error 85     == of unrelated classes, which can never be one object (CS0019)
+ *   line 71 EX error 85     + of two enum values (CS0019)
+ *   line 72 EX warning 6    a warning: an int == null is always false (CS0472)
+ *   line 73 EX warning 7    a warning: a value compared with itself by its own == (CS1718)
+ *   line 74 EX error 85     == of a structure declaring no == (CS0019)
+ *   line 75 EX warning 7    a warning: a delegate compared with itself (CS1718)
+ *   line 76 EX error 90     a constant divided by the constant zero (CS0020)
+ *   line 77 EX error 90     the remainder of a constant by the constant zero (CS0020)
+ *   line 78 EX error 89     an int constant overflowing (CS0220)
+ *   line 79 EX error 89     - of int's smallest constant, overflowing (CS0220)
+ *   line 80 EX error 89     a uint constant going below zero (CS0220)
+ *   line 81 EX error 89     a long constant overflowing (CS0220)
+ *   line 82 EX warning 8    a warning: an unsigned byte compared with a constant it cannot hold (CS0652)
+ *   line 83 EX warning 7    a warning: a parameter compared with itself (CS1718)
+ *   line 84 EX error 46     -1 cast to uint (CS0221)
+ *   line 85 EX error 46     -5 cast to ulong (CS0221)
+ *   line 86 EX error 45     -2147483648u, a negated uint, so a long, not int's smallest value (CS0266)
+ *   line 87 EX warning 6    a warning: an int != null is always true (CS0472)
+ *   line 88 EX error 85     | of an enum value and an int which is not zero (CS0019)
+ */
+
+namespace OperatorErrors;
+
+public enum Color { Red, Green, Blue }
+public class Animal { }
+public struct Plain { }
+public delegate void Handler();
+
+public struct Value
+{
+    public static bool operator ==(Value left, Value right) => true;
+    public static bool operator !=(Value left, Value right) => false;
+    public override bool Equals(object other) => true;
+    public override int GetHashCode() => 0;
+}
+
+public class OperatorErrors
+{
+    public void Run(int whole, uint unsigned, long big, ulong huge, ubyte tiny, decimal price, bool flag,
+        string text, object anything, Animal animal, Color color, Value value, Plain plain, Handler handler)
+    {
+        long a = big + huge;
+        long b = whole + huge;
+        decimal c = price + whole;
+        ulong d = -huge;
+        decimal e = ~price;
+        bool f = !whole;
+        bool g = whole && flag;
+        bool h = text == anything;
+        bool i = anything == text;
+        bool j = animal == text;
+        Color k = color + color;
+        bool l = whole == null;
+        bool m = value == value;
+        bool n = plain == plain;
+        bool o = handler == handler;
+        int p = 5 / 0;
+        int q = 5 % 0;
+        const int R = int.MaxValue + 1;
+        const int S = -int.MinValue;
+        const uint T = 0u - 1u;
+        const long U = long.MaxValue * 2;
+        bool v = tiny < 1000;
+        bool w = whole == whole;
+        uint x = (uint)-1;
+        const ulong Y = (ulong)-5L;
+        int z = -2147483648u;
+        bool aa = whole != null;
+        Color bb = Color.Red | 1;
+    }
+}

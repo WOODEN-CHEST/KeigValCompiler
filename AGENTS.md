@@ -20,7 +20,7 @@ and are made by the repository owner, not by agents.
 
 ## Project status: early and incomplete
 
-Be honest with yourself about how little exists. As of 2026-10-01:
+Be honest with yourself about how little exists. As of 2026-11-27:
 
 - The **parser is complete** for the language's syntax, including function
   bodies, expressions and operator precedence, apart from the gaps listed in
@@ -31,10 +31,11 @@ Be honest with yourself about how little exists. As of 2026-10-01:
 - The **resolver** resolves the types named in declarations, binds the
   standard library, and checks declarations against C#'s rules apart from
   the few gaps listed in `agents/architecture.md`. It binds function bodies
-  only in part: names, member access, literals, conversions, locals,
+  only in part: names, member access, literals, conversions and casts,
+  operators, constants, default values, interpolated strings, locals,
   assignment and `return` are looked up and checked as C# checks them, but
-  operators, calls, object creation, lambdas and most statements are not
-  bound yet, and nothing inside them is checked.
+  calls, object creation, lambdas and most statements are not bound yet, and
+  nothing inside them is checked.
 - The **datapack backend does not exist**. Not one line. The project does not
   currently emit any output at all.
 
@@ -77,11 +78,12 @@ are the pair for function bodies, each error compared with what C# reports.
 `KeigValCompilerTest` runs them all: it compiles each fixture directory in
 process and compares every message, by line, category and code, with what the
 headers list, and checks the counts the headers state. It also checks the
-semantic type model against `KeigValCompilerTest/TypeModel/model.kgvl`, and the
-limits on how deeply base lists and constants may wait on each other. It exits
+semantic type model against `KeigValCompilerTest/TypeModel/model.kgvl`, the
+limits on how deeply base lists and constants may wait on each other, and the
+limit on how deeply code may be nested. It exits
 with 1 when anything fails. A header is the contract: change it with the
-fixture, never to make a run pass. `TwoIntDecimalTester` is still a stub,
-reported as skipped.
+fixture, never to make a run pass. `TwoIntDecimalTester` checks only
+`TwoIntDecimal`'s remainder and the sign `Pow` gives a negative base so far.
 
 ## Rules
 
@@ -111,6 +113,7 @@ reported as skipped.
 | [`agents/code-style.md`](agents/code-style.md) | Before writing or editing any C#. Always. |
 | [`agents/architecture.md`](agents/architecture.md) | You need the compiler pipeline and what is/isn't built. |
 | [`agents/language.md`](agents/language.md) | You are touching language syntax, semantics, or the datapack target. |
+| [`agents/minecraft-quirks.md`](agents/minecraft-quirks.md) | Implementing the writing of Minecraft commands (it specified things to know about them.) |
 
 Keep these documents short. This project is too young for extensive structural
 documentation, and detailed file-by-file maps go stale faster than they help.

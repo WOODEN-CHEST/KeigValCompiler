@@ -1,5 +1,6 @@
 using KeigValCompiler.Error;
 using KeigValCompiler.Semantician.Bound;
+using KeigValCompiler.Semantician.Library;
 using KeigValCompiler.Semantician.Member;
 using KeigValCompiler.Semantician.Member.Code;
 using KeigValCompiler.Semantician.Resolver;
@@ -71,6 +72,34 @@ internal sealed class NameBinder
             Current = BindMemberAccess(Current, Access);
         }
         return Current;
+    }
+
+
+    /* A name after a '.', or a chain of them, looked for in a value given rather than in what is written before it,
+     * as the rest of a "?." chain is in the value before the "?.". A chain with a call in it is bound by a later
+     * step. */
+    internal BoundExpression BindAccessOn(BoundExpression receiver, Statement access)
+    {
+        ArgumentNullException.ThrowIfNull(receiver, nameof(receiver));
+        ArgumentNullException.ThrowIfNull(access, nameof(access));
+
+        switch (access)
+        {
+            case IdentifiableAccessStatement Name:
+                return BindMemberAccess(receiver, Name);
+
+            case CompositeAccessStatement Chain
+                when Chain.Components.All(component => component is IdentifiableAccessStatement):
+                BoundExpression Current = receiver;
+                foreach (IdentifiableAccessStatement Access in Chain.Components.Cast<IdentifiableAccessStatement>())
+                {
+                    Current = BindMemberAccess(Current, Access);
+                }
+                return Current;
+
+            default:
+                return new BoundNotYetSupported(access);
+        }
     }
 
 
@@ -588,6 +617,10 @@ internal sealed class NameBinder
      * functions, bound by later steps, or an ambiguity, which is reported. */
     private BoundExpression BindUnusualResult(IdentifiableAccessStatement access, MemberLookupResult result)
     {
+        if (result.EnumConstant != null)
+        {
+            return BindEnumConstant(access, result.EnumConstant, result.EnumType!);
+        }
         if (!result.IsAmbiguous)
         {
             return new BoundNotYetSupported(access);
@@ -596,6 +629,20 @@ internal sealed class NameBinder
             MemberRelations.GetQualifiedDisplayName(result.Members[0].Member),
             MemberRelations.GetQualifiedDisplayName(result.Members[1].Member)), access);
         return new BoundBadExpression(access);
+    }
+
+    /* An enum's constant, with its value, worked out when first needed; one whose value could not be had has been
+     * reported where it is. It has the enum's type, but within an enum constant's value it is an int, as in C#. */
+    private BoundExpression BindEnumConstant(Statement syntax, PackEnumerationConstant constant,
+        DeclaredType enumType)
+    {
+        ConstantValue? Value = _body.Context.GetEnumConstantValue(constant, (PackEnumeration)enumType.Declaration);
+        if (Value == null)
+        {
+            return new BoundBadExpression(syntax);
+        }
+        SemanticType Type = _body.IsEnumValue ? _body.GetLibraryType(LibraryTypes.Int32) : enumType;
+        return new BoundEnumConstant(syntax, constant, Type, Value);
     }
 
     /* A field or a property reached through a receiver, or through none for a static one. A constant field has its

@@ -5,7 +5,8 @@ using KeigValCompiler.Semantician.Types;
 namespace KeigValCompiler.Semantician.Resolver;
 
 /* Gives each record a property for each of its positional parameters, as C# does: a public property with
- * "get" and "init", starting with the parameter's value. A record which declares a property or field of the
+ * "get" and "init", starting with the parameter's value, or "get" and "set" in a record structure which is not
+ * readonly, whose values can be changed anyway. A record which declares a property or field of the
  * parameter's name keeps the value in that instead, and so does one which inherits a member of that name
  * declaring no generic parameters, unless it is an abstract property, which the property made for it
  * overrides. What keeps the value is an instance field, or an instance property declaring a "get" accessor
@@ -18,8 +19,10 @@ namespace KeigValCompiler.Semantician.Resolver;
 internal class RecordPropertyResolver : IPackResolver
 {
     // Private methods.
-    /* A record deriving from itself, reported by InheritanceChecker, is done once, like any other. */
-    private void ResolveRecord(PackClass record, HashSet<PackClass> done, PackResolutionContext context)
+    /* A record deriving from itself, reported by InheritanceChecker, is done once, like any other. A record
+     * structure has no base record. */
+    private void ResolveRecord<T>(T record, HashSet<PackMember> done, PackResolutionContext context)
+        where T : PackMember, IPackFunctionHolder, IPackTypeHolder
     {
         if (!done.Add(record))
         {
@@ -50,12 +53,13 @@ internal class RecordPropertyResolver : IPackResolver
         }
     }
 
-    private void ResolveParameter(FunctionParameter parameter,
+    private void ResolveParameter<T>(FunctionParameter parameter,
         TypeTargetIdentifier type,
         PackConstructor constructor,
-        PackClass record,
+        T record,
         DeclaredType instance,
         PackResolutionContext context)
+        where T : PackMember, IPackFunctionHolder, IPackTypeHolder
     {
         string Name = parameter.SelfIdentifier.SourceCodeName;
         SemanticType? Type = context.TypeReader.Read(type);
@@ -130,7 +134,8 @@ internal class RecordPropertyResolver : IPackResolver
     /* The members of a record named like a parameter, which would hide an inherited one keeping its value:
      * any member other than a constructor, an operator or an explicit implementation, and any nested type,
      * whatever their numbers of generic parameters, as in C#. */
-    private IEnumerable<PackMember> GetOwnNamedMembers(PackClass record, string name)
+    private IEnumerable<PackMember> GetOwnNamedMembers<T>(T record, string name)
+        where T : PackMember, IPackTypeHolder
     {
         return MemberRelations.GetSignedMembers(record).Where(InheritedMembers.IsInheritable)
             .Concat(record.Types)
@@ -144,7 +149,7 @@ internal class RecordPropertyResolver : IPackResolver
         DeclaredType holder,
         SemanticType? type,
         PackConstructor constructor,
-        PackClass record,
+        PackMember record,
         PackResolutionContext context)
     {
         context.AddError(context.ErrorCreator.RecordMemberMismatch.CreateOptions(
@@ -154,12 +159,13 @@ internal class RecordPropertyResolver : IPackResolver
     }
 
     /* The property is placed and named as a written one would be by the passes before this one. */
-    private void AddProperty(string name,
+    private void AddProperty<T>(string name,
         TypeTargetIdentifier type,
         bool isOverride,
         PackConstructor constructor,
-        PackClass record,
+        T record,
         PackResolutionContext context)
+        where T : PackMember, IPackFunctionHolder
     {
         PackProperty Property = new(new Identifier(name), type, record.SourceFile)
         {
@@ -170,7 +176,14 @@ internal class RecordPropertyResolver : IPackResolver
             IsSynthesized = true
         };
         Property.GetFunction = CreateAccessor(KGVL.KEYWORD_GET, Property, constructor, record);
-        Property.InitFunction = CreateAccessor(KGVL.KEYWORD_INIT, Property, constructor, record);
+        if ((record is PackStruct) && !record.HasModifier(PackMemberModifiers.Readonly))
+        {
+            Property.SetFunction = CreateAccessor(KGVL.KEYWORD_SET, Property, constructor, record);
+        }
+        else
+        {
+            Property.InitFunction = CreateAccessor(KGVL.KEYWORD_INIT, Property, constructor, record);
+        }
         Property.NameSpace = record.NameSpace;
         Property.ParentItem = record.SelfIdentifier;
         record.AddProperty(Property);
@@ -180,7 +193,7 @@ internal class RecordPropertyResolver : IPackResolver
     private PackFunction CreateAccessor(string keyword,
         PackProperty property,
         PackConstructor constructor,
-        PackClass record)
+        PackMember record)
     {
         return new(new Identifier(keyword), record.SourceFile)
         {
@@ -196,8 +209,13 @@ internal class RecordPropertyResolver : IPackResolver
     {
         ArgumentNullException.ThrowIfNull(context, nameof(context));
 
-        HashSet<PackClass> Done = new(ReferenceEqualityComparer.Instance);
+        HashSet<PackMember> Done = new(ReferenceEqualityComparer.Instance);
         foreach (PackClass Record in context.Pack.Classes.Where(
+            type => type.HasModifier(PackMemberModifiers.Record)).ToArray())
+        {
+            ResolveRecord(Record, Done, context);
+        }
+        foreach (PackStruct Record in context.Pack.Structs.Where(
             type => type.HasModifier(PackMemberModifiers.Record)).ToArray())
         {
             ResolveRecord(Record, Done, context);

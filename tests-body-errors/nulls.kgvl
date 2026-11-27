@@ -1,0 +1,99 @@
+/* Body binding error test source file, for null and "default" given to operators. Every error in here
+ * is deliberate, and was compared with what C# reports for the same code, whose code each description
+ * gives, where C# has the construct. The directory parses cleanly, and the point is that each mistake
+ * is reported once, where it is, without errors which only follow from others. Run the directory with:
+ *
+ *     dotnet run --project KeigValCompiler -- <repository root>/tests-body-errors
+ *
+ * The whole directory gives 297 errors and 41 warnings. Expected from this
+ * file, 11 errors and 20 warnings:
+ *
+ *   line 63 EX warning 13   "as" on null cast to string (CS0458)
+ *   line 64 EX warning 13   "as" on null cast to a Nullable (CS0458)
+ *   line 65 EX warning 13   "as" on a string's default, which is null (CS0458)
+ *   line 66 EX warning 12   an int plus null, lifted (CS0458)
+ *   line 67 EX warning 12   an int times a Nullable's default (CS0458)
+ *   line 68 EX warning 12   minus null cast to a Nullable (CS0458)
+ *   line 69 EX warning 12   an int plus null cast to a long Nullable (CS0458)
+ *   line 70 EX warning 12   "&" of an int and null (CS0458)
+ *   line 71 EX warning 12   "^" of a bool Nullable and null, unlike "&" and "|" (CS0458)
+ *   line 72 EX warning 12   a structure's user-defined "+", lifted, given null (CS0458)
+ *   line 73 EX warning 12   "|" of an enum and null (CS0458)
+ *   line 74 EX warning 12   "+=" of null on a Nullable (CS0458)
+ *   line 75 EX warning 11   an int compared with null by "<" (CS0464)
+ *   line 76 EX warning 11   null compared with a Nullable by ">=" (CS0464)
+ *   line 77 EX warning 11   a structure's user-defined "<", lifted, given null (CS0464)
+ *   line 78 EX warning 6    an int compared with a Nullable's default (CS0472)
+ *   line 79 EX warning 6    an int compared with null cast to a Nullable by "!=", always true (CS0472)
+ *   line 80 EX warning 6    an int cast to a Nullable compared with null (CS0472)
+ *   line 81 EX warning 6    a structure's user-defined "==", lifted, given null (CS8073, CS0472's text)
+ *   line 82 EX warning 6    an enum compared with null (CS0472)
+ *   line 87 EX error 93     "+" given "default" alone (CS8310)
+ *   line 88 EX error 93     "<" given "default" alone (CS8310)
+ *   line 89 EX error 93     "+=" given "default" alone (CS8310)
+ *   line 90 EX error 93     unary minus of null (CS8310)
+ *   line 91 EX error 93     "!" of null (CS8310)
+ *   line 92 EX error 62     unary minus of "default" alone (CS8716)
+ *   line 93 EX error 62     "&&" given "default" alone (CS8716)
+ *   line 94 EX error 62     "??" with "default" alone on its left (CS8716)
+ *   line 95 EX error 87     null plus null, string's "+" being among the candidates, as in C# (CS0034)
+ *   line 96 EX error 87     "default" compared with "default" (CS8315)
+ *   line 97 EX error 85     an unconstrained generic parameter compared with "default" (CS8761)
+ */
+
+namespace NullErrors;
+
+public struct Pair
+{
+    public static Pair operator +(Pair a, Pair b) => a;
+    public static bool operator <(Pair a, Pair b) => true;
+    public static bool operator >(Pair a, Pair b) => true;
+    public static bool operator ==(Pair a, Pair b) => true;
+    public static bool operator !=(Pair a, Pair b) => true;
+    public override bool Equals(object other) => true;
+    public override int GetHashCode() => 0;
+}
+
+public enum Level { Low }
+
+public class Nulls
+{
+    public void Warn(int whole, int? maybe, bool? state, Pair pair, Level level)
+    {
+        object A = (string)null as object;
+        object B = (int?)null as object;
+        string C = default(string) as string;
+        int? D = whole + null;
+        int? E = whole * default(int?);
+        int? F = -(int?)null;
+        long? G = whole + (long?)null;
+        int? H = whole & null;
+        bool? I = state ^ null;
+        Pair? J = pair + null;
+        Level? K = level | null;
+        maybe += null;
+        bool L = whole < null;
+        bool M = null >= maybe;
+        bool N = pair < null;
+        bool O = whole == default(int?);
+        bool P = whole != (int?)null;
+        bool Q = (int?)whole == null;
+        bool R = pair == null;
+        bool S = level == null;
+    }
+
+    public void Reject<T>(int whole, int? maybe, bool flag, T value)
+    {
+        int A = whole + default;
+        bool B = default < whole;
+        whole += default;
+        int? C = -null;
+        bool D = !null;
+        int E = -default;
+        bool F = flag && default;
+        int? G = default ?? maybe;
+        int? H = null + null;
+        bool I = default == default;
+        bool J = value == default;
+    }
+}
