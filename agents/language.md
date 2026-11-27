@@ -132,6 +132,10 @@ public static implicit operator int(Vec v) => v._value;
 An indexer, like a property, may be written with only a `=>` getter, and may have
 `init` in place of `set`.
 
+A field declaration declares one field. C#'s `public int a = 1, b = 2;` does not
+parse, and is left so for now (owner, 2026-10-01); locals may still be declared
+several together.
+
 The overloadable operators are C#'s, fixed by `OverloadableOperator`: unary
 `+ - ! ~ ++ --`, binary `+ - * / % & | ^ << >> >>>`, `== != > < >= <=`, and
 implicit/explicit conversions. Whether a `+` or `-` is unary or binary is decided
@@ -300,7 +304,9 @@ access, events, iterators, what may be thrown and caught.
   `TwoIntDecimal`, and as in C# a constant expression which overflows, a
   constant integer division by zero, and a constant conversion which does not
   fit are errors; there is no `unchecked` to allow them. Runtime arithmetic
-  still wraps.
+  still wraps. Confirmed by the owner on 2026-10-01, casts included, so
+  `(byte)300` is an error: a constant out of its target type's range is
+  always one, and there is neither `checked` nor `unchecked` for now.
 - **Flow analysis** is C#'s: a local read before it is surely assigned, an
   `out` parameter left unassigned, a path which does not return a value, and a
   `switch` section falling through are errors, and unreachable code is a
@@ -335,9 +341,9 @@ Also decided on 2026-10-01, while building the first step:
 - A function returning nothing written with `=>`, as a constructor or a setter
   can be, runs its value, as in C#, which has to be one that can stand as a
   statement.
-- **Bodies are checked even when declarations have errors.** The C# compiler
-  stops after reporting errors in declarations and checks no body; KGVL goes on,
-  so that one run reports both. What an error leaves unknown, such as the type
+- **Bodies are checked even when declarations have errors** (confirmed by the
+  owner). The C# compiler stops after reporting errors in declarations and
+  checks no body; KGVL goes on, so that one run reports both. What an error leaves unknown, such as the type
   of a field whose type was not found, is treated as an error type, about which
   nothing more is reported.
 

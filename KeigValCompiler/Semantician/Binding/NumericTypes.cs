@@ -35,45 +35,15 @@ internal static class NumericTypes
         return GetLibraryType(type) == libraryType;
     }
 
-    /* The smallest and the largest value an integer type or char holds. */
+    /* The smallest and the largest value an integer type or char holds, char holding what ushort does. */
     internal static (Int128 Minimum, Int128 Maximum) GetRange(LibraryType integerType)
     {
         ArgumentNullException.ThrowIfNull(integerType, nameof(integerType));
 
-        if (integerType == LibraryTypes.Int8)
-        {
-            return (sbyte.MinValue, sbyte.MaxValue);
-        }
-        if (integerType == LibraryTypes.UInt8)
-        {
-            return (byte.MinValue, byte.MaxValue);
-        }
-        if (integerType == LibraryTypes.Int16)
-        {
-            return (short.MinValue, short.MaxValue);
-        }
-        if ((integerType == LibraryTypes.UInt16) || (integerType == LibraryTypes.Char))
-        {
-            return (ushort.MinValue, ushort.MaxValue);
-        }
-        if (integerType == LibraryTypes.Int32)
-        {
-            return (int.MinValue, int.MaxValue);
-        }
-        if (integerType == LibraryTypes.UInt32)
-        {
-            return (uint.MinValue, uint.MaxValue);
-        }
-        if (integerType == LibraryTypes.Int64)
-        {
-            return (long.MinValue, long.MaxValue);
-        }
-        if (integerType == LibraryTypes.UInt64)
-        {
-            return (ulong.MinValue, ulong.MaxValue);
-        }
-        throw new ArgumentException($"\"{integerType}\" is neither an integer type nor char.",
-            nameof(integerType));
+        LibraryType Stored = (integerType == LibraryTypes.Char) ? LibraryTypes.UInt16 : integerType;
+        IntegerFacts Facts = IntegerFacts.Of(Stored) ?? throw new ArgumentException(
+            $"\"{integerType}\" is neither an integer type nor char.", nameof(integerType));
+        return (Facts.Minimum, Facts.Maximum);
     }
 
     /* Whether a value fits in an integer type or char. */

@@ -7,21 +7,10 @@ namespace KeigValCompiler.Semantician.Library.Bindings;
 internal class IntegerBindings : ILibraryBindingProvider
 {
     // Static fields.
-    /* What decides the operators each declares. As in C#, the ones narrower than int have only ++ and
-     * --, their other arithmetic being int's, and only the signed ones have a unary -. The 64-bit ones
-     * are also the only ones whose GetHashCode is builtin, the others' being the value itself. */
-    private static readonly IntegerFacts[] _integers = new IntegerFacts[]
-    {
-        new(LibraryTypes.Int8, true, 8),
-        new(LibraryTypes.UInt8, false, 8),
-        new(LibraryTypes.Int16, true, 16),
-        new(LibraryTypes.UInt16, false, 16),
-        new(LibraryTypes.Int32, true, 32),
-        new(LibraryTypes.UInt32, false, 32),
-        new(LibraryTypes.Int64, true, 64),
-        new(LibraryTypes.UInt64, false, 64)
-    };
-
+    /* What decides the operators each declares, with each type's IntegerFacts. As in C#, the ones narrower
+     * than int have only ++ and --, their other arithmetic being int's, and only the signed ones have a
+     * unary -. The 64-bit ones are also the only ones whose GetHashCode is builtin, the others' being the
+     * value itself. */
     private const int NARROWEST_WITH_OWN_ARITHMETIC = 32;
     private const int WIDTH_WITH_BUILTIN_HASH_CODE = 64;
 
@@ -70,7 +59,7 @@ internal class IntegerBindings : ILibraryBindingProvider
     {
         ArgumentNullException.ThrowIfNull(table, nameof(table));
 
-        foreach (IntegerFacts Integer in _integers)
+        foreach (IntegerFacts Integer in IntegerFacts.All)
         {
             SignatureBuilder Member = new(Integer.Type);
             AddCommonBindings(table, Member);
