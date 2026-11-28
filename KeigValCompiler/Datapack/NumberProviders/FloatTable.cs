@@ -6,6 +6,7 @@ internal sealed class FloatTable : ProviderTable
     // Internal fields.
     internal IReadOnlyList<float> Entries => _entries;
     internal override int Count => _entries.Length;
+    internal override string RegistryDirectory => ProviderSyntax.FLOAT_PROVIDER_DIRECTORY;
 
 
     // Private fields.

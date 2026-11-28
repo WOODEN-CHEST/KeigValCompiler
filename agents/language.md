@@ -548,10 +548,10 @@ Text naming a number out of range does not parse, and `Parse` throws
 `OverflowException` for it; arithmetic is unaffected and still saturates to an
 infinity or zero.
 
-**Every operation of `TwoIntDecimal`, and `Sqrt`, is a decimal program**: a few
-commands, each one expression tree of Java 26.3's number providers, which
-`/compute` evaluates at once. The functions which approximate are not programs
-yet; see below. The programs are in
+**Every operation of `TwoIntDecimal`, and `Sqrt`, `Exp10` and `Exp`, is a
+decimal program**: a few commands, each one expression tree of Java 26.3's
+number providers, which `/compute` evaluates at once. The other functions which
+approximate are not programs yet; see below. The programs are in
 [`Datapack/DecimalRuntime/`](../KeigValCompiler/Datapack/DecimalRuntime/), written
 in the provider model of
 [`Datapack/NumberProviders/`](../KeigValCompiler/Datapack/NumberProviders/). The
@@ -573,11 +573,23 @@ the exception, and are marked as such: they turn source literals into constants 
 back, which happens in the compiler and never in a datapack. So are helpers such as
 `IsNaN` and `Min`, whose library counterparts are written in KGVL.
 
+Some programs look values up in **tables**, which a datapack holds as number
+provider files, `data/<namespace>/context_int_provider/<path>.json` or
+`context_float_provider`, each a balanced tree of conditionals over one index
+score, so that a lookup costs a comparison for each halving of the table. Their
+constants are written out in
+[`DecimalTables`](../KeigValCompiler/Datapack/DecimalRuntime/DecimalTables.cs)
+rather than worked out from `Math` when the compiler starts, whose last bit may
+differ between machines, and the test project works every one out again to
+sixty digits.
+
 | Operation | Commands |
 |---|---|
 | `+`, `-`, `/` | 7 |
 | `*` | 5 |
 | `Sqrt` | 6 |
+| `Exp10` | 10 |
+| `Exp` | 14 |
 | comparisons, decimal to int | 1 |
 | `Floor`, `Ceiling`, `Truncate`, `Round`, `Round(x, n)` | 3 |
 | int to decimal | 4 |
@@ -587,23 +599,28 @@ Of these only `%` loops. The library takes no iteration counts anywhere.
 
 `TwoIntDecimal` holds the number and the operations which are exact or correctly
 rounded: the four operators, `%`, comparison and the rounding family.
-`TwoIntDecimalMath` holds `Sqrt`, also a correctly rounded program, and the
-functions which approximate: `Cbrt`, `RootN`, `Pow`, `Exp`, the logarithms, the
-trigonometric and hyperbolic functions. Those are not programs yet: they still
-run loops of `TwoIntDecimal`'s operators, and take iteration counts internally,
-until each family is rewritten to cost a fixed few commands and land within one
-unit in the last place.
+`TwoIntDecimalMath` holds `Sqrt`, also a correctly rounded program, `Exp10` and
+`Exp`, programs within one unit in the last place, and the other functions which
+approximate: `Cbrt`, `RootN`, `Pow`, the logarithms, the trigonometric and
+hyperbolic functions. Those are not programs yet: they still run loops of
+`TwoIntDecimal`'s operators, and take iteration counts internally, until each
+family is rewritten to cost a fixed few commands and land within one unit in the
+last place.
 
 **Accuracy.** `+ - * /` and `Sqrt` are correctly rounded, half away from zero:
 the exact result rounded once. `%`, the rounding family and decimal to int are
 exact, and so is int to decimal, but for an int of ten digits, whose last digit
-rounds half away from zero. The functions which approximate do much worse than
-their old claim of 1 to 5 units in the last place. Sampled against exact values,
-which gives a floor on the worst case rather than a bound:
+rounds half away from zero. `Exp10` and `Exp` are within one unit in the last
+place: each gives one of the two nine-digit values either side of the exact one,
+at most 0.69 units from it on 300,000 sampled powers each, and correctly rounded
+in all but about 1.5% of them. `Exp10` of a whole power is exact. The functions
+which are not programs yet do much worse than their old claim of 1 to 5 units in
+the last place. Sampled against exact values, which gives a floor on the worst
+case rather than a bound:
 
-- `Exp10` is up to 12.6 units in the last place off, and most of its results are
-  not correctly rounded, which `Exp`, `Pow`, `Sinh`, `Cosh` and `Tanh` inherit.
-  `Log10` is up to 21 units off.
+- `Log10` is up to 21 units in the last place off. `Pow` with a fractional
+  exponent loses digits to it, and `Sinh`, `Cosh` and `Tanh` to their own
+  arithmetic, although `Exp10` and `Exp`, which they go through, no longer do.
 - `Sin`, `Tan`, `Asin`, `Atan`, `Acos` near 1 and `Cos` near its zeros carry an
   absolute error of a few `1e-9`, up to about `5e-8` in places. A result near
   zero loses its digits to it, and below about `1e-9` even its sign:

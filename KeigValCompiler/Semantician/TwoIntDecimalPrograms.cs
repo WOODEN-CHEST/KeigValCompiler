@@ -42,6 +42,10 @@ internal static class TwoIntDecimalPrograms
     private static readonly ProviderProgram SQUARE_ROOT = DecimalSquareRoot.SquareRootProgram(FIRST.ToOperand(),
         RESULT);
 
+    /* The functions which approximate, within one unit in the last place. */
+    private static readonly ProviderProgram EXP10 = DecimalExponential.Exp10Program(FIRST.ToOperand(), RESULT);
+    private static readonly ProviderProgram EXP = DecimalExponential.ExpProgram(FIRST.ToOperand(), RESULT);
+
     /* Rounding. */
     private static readonly ProviderProgram TRUNCATE = DecimalRounding.RoundProgram(FIRST.ToOperand(),
         DecimalRoundingMode.TowardsZero, RESULT);
@@ -110,6 +114,11 @@ internal static class TwoIntDecimalPrograms
         RunForDecimal(REMAINDER, Bind(first, second));
 
     internal static TwoIntDecimal SquareRoot(TwoIntDecimal value) => RunForDecimal(SQUARE_ROOT, Bind(value));
+
+    /* The functions which approximate. */
+    internal static TwoIntDecimal Exp10(TwoIntDecimal power) => RunForDecimal(EXP10, Bind(power));
+
+    internal static TwoIntDecimal Exp(TwoIntDecimal power) => RunForDecimal(EXP, Bind(power));
 
     /* Rounding. */
     internal static TwoIntDecimal Round(TwoIntDecimal value, DecimalRoundingMode mode)

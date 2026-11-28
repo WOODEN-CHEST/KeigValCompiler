@@ -497,10 +497,12 @@ Two pieces the backend will use exist. `Datapack/NumberProviders/` models Java
 semantics, and writes them as SNBT or as JSON for a file, through an
 `IProviderNameResolver` for every datapack name, since the name providers of
 `spec/naming.md` do not exist yet. Programs of `/compute` assignments and loops
-are built from them. `Datapack/DecimalRuntime/` writes `decimal`'s arithmetic as
-such programs, which `TwoIntDecimal` runs to fold constants (see
-[`language.md`](language.md), `TwoIntDecimal`). A loop cannot be printed yet,
-since how its recursive function is laid out is the backend's to decide.
+are built from them, and tables of constants, which a datapack holds as number
+provider files. `Datapack/DecimalRuntime/` writes `decimal`'s arithmetic as such
+programs, which `TwoIntDecimal` runs to fold constants (see
+[`language.md`](language.md), `TwoIntDecimal`), and holds the tables they read.
+A loop cannot be printed yet, since how its recursive function is laid out is
+the backend's to decide.
 
 ## Command line
 
@@ -594,19 +596,20 @@ types, static classes used as types, and accessibility.
    the owner on 2026-10-01 and are in `language.md`, "Function bodies".
 
 `NumberProviderTester` checks each provider node against the game's semantics
-and the exact text it writes. `TwoIntDecimalTester` checks `TwoIntDecimal`'s
-operations and `Sqrt` against exact arithmetic, on random operands and on every
-pair of special values, and the number of commands each program takes; of the
-functions which approximate, it checks only the sign `Pow` gives a negative base
-and how `Exp10` saturates.
+and the exact text it writes. `DecimalTableTester` works every constant the
+decimal tables hold out again to sixty digits. `TwoIntDecimalTester` checks
+`TwoIntDecimal`'s operations and `Sqrt` against exact arithmetic, and `Exp10` and
+`Exp` against values to sixty digits, on random operands and on every pair of
+special values, and the number of commands each program takes; of the other
+functions which approximate, it checks only the sign `Pow` gives a negative base.
 
 ### Smaller known gaps
-- `TwoIntDecimalMath`'s functions, `Sqrt` apart, are not decimal programs yet,
-  and lose digits, as `language.md` details: `Exp10`, which `Exp`, `Pow` and the
-  hyperbolic functions go through, is over 12 units in the last place off, and
-  `Log10` over 20; the trigonometric functions carry an absolute error of a few
-  `1e-9`, which takes every digit, sign included, of a result near zero; and
-  `Pow` with a fractional exponent loses two or three to its logarithm.
+- `TwoIntDecimalMath`'s functions, `Sqrt`, `Exp10` and `Exp` apart, are not
+  decimal programs yet, and lose digits, as `language.md` details: `Log10` is
+  over 20 units in the last place off; the trigonometric functions carry an
+  absolute error of a few `1e-9`, which takes every digit, sign included, of a
+  result near zero; and `Pow` with a fractional exponent loses two or three to
+  its logarithm.
 - No pattern matching beyond a bare `is SomeType`, by design.
 - `raw` and `constalloc` remain reserved with no meaning.
 - Parser gaps, each detailed in [`parser-gaps.md`](parser-gaps.md): an event's

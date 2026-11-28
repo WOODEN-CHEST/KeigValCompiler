@@ -7,12 +7,13 @@ namespace KeigValCompilerTest;
 /* Checks TwoIntDecimal, the specification of the runtime's decimal arithmetic, whose operations run as decimal
  * programs of number providers, against ExactDecimal's exact arithmetic: every operation on random operands and
  * on every pair of special and extreme values, correctly rounded half away from zero where it rounds and exact
- * where it does not. A program that fails a command or swallows an error makes TwoIntDecimal throw, which
- * counts as a failure, so every case also checks that. Then the cases the rewrite on providers fixed, the
- * number of commands each program takes, and, as before, the remainder across every difference of exponents the
- * format allows, which values are odd integers, the sign Pow gives a negative base, and that multiplying by a
- * power of ten saturates however far out of range it goes. Random operands come from a fixed seed, so that a
- * failure repeats. */
+ * where it does not, and Exp10 and Exp against FaithfulDecimal's values to sixty digits, which they have to lie
+ * within 0.75 units of, and match where they are exact. A program that fails a command or swallows an error
+ * makes TwoIntDecimal throw, which counts as a failure, so every case also checks that. Then the cases the
+ * rewrite on providers fixed, the number of commands each program takes, and, as before, the remainder across
+ * every difference of exponents the format allows, which values are odd integers, the sign Pow gives a negative
+ * base, and that multiplying by a power of ten saturates however far out of range it goes. Random operands come
+ * from a fixed seed, so that a failure repeats. */
 internal class TwoIntDecimalTester : ICodeTester
 {
     // Static fields.
@@ -29,6 +30,24 @@ internal class TwoIntDecimalTester : ICodeTester
     /* Exponents a sum's random second operand may be from its first's. */
     private const int ADDEND_EXPONENT_SPREAD = 12;
     private const int HALF_MANTISSA_LIMIT = 500_000_000;
+
+    /* Cases for each function which approximates, fewer than for the operations, since working out each exact
+     * value to sixty digits takes far longer than the operation. */
+    private const int RANDOM_APPROXIMATION_COUNT = 2_000;
+    private const int APPROXIMATION_SEED = RANDOM_SEED + 1;
+
+    /* How far from the exact value, in units of the last digit, ten's and e's powers may lie: the 0.69
+     * measured on 300,000 cases of each on 2026-11-28, and a little more, so that a change which loses
+     * accuracy fails here even while it stays within one unit. */
+    private const double MAX_EXPONENTIAL_ERROR = 0.75;
+
+    /* The sixty-fourths an exponential's tables step by, in units of 10^-9, and the mantissas near the end of
+     * ten's range, at an exponent of eight, and of e's, at an exponent of nine. */
+    private const int POWER_STEPS = DecimalTables.POWER_OF_TEN_STEPS;
+    private const int POWER_STEP = TwoIntDecimal.MANTISSA_LIMIT / POWER_STEPS;
+    private const int TEN_RANGE_START = 990_000_000;
+    private const int NATURAL_RANGE_START = 220_000_000;
+    private const int NATURAL_RANGE_END = 240_000_000;
 
 
     // Fields.
@@ -53,6 +72,29 @@ internal class TwoIntDecimalTester : ICodeTester
         catch (InvalidOperationException Error)
         {
             mismatches.Add($"{describe()} failed: {Error.Message}");
+        }
+    }
+
+    /* A function which approximates has to give either nine digit neighbour of the exact value, which are one
+     * and the same where the exact value is one, and lie no further from it than the error measured for it. */
+    private static void ExpectFaithful(List<string> mismatches, Func<string> describe,
+        Func<TwoIntDecimal> operation, FaithfulRange expected, double maxError)
+    {
+        try
+        {
+            TwoIntDecimal Actual = operation();
+            double? Error = expected.GetError(Parts(Actual));
+            if ((Error == null) || (Error > maxError))
+            {
+                string Distance = (Error == null) ? string.Empty : $", {Error:F3} units off";
+                mismatches.Add($"{describe()} gave {Describe(Actual)}{Distance}, not "
+                    + $"({expected.Lower.Mantissa}, {expected.Lower.Exponent}) or ({expected.Upper.Mantissa}, "
+                    + $"{expected.Upper.Exponent}) within {maxError} units");
+            }
+        }
+        catch (InvalidOperationException Failure)
+        {
+            mismatches.Add($"{describe()} failed: {Failure.Message}");
         }
     }
 
@@ -148,6 +190,51 @@ internal class TwoIntDecimalTester : ICodeTester
     private static int WithRandomSign(DecimalGenerator generator, int magnitude) =>
         (generator.Next(0, 2) == 0) ? magnitude : -magnitude;
 
+    /* Powers weighted towards what breaks an exponential: any value; a fraction just either side of a
+     * sixty-fourth, where its tables' steps meet; whole numbers, at which ten's powers are exact; tiny powers;
+     * powers near the end of the range, which is ten digits for ten and about 2.3e9 for e; and negative
+     * fractions. */
+    private static TwoIntDecimal NextPower(DecimalGenerator generator, bool isNatural)
+    {
+        int Choice = generator.Next(0, 100);
+        if (Choice < 30)
+        {
+            return generator.NextDecimal();
+        }
+        if (Choice < 50)
+        {
+            long Offset = generator.Next(0, 3) switch
+            {
+                0 => generator.Next(-3, 4),
+                1 => generator.Next(-1000, 1001),
+                _ => generator.Next(-1_000_000, 1_000_001)
+            };
+            long Units = (generator.Next(-60, 61) * (long)TwoIntDecimal.MANTISSA_LIMIT)
+                + (generator.Next(0, POWER_STEPS + 1) * (long)POWER_STEP) + Offset;
+            (int Mantissa, int Exponent) = ExactDecimal.RoundToNineDigits(Units,
+                -TwoIntDecimal.MANTISSA_DIGIT_COUNT);
+            return TwoIntDecimal.FromComponents(Mantissa, Exponent);
+        }
+        if (Choice < 65)
+        {
+            int Whole = WithRandomSign(generator, generator.Next(1, int.MaxValue))
+                / DecimalBlocks.PowerOfTen(generator.Next(0, TwoIntDecimal.MANTISSA_DIGIT_COUNT));
+            return TwoIntDecimal.FromComponents(Whole, TwoIntDecimal.MANTISSA_EXPONENT);
+        }
+        if (Choice < 72)
+        {
+            return TwoIntDecimal.FromComponents(generator.NextMantissa(), generator.Next(-25, -10));
+        }
+        if (Choice < 85)
+        {
+            int Magnitude = isNatural ? generator.Next(NATURAL_RANGE_START, NATURAL_RANGE_END)
+                : generator.Next(TEN_RANGE_START, TwoIntDecimal.MAX_MANTISSA + 1);
+            return TwoIntDecimal.FromComponents(WithRandomSign(generator, Magnitude),
+                isNatural ? TwoIntDecimal.MANTISSA_DIGIT_COUNT : TwoIntDecimal.MANTISSA_EXPONENT);
+        }
+        return TwoIntDecimal.FromComponents(-Math.Abs(generator.NextMantissa()), generator.Next(-10, 0));
+    }
+
     /* Random checks. */
     private static FailedTestResult? CheckRandomSums(DecimalGenerator generator)
     {
@@ -224,6 +311,24 @@ internal class TwoIntDecimalTester : ICodeTester
                 () => TwoIntDecimalMath.Sqrt(Value), ExactDecimal.SquareRoot(Parts(Value)));
         }
         return CreateResult("random square roots, correctly rounded", Mismatches);
+    }
+
+    /* Ten and e to a power, within one unit in the last place, and exact at whole powers of ten. */
+    private static FailedTestResult? CheckRandomExponentials(DecimalGenerator generator)
+    {
+        List<string> Mismatches = new();
+        for (int Index = 0; Index < RANDOM_APPROXIMATION_COUNT; Index++)
+        {
+            TwoIntDecimal Power = NextPower(generator, false);
+            ExpectFaithful(Mismatches, () => $"10 to the power of {Describe(Power)}",
+                () => TwoIntDecimalMath.Exp10(Power), FaithfulDecimal.Exp10(Parts(Power)),
+                MAX_EXPONENTIAL_ERROR);
+            TwoIntDecimal NaturalPower = NextPower(generator, true);
+            ExpectFaithful(Mismatches, () => $"e to the power of {Describe(NaturalPower)}",
+                () => TwoIntDecimalMath.Exp(NaturalPower), FaithfulDecimal.Exp(Parts(NaturalPower)),
+                MAX_EXPONENTIAL_ERROR);
+        }
+        return CreateResult("random powers of ten and of e, within 0.75 units in the last place", Mismatches);
     }
 
     /* Values with a few digits after the point, exact halves and whole numbers give or take one unit, among
@@ -395,6 +500,10 @@ internal class TwoIntDecimalTester : ICodeTester
             Expect(Mismatches, () => $"-{Describe(Left)}", () => -Left, ExactDecimal.Negate(Parts(Left)));
             Expect(Mismatches, () => $"the square root of {Describe(Left)}", () => TwoIntDecimalMath.Sqrt(Left),
                 ExactDecimal.SquareRoot(Parts(Left)));
+            ExpectFaithful(Mismatches, () => $"10 to the power of {Describe(Left)}",
+                () => TwoIntDecimalMath.Exp10(Left), FaithfulDecimal.Exp10(Parts(Left)), MAX_EXPONENTIAL_ERROR);
+            ExpectFaithful(Mismatches, () => $"e to the power of {Describe(Left)}",
+                () => TwoIntDecimalMath.Exp(Left), FaithfulDecimal.Exp(Parts(Left)), MAX_EXPONENTIAL_ERROR);
             Expect(Mismatches, () => $"Floor({Describe(Left)})", () => TwoIntDecimal.Floor(Left),
                 ExactDecimal.Round(Parts(Left), DecimalRoundingMode.Down));
             Expect(Mismatches, () => $"Ceil({Describe(Left)})", () => TwoIntDecimal.Ceil(Left),
@@ -444,7 +553,9 @@ internal class TwoIntDecimalTester : ICodeTester
             (DecimalRounding.RoundProgram(A, DecimalRoundingMode.Down, Result), 3),
             (DecimalRounding.RoundProgram(A, DecimalRoundingMode.Up, Result), 3),
             (DecimalRounding.RoundProgram(A, DecimalRoundingMode.HalfAwayFromZero, Result), 3),
-            (DecimalRounding.RoundToDecimalsProgram(A, B.Mantissa, Result), 3)
+            (DecimalRounding.RoundToDecimalsProgram(A, B.Mantissa, Result), 3),
+            (DecimalExponential.Exp10Program(A, Result), 10),
+            (DecimalExponential.ExpProgram(A, Result), 14)
         };
         List<string> Mismatches = new();
         foreach ((ProviderProgram Program, int CommandCount) in Programs)
@@ -620,6 +731,7 @@ internal class TwoIntDecimalTester : ICodeTester
             CheckRandomRoundingToDecimals(Decimals),
             CheckRandomConversions(Decimals),
             CheckRandomComparisons(Decimals),
+            CheckRandomExponentials(new DecimalGenerator(APPROXIMATION_SEED)),
             CheckSpecialValues(),
             CheckProgramSizes(),
             /* Cancellation one exponent apart, which can drop up to nine decades below the larger operand. The

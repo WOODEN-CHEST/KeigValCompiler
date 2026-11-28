@@ -6,6 +6,7 @@ internal sealed class IntTable : ProviderTable
     // Internal fields.
     internal IReadOnlyList<int> Entries => _entries;
     internal override int Count => _entries.Length;
+    internal override string RegistryDirectory => ProviderSyntax.INT_PROVIDER_DIRECTORY;
 
 
     // Private fields.

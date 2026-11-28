@@ -7,10 +7,12 @@ namespace KeigValCompilerTest;
  * node's result on chosen operands, where it throws, which way it truncates, the long that "add" and "mul" work
  * in and the wrap of the latter, that a conditional evaluates one branch, that predicates stop early and read a
  * failing provider as 0, how floats round, how programs run and refuse broken ones, how tables are looked up,
- * and the exact text of providers, commands and table files. Two of the commands are the ones the research
- * report quotes. The providers and table files among the expected texts were decoded by the game's own codec,
- * run in a plain JVM, on 2026-11-28, and the commands' arguments were first read by the game's own grammar for
- * them, which reads a bare number or identifier as a reference to a file. */
+ * the exact text of providers, commands and table files, and where the files go. Two of the commands are the
+ * ones the research report quotes. The providers and table files among the expected texts were decoded by the
+ * game's own codec, run in a plain JVM, on 2026-11-28, the lookups resolved against a registry of the table
+ * files, and the commands' arguments were first read by the game's own grammar for them, which reads a bare
+ * number or identifier as a reference to a file. The file paths follow the game's own data, which keeps int
+ * and float providers in those directories. */
 internal class NumberProviderTester : ICodeTester
 {
     // Static fields.
@@ -118,6 +120,19 @@ internal class NumberProviderTester : ICodeTester
             return new(testName, "ran to the end");
         }
         catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /* A table whose identifier names no file the game would read, or one outside its directory. */
+    private static FailedTestResult? CheckFilePathRefused(string testName, ProviderTable table)
+    {
+        try
+        {
+            return new(testName, $"wrote \"{table.ToFilePath(NAMES)}\"");
+        }
+        catch (ArgumentException)
         {
             return null;
         }
@@ -441,6 +456,19 @@ internal class NumberProviderTester : ICodeTester
             + "\"score\":\"kgvl\"},\"test\":{\"min\":1}},\"on_true\":0.00000000015,\"on_false\":0.5}");
         yield return CheckText("a lookup", Add(Lookup(Table), 1).ToText(ProviderTextFormat.Snbt, NAMES),
             "{type:add,inputs:[\"test:pair\",1]}");
+
+        /* Where the files go, in the directories the game's own data keeps int and float providers in. */
+        yield return CheckText("a table's file path", Table.ToFilePath(NAMES),
+            "data/test/context_int_provider/pair.json");
+        yield return CheckText("a float table's file path", FloatEntries.ToFilePath(NAMES),
+            "data/test/context_float_provider/floats.json");
+        yield return CheckText("a file path in a directory",
+            new IntTable("tables/pair", Index, new[] { 1 }).ToFilePath(NAMES),
+            "data/test/context_int_provider/tables/pair.json");
+        yield return CheckFilePathRefused("a file path out of its directory is refused",
+            new IntTable("../pair", Index, new[] { 1 }));
+        yield return CheckFilePathRefused("an identifier the game would not read is refused",
+            new IntTable("Pair", Index, new[] { 1 }));
 
         /* A command's whole argument is read as a reference to a file when it could be an identifier, which a
          * plain number can be, so a constant there is an object with its type, and a lookup is the bare

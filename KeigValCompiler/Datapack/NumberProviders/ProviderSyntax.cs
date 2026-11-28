@@ -73,6 +73,15 @@ internal static class ProviderSyntax
     internal const string TRUE_TEXT = "true";
     internal const string FALSE_TEXT = "false";
 
+    /* Files. A number provider file is data/<namespace>/<directory>/<path>.json for the identifier
+     * <namespace>:<path>, the directory naming its registry, as the game's own data has them. */
+    internal const string DATA_DIRECTORY = "data";
+    internal const string INT_PROVIDER_DIRECTORY = "context_int_provider";
+    internal const string FLOAT_PROVIDER_DIRECTORY = "context_float_provider";
+    internal const string FILE_EXTENSION = ".json";
+    internal const char NAMESPACE_SEPARATOR = ':';
+    internal const char PATH_SEPARATOR = '/';
+
     /* Commands. An assignment is "execute store result score <holder> <objective> run compute default integer
      * <provider>". */
     internal const string ASSIGNMENT_COMMAND_START = "execute store result score";

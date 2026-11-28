@@ -4,9 +4,10 @@ namespace KeigValCompiler.Semantician;
  *
  * TwoIntDecimal itself holds the number and the operations which are exact or correctly rounded: the
  * four arithmetic operators, the remainder, comparison and the rounding family, each a decimal
- * program. Sqrt here is one too, and rounds correctly. Everything else here approximates, and is not
- * a program yet: each function is a C# loop over TwoIntDecimal's operators, which the backend cannot
- * write out as it is. They are to become decimal programs too, one family at a time.
+ * program. Sqrt here is one too, and rounds correctly. Exp10 and Exp are programs as well, within one
+ * unit in the last place and exact at a whole power of ten. Everything else here approximates, and is
+ * not a program yet: each function is a C# loop over TwoIntDecimal's operators, which the backend
+ * cannot write out as it is. They are to become decimal programs too, one family at a time.
  *
  * Until then, every algorithm whose accuracy grows with the amount of work it does takes an
  * iteration count, with an overload that uses the default below, chosen to reach the nine digits the
@@ -18,14 +19,15 @@ namespace KeigValCompiler.Semantician;
  *     roughly one digit for every power of ten in |x|. Past 1e9 nothing is left and they return
  *     NaN rather than a number with no correct digits in it. A libm backed by a multi-hundred digit
  *     pi does better; this format cannot hold one.
- *   - Exp and Pow reduce through a nine digit logarithm, so a large exponent loses low digits the
- *     same way.
+ *   - Pow reduces through a nine digit logarithm, so a large exponent loses low digits the same
+ *     way.
  *
  * And accuracy the algorithms lose, sampled against exact values on 2026-11-28, which gives a floor
  * on the worst case rather than a bound:
  *
- *   - Exp10's series is up to 12.6 units in the last place off, which Exp, Pow and the hyperbolic
- *     functions inherit, and Log10 up to 21.
+ *   - Log10 is up to 21 units in the last place off. Pow, through it, and the hyperbolic functions,
+ *     through their own arithmetic, lose digits as well, although Exp10 and Exp, which they go
+ *     through, no longer do.
  *   - Sin, Tan, Asin, Atan, Acos near 1 and Cos near its zeros carry an absolute error of a few
  *     1e-9, from CORDIC, up to about 5e-8 in places. A result near zero loses its digits to it, and
  *     below about 1e-9 even its sign: Sin(1e-12) gives -3.85e-10.
@@ -181,8 +183,8 @@ internal static class TwoIntDecimalMath
         NthRoot(dec, degree, DEFAULT_SERIES_ITERATIONS);
 
     /* The logarithm gives a seed good to most of the format's digits and two Newton steps on
-     * x^degree - dec finish it, which is why the iteration count here drives the logarithm and the
-     * power rather than a root iteration of its own. */
+     * x^degree - dec finish it, which is why the iteration count here drives the logarithm rather
+     * than a root iteration of its own. */
     internal static TwoIntDecimal NthRoot(TwoIntDecimal dec, int degree, int iterations)
     {
         if (TwoIntDecimal.IsNaN(dec) || (degree == 0))
@@ -225,7 +227,7 @@ internal static class TwoIntDecimalMath
             return Cbrt(dec);
         }
 
-        TwoIntDecimal X = Exp10(Log10(dec, iterations) / degree, iterations);
+        TwoIntDecimal X = Exp10(Log10(dec, iterations) / degree);
         if (!TwoIntDecimal.IsFinite(X) || TwoIntDecimal.IsZero(X))
         {
             return X;
@@ -307,7 +309,7 @@ internal static class TwoIntDecimalMath
             return IntegerPow(dec, (int)power);
         }
 
-        TwoIntDecimal Result = Exp10(power * Log10(Magnitude, iterations), iterations);
+        TwoIntDecimal Result = Exp10(power * Log10(Magnitude, iterations));
         return IsResultNegative ? -Result : Result;
     }
 
@@ -346,37 +348,12 @@ internal static class TwoIntDecimalMath
         return IsPowerNegative ? (TwoIntDecimal.One / Result) : Result;
     }
 
-    internal static TwoIntDecimal Exp(TwoIntDecimal dec) => Exp(dec, DEFAULT_SERIES_ITERATIONS);
+    /* Within one unit in the last place, by the program in DecimalExponential, which works the power times
+     * log10(e) out exactly enough that a large power keeps the digits of its fraction. */
+    internal static TwoIntDecimal Exp(TwoIntDecimal dec) => TwoIntDecimalPrograms.Exp(dec);
 
-    internal static TwoIntDecimal Exp(TwoIntDecimal dec, int iterations) => Exp10(dec * LOG10_E, iterations);
-
-    internal static TwoIntDecimal Exp10(TwoIntDecimal power) => Exp10(power, DEFAULT_SERIES_ITERATIONS);
-
-    /* Ten raised to an arbitrary power. The whole part of the exponent is free, because it is a
-     * shift of this format's own exponent, so only the fractional part has to be computed and it is
-     * always in [0, 1) where the series for it converges quickly. */
-    internal static TwoIntDecimal Exp10(TwoIntDecimal power, int iterations)
-    {
-        if (TwoIntDecimal.IsNaN(power))
-        {
-            return TwoIntDecimal.NaN;
-        }
-        if (TwoIntDecimal.IsPositiveInfinity(power))
-        {
-            return TwoIntDecimal.PositiveInfinity;
-        }
-        if (TwoIntDecimal.IsNegativeInfinity(power))
-        {
-            return TwoIntDecimal.Zero;
-        }
-
-        TwoIntDecimal WholePart = TwoIntDecimal.Floor(power);
-        TwoIntDecimal FractionPart = power - WholePart;
-
-        /* The conversion saturates and the shift below saturates with it, so an exponent far
-         * outside the format's range still lands on an infinity or on zero. */
-        return TwoIntDecimal.ScaleByPowerOfTen(ExpSeries(FractionPart * LN_10, iterations), (int)WholePart);
-    }
+    /* Within one unit in the last place, and exact for a whole power, by the program in DecimalExponential. */
+    internal static TwoIntDecimal Exp10(TwoIntDecimal power) => TwoIntDecimalPrograms.Exp10(power);
 
     /* Logarithms. */
     internal static TwoIntDecimal Log10(TwoIntDecimal dec) => Log10(dec, DEFAULT_SERIES_ITERATIONS);
@@ -598,7 +575,7 @@ internal static class TwoIntDecimalMath
             return SinhSeries(dec, iterations);
         }
 
-        TwoIntDecimal Raised = Exp(dec, iterations);
+        TwoIntDecimal Raised = Exp(dec);
         return (Raised - (TwoIntDecimal.One / Raised)) * TwoIntDecimal.Half;
     }
 
@@ -615,7 +592,7 @@ internal static class TwoIntDecimalMath
             return TwoIntDecimal.PositiveInfinity;
         }
 
-        TwoIntDecimal Raised = Exp(dec, iterations);
+        TwoIntDecimal Raised = Exp(dec);
         if (TwoIntDecimal.IsInfinity(Raised))
         {
             return TwoIntDecimal.PositiveInfinity;
@@ -672,22 +649,6 @@ internal static class TwoIntDecimalMath
     }
 
     /* Series. */
-    /* e^x for x in [0, ln 10). Every term is positive, so nothing cancels and the error is just the
-     * tail that was not summed. */
-    private static TwoIntDecimal ExpSeries(TwoIntDecimal dec, int iterations)
-    {
-        int Steps = Clamp(iterations, MIN_SERIES_ITERATIONS, MAX_SERIES_ITERATIONS);
-        TwoIntDecimal Term = TwoIntDecimal.One;
-        TwoIntDecimal Sum = TwoIntDecimal.One;
-
-        for (int i = 1; i <= Steps; i++)
-        {
-            Term = (Term * dec) / i;
-            Sum = Sum + Term;
-        }
-        return Sum;
-    }
-
     /* ln(m) as 2 * atanh((m - 1) / (m + 1)), which converges on the whole interval the caller
      * reduces its mantissa to and needs no table. */
     private static TwoIntDecimal NaturalLogSeries(TwoIntDecimal dec, int iterations)

@@ -115,15 +115,15 @@ internal static class DecimalBlocks
 
     /* Arithmetic. */
     /* The exact product of two magnitudes below 2^30, from three digit limbs, every partial product and column
-     * sum of which stays below 2^31. */
+     * sum of which stays below 2^31. A constant's limbs are written as constants. */
     internal static LimbProduct Product(IntProvider left, IntProvider right)
     {
-        IntProvider Left0 = Mod(left, LIMB);
-        IntProvider Left1 = Mod(Div(left, LIMB), LIMB);
-        IntProvider Left2 = Div(left, TWO_LIMBS);
-        IntProvider Right0 = Mod(right, LIMB);
-        IntProvider Right1 = Mod(Div(right, LIMB), LIMB);
-        IntProvider Right2 = Div(right, TWO_LIMBS);
+        IntProvider Left0 = GetLimb(left, 0);
+        IntProvider Left1 = GetLimb(left, 1);
+        IntProvider Left2 = GetLimb(left, 2);
+        IntProvider Right0 = GetLimb(right, 0);
+        IntProvider Right1 = GetLimb(right, 1);
+        IntProvider Right2 = GetLimb(right, 2);
 
         IntProvider Column0 = Mul(Left0, Right0);
         IntProvider Column1 = Add(Mul(Left0, Right1), Mul(Left1, Right0));
@@ -209,6 +209,9 @@ internal static class DecimalBlocks
     internal static DecimalSpecialResult ReturnInfinity(ProviderPredicate condition, IntProvider sign) =>
         new(condition, Mul(sign, MAX_MANTISSA), INFINITY_EXPONENT);
 
+    internal static DecimalSpecialResult ReturnOne(ProviderPredicate condition) =>
+        new(condition, MIN_MANTISSA, 0);
+
     /* The two commands which end an operation and write its result. The general result is a sign, a magnitude
      * which is 0 for a zero result and exactly 10^9 for a rounding carry, and the exponent before that carry;
      * an exponent past the usable range saturates to an infinity or to zero, as FromComponents does. The
@@ -235,5 +238,22 @@ internal static class DecimalBlocks
             Exponent = If(specials[Index].Condition, specials[Index].Exponent, Exponent);
         }
         return new ProgramStep[] { Assign(result.Mantissa, Mantissa), Assign(result.Exponent, Exponent) };
+    }
+
+
+    // Private static methods.
+    /* The limb of three digits at the index given, 0 being the lowest, of a magnitude below 2^30. */
+    private static IntProvider GetLimb(IntProvider value, int index)
+    {
+        if (value is IntConstant Known)
+        {
+            return (index == 2) ? (Known.Value / TWO_LIMBS) : ((Known.Value / PowerOfTen(3 * index)) % LIMB);
+        }
+        return index switch
+        {
+            0 => Mod(value, LIMB),
+            1 => Mod(Div(value, LIMB), LIMB),
+            _ => Div(value, TWO_LIMBS)
+        };
     }
 }
