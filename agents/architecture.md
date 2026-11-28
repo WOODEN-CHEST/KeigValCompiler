@@ -483,15 +483,24 @@ The same descriptors find the non-builtin members the compiler relies on
 predefined operators and make constants of constant strings. Others, such as
 `Object.ToString` for interpolation and `IEnumerator<T>.MoveNext` for
 `foreach`, are to be added with the steps which need them. At the time of
-writing, all 308 bindings match the 308 builtin members the library declares,
+writing, all 288 bindings match the 288 builtin members the library declares,
 and the 4 well-known members are all found.
 
 ### Stage 3 — Emit
 
-**Nothing exists.** There is no reference anywhere in the codebase to
-`.mcfunction`, `pack.mcmeta`, scoreboards, or writing any output file.
-The `--output` argument fills `CompilerOptions.DestinationDirectory`, which
-nothing reads yet.
+**Nothing is emitted.** Nothing writes `.mcfunction`, `pack.mcmeta` or any
+other file, and the `--output` argument fills
+`CompilerOptions.DestinationDirectory`, which nothing reads yet.
+
+Two pieces the backend will use exist. `Datapack/NumberProviders/` models Java
+26.3's number providers and predicates: it evaluates them with the game's exact
+semantics, and writes them as SNBT or as JSON for a file, through an
+`IProviderNameResolver` for every datapack name, since the name providers of
+`spec/naming.md` do not exist yet. Programs of `/compute` assignments and loops
+are built from them. `Datapack/DecimalRuntime/` writes `decimal`'s arithmetic as
+such programs, which `TwoIntDecimal` runs to fold constants (see
+[`language.md`](language.md), `TwoIntDecimal`). A loop cannot be printed yet,
+since how its recursive function is laid out is the backend's to decide.
 
 ## Command line
 
@@ -542,7 +551,7 @@ cover what
 exists, and `KeigValCompilerTest` runs them all (`dotnet run --project
 KeigValCompilerTest`), comparing every message with the headers, along with
 the type model, the limits on base lists, constants and nesting, and
-`TwoIntDecimal`'s remainder:
+the number provider model and `TwoIntDecimal`:
 
 | Directory | Run with | Expect |
 |---|---|---|
@@ -584,13 +593,20 @@ types, static classes used as types, and accessibility.
    statements are not bound yet, and nothing inside them is checked. Its decisions were made with
    the owner on 2026-10-01 and are in `language.md`, "Function bodies".
 
-`TwoIntDecimalTester` checks only `TwoIntDecimal`'s remainder, against exact
-arithmetic, and the sign `Pow` gives a negative base; the rest of the type is
-not tested yet.
+`NumberProviderTester` checks each provider node against the game's semantics
+and the exact text it writes. `TwoIntDecimalTester` checks `TwoIntDecimal`'s
+operations and `Sqrt` against exact arithmetic, on random operands and on every
+pair of special values, and the number of commands each program takes; of the
+functions which approximate, it checks only the sign `Pow` gives a negative base
+and how `Exp10` saturates.
 
 ### Smaller known gaps
-- `TwoIntDecimal`'s `Pow` with a fractional exponent loses two or three digits
-  to the logarithm it goes through, as `language.md` notes.
+- `TwoIntDecimalMath`'s functions, `Sqrt` apart, are not decimal programs yet,
+  and lose digits, as `language.md` details: `Exp10`, which `Exp`, `Pow` and the
+  hyperbolic functions go through, is over 12 units in the last place off, and
+  `Log10` over 20; the trigonometric functions carry an absolute error of a few
+  `1e-9`, which takes every digit, sign included, of a result near zero; and
+  `Pow` with a fractional exponent loses two or three to its logarithm.
 - No pattern matching beyond a bare `is SomeType`, by design.
 - `raw` and `constalloc` remain reserved with no meaning.
 - Parser gaps, each detailed in [`parser-gaps.md`](parser-gaps.md): an event's

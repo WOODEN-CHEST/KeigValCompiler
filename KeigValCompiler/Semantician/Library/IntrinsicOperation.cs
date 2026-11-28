@@ -54,7 +54,7 @@ internal enum IntrinsicOperation
     Round,
     RoundToDecimals,
 
-    /* Decimal approximations, each with or without an iteration count, which the signature tells. */
+    /* Decimal's square root and the functions which approximate. */
     Sqrt,
     Cbrt,
     RootN,

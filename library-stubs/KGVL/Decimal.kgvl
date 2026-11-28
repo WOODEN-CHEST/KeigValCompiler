@@ -9,11 +9,7 @@ namespace KGVL;
  * divided by zero gives an infinity. Rounding is half away from zero, and there is no negative zero.
  *
  * NaN is not equal to anything, itself included, so NaN == NaN is false and every comparison with
- * NaN is false. Equals is the exception: it finds NaN equal to NaN, so that a NaN can be found again.
- *
- * The functions which approximate, such as Sqrt and Sin, have an overload taking a number of
- * iterations, which trades accuracy for fewer commands. The overload without one uses as many as
- * all 9 digits need. */
+ * NaN is false. Equals is the exception: it finds NaN equal to NaN, so that a NaN can be found again. */
 public builtin readonly struct Decimal : IEquatable<decimal>, IComparable<decimal>, IParsable<decimal>
 {
     // Constants.
@@ -118,71 +114,53 @@ public builtin readonly struct Decimal : IEquatable<decimal>, IComparable<decima
 
     /* Roots. NaN for a negative value, except for the cube root and odd degrees of RootN. */
     public static builtin decimal Sqrt(decimal value);
-    public static builtin decimal Sqrt(decimal value, int iterations);
 
     public static builtin decimal Cbrt(decimal value);
-    public static builtin decimal Cbrt(decimal value, int iterations);
 
     public static builtin decimal RootN(decimal value, int degree);
-    public static builtin decimal RootN(decimal value, int degree, int iterations);
 
     /* Powers and logarithms. */
     public static builtin decimal Pow(decimal value, decimal power);
-    public static builtin decimal Pow(decimal value, decimal power, int iterations);
 
     public static builtin decimal Exp(decimal power);
-    public static builtin decimal Exp(decimal power, int iterations);
 
     public static builtin decimal Exp10(decimal power);
-    public static builtin decimal Exp10(decimal power, int iterations);
 
     public static builtin decimal Log(decimal value);
-    public static builtin decimal Log(decimal value, int iterations);
 
     public static builtin decimal Log(decimal value, decimal numberBase);
-    public static builtin decimal Log(decimal value, decimal numberBase, int iterations);
 
     public static builtin decimal Log2(decimal value);
-    public static builtin decimal Log2(decimal value, int iterations);
 
     public static builtin decimal Log10(decimal value);
-    public static builtin decimal Log10(decimal value, int iterations);
 
     /* Trigonometry, in radians. Accuracy falls by about a digit for every power of ten in the size of
-     * the angle, and past 1e9 there are no correct digits left, so Sin, Cos and Tan give NaN. */
+     * the angle, and past 1e9 there are no correct digits left, so Sin, Cos and Tan give NaN. Results
+     * near zero lose their digits too: Sin, Tan, Asin, Atan, Acos near 1 and Cos near its zeros are off
+     * by a few 1e-9, however small the result, so that Sin(1e-12) gives a negative number. */
     public static decimal DegreesToRadians(decimal degrees) => degrees * (Pi / 180m);
 
     public static decimal RadiansToDegrees(decimal radians) => radians * (180m / Pi);
 
     public static builtin decimal Sin(decimal radians);
-    public static builtin decimal Sin(decimal radians, int iterations);
 
     public static builtin decimal Cos(decimal radians);
-    public static builtin decimal Cos(decimal radians, int iterations);
 
     public static builtin decimal Tan(decimal radians);
-    public static builtin decimal Tan(decimal radians, int iterations);
 
     public static builtin decimal Asin(decimal value);
-    public static builtin decimal Asin(decimal value, int iterations);
 
     public static builtin decimal Acos(decimal value);
-    public static builtin decimal Acos(decimal value, int iterations);
 
     public static builtin decimal Atan(decimal value);
-    public static builtin decimal Atan(decimal value, int iterations);
 
     public static builtin decimal Atan2(decimal y, decimal x);
-    public static builtin decimal Atan2(decimal y, decimal x, int iterations);
 
     public static builtin decimal Sinh(decimal value);
-    public static builtin decimal Sinh(decimal value, int iterations);
 
     public static builtin decimal Cosh(decimal value);
-    public static builtin decimal Cosh(decimal value, int iterations);
 
     public static builtin decimal Tanh(decimal value);
-    public static builtin decimal Tanh(decimal value, int iterations);
 
     /* Comparison. NaN sorts before every other value and equal to itself, as in C#'s floating point
      * types, so that sorting works even with NaN present. */

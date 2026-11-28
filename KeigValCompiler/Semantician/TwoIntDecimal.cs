@@ -1,6 +1,7 @@
-﻿using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
+using KeigValCompiler.Datapack.DecimalRuntime;
 
 namespace KeigValCompiler.Semantician;
 
@@ -13,18 +14,17 @@ namespace KeigValCompiler.Semantician;
  * (0, 0); there is no negative zero.
  *
  * This type is a specification of the runtime's arithmetic rather than a convenience for the
- * compiler. The datapack backend has to emit the same algorithms as scoreboard commands, so every
- * method that a compiled program could reach at runtime obeys two rules:
+ * compiler. Every operation a compiled program can reach runs a decimal program: an expression tree
+ * of Java 26.3's number providers, which the datapack backend will write out as "compute" commands,
+ * so that a constant the compiler works out is bit for bit what the datapack would compute. The
+ * programs, and the rules all of them follow, are in Datapack/DecimalRuntime, and
+ * TwoIntDecimalPrograms runs them.
  *
- *   1. Only int addition, subtraction, multiplication, division and remainder are used. No long,
- *      no double, no Math.* helper that a scoreboard cannot express.
- *   2. No intermediate value ever leaves the 32 bit signed range, and division and remainder are
- *      only ever applied to non-negative operands. C# truncates towards zero while a Minecraft
- *      scoreboard '/=' floors, and on non-negative operands the two agree.
- *
- * TryParse, Parse, ToString and the double, float and long conversions are the exception: they turn
+ * TryParse, Parse, ToString and the double, float and long conversions are compiler side: they turn
  * source literals into constants and constants back into text, which happens in the compiler and
- * never in a datapack. They are marked as such where they appear.
+ * never in a datapack. So are the classification and selection helpers, IsNaN, Abs, Min and the
+ * rest, whose library counterparts are written in KGVL on top of the operators. They are marked as
+ * such where they appear.
  *
  * Special values follow IEEE-754 in spirit: arithmetic never throws, overflow saturates to an
  * infinity, underflow flushes to zero, and every undefined operation produces NaN. Rounding is
@@ -80,16 +80,6 @@ internal readonly struct TwoIntDecimal
 
 
     // Private static fields.
-    /* The highest powers of two that a mantissa's magnitude and a difference of two exponents can reach, from
-     * which their bits are read. */
-    private const int MANTISSA_HIGHEST_BIT = 536_870_912;
-    private const int EXPONENT_DIFFERENCE_HIGHEST_BIT = 1_073_741_824;
-
-    /* Up to this many powers of ten, a remainder is carried one digit of long division per power; past it, ten
-     * is raised to the power by squaring. This is roughly where squaring starts to cost fewer steps. Either
-     * way gives the same remainder, so the backend is free to tune it. */
-    private const int REMAINDER_DIGIT_STEP_LIMIT = 64;
-
     private static readonly int[] POWERS_OF_TEN = new int[]
     {
         1, 10, 100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000, 100_000_000, 1_000_000_000
@@ -103,7 +93,8 @@ internal readonly struct TwoIntDecimal
 
     // Constructors.
     /* The raw constructor trusts its arguments and normalises nothing, so it is private. Everything
-     * outside this type builds values through FromComponents, which normalises. */
+     * outside this type builds values through FromComponents, which normalises, or FromEncoding,
+     * which checks. */
     private TwoIntDecimal(int mantissa, int exponent)
     {
         Mantissa = mantissa;
@@ -112,7 +103,7 @@ internal readonly struct TwoIntDecimal
 
     internal TwoIntDecimal(int value)
     {
-        TwoIntDecimal Converted = FromInt32(value);
+        TwoIntDecimal Converted = TwoIntDecimalPrograms.FromInt(value);
         Mantissa = Converted.Mantissa;
         Exponent = Converted.Exponent;
     }
@@ -122,76 +113,35 @@ internal readonly struct TwoIntDecimal
     /* Construction. */
     /* Builds a value from a mantissa of any magnitude and an exponent, normalising the mantissa
      * back into [MIN_MANTISSA, MAX_MANTISSA] and saturating an exponent that leaves the usable
-     * range to an infinity or to zero. This is the only way to create a value from raw parts. */
-    internal static TwoIntDecimal FromComponents(int mantissa, int exponent)
+     * range to an infinity or to zero. This is the way to create a value from raw parts. */
+    internal static TwoIntDecimal FromComponents(int mantissa, int exponent) =>
+        TwoIntDecimalPrograms.Normalize(mantissa, exponent);
+
+    /* A value from a mantissa and an exponent which already encode one, as every decimal program
+     * leaves its result: a normalised finite value, zero as (0, 0), an infinity as
+     * (+-MAX_MANTISSA, INFINITY_EXPONENT), or NaN as (MANTISSA_LIMIT, 0). Anything else means a
+     * broken program, so it throws rather than normalising. */
+    internal static TwoIntDecimal FromEncoding(int mantissa, int exponent)
     {
-        if (mantissa == 0)
-        {
-            return Zero;
-        }
-
-        int Sign = mantissa < 0 ? -1 : 1;
         int Magnitude = GetMagnitude(mantissa);
-        int ResultExponent = exponent;
-
-        int DroppedDigit = 0;
-        while (Magnitude > MAX_MANTISSA)
+        bool IsZeroEncoding = (mantissa == 0) && (exponent == 0);
+        bool IsFiniteEncoding = (Magnitude >= MIN_MANTISSA) && (Magnitude <= MAX_MANTISSA)
+            && (exponent >= MIN_EXPONENT) && (exponent <= MAX_EXPONENT);
+        bool IsInfinityEncoding = (Magnitude == MAX_MANTISSA) && (exponent == INFINITY_EXPONENT);
+        bool IsNaNEncoding = (mantissa == NaN.Mantissa) && (exponent == NaN.Exponent);
+        if (!IsZeroEncoding && !IsFiniteEncoding && !IsInfinityEncoding && !IsNaNEncoding)
         {
-            DroppedDigit = Magnitude % 10;
-            Magnitude /= 10;
-            ResultExponent++;
+            throw new InvalidOperationException($"({mantissa}, {exponent}) does not encode a decimal.");
         }
-        if (DroppedDigit >= 5)
-        {
-            Magnitude++;
-            if (Magnitude > MAX_MANTISSA)
-            {
-                Magnitude /= 10;
-                ResultExponent++;
-            }
-        }
-
-        while (Magnitude < MIN_MANTISSA)
-        {
-            Magnitude *= 10;
-            ResultExponent--;
-        }
-
-        if (ResultExponent > MAX_EXPONENT)
-        {
-            return Sign < 0 ? NegativeInfinity : PositiveInfinity;
-        }
-        if (ResultExponent < MIN_EXPONENT)
-        {
-            return Zero;
-        }
-        return new(Sign * Magnitude, ResultExponent);
+        return new(mantissa, exponent);
     }
 
     /* Multiplies by a power of ten. The mantissa is untouched, so this is exact whenever the
-     * result is representable at all. */
-    internal static TwoIntDecimal ScaleByPowerOfTen(TwoIntDecimal dec, int power)
-    {
-        if (IsNaN(dec) || IsInfinity(dec) || (dec.Mantissa == 0))
-        {
-            return dec;
-        }
+     * result is representable at all; any int may be given, and one too far out saturates. */
+    internal static TwoIntDecimal ScaleByPowerOfTen(TwoIntDecimal dec, int power) =>
+        TwoIntDecimalPrograms.Scale(dec, power);
 
-        /* The power is compared with the room the exponent has left on each side rather than added to it, since
-         * any int may be given and the sum could wrap. The exponent is inside the usable range, so neither room
-         * leaves int's, and a power within both rooms adds without leaving the usable range. */
-        if (power > (MAX_EXPONENT - dec.Exponent))
-        {
-            return dec.Mantissa < 0 ? NegativeInfinity : PositiveInfinity;
-        }
-        if (power < (MIN_EXPONENT - dec.Exponent))
-        {
-            return Zero;
-        }
-        return new(dec.Mantissa, dec.Exponent + power);
-    }
-
-    /* Classification. */
+    /* Classification. Compiler side, as are the selection helpers below. */
     internal static bool IsNaN(TwoIntDecimal dec)
     {
         return (dec.Mantissa > MAX_MANTISSA) || (dec.Mantissa < -MAX_MANTISSA);
@@ -281,58 +231,25 @@ internal readonly struct TwoIntDecimal
 
     /* Rounding. */
     internal static TwoIntDecimal Truncate(TwoIntDecimal dec) =>
-        RoundAtDecimalPoint(dec, RoundingMode.TowardsZero);
+        TwoIntDecimalPrograms.Round(dec, DecimalRoundingMode.TowardsZero);
 
-    internal static TwoIntDecimal Floor(TwoIntDecimal dec) => RoundAtDecimalPoint(dec, RoundingMode.Down);
+    internal static TwoIntDecimal Floor(TwoIntDecimal dec) =>
+        TwoIntDecimalPrograms.Round(dec, DecimalRoundingMode.Down);
 
-    internal static TwoIntDecimal Ceil(TwoIntDecimal dec) => RoundAtDecimalPoint(dec, RoundingMode.Up);
+    internal static TwoIntDecimal Ceil(TwoIntDecimal dec) =>
+        TwoIntDecimalPrograms.Round(dec, DecimalRoundingMode.Up);
 
     internal static TwoIntDecimal Round(TwoIntDecimal dec) =>
-        RoundAtDecimalPoint(dec, RoundingMode.HalfAwayFromZero);
+        TwoIntDecimalPrograms.Round(dec, DecimalRoundingMode.HalfAwayFromZero);
 
-    /* Rounds to a number of digits after the decimal point. Shifting by a power of ten is exact,
-     * so this is the integer rounding above applied at a moved decimal point. */
-    internal static TwoIntDecimal Round(TwoIntDecimal dec, int decimalPlaces)
-    {
-        if (!IsFinite(dec) || (dec.Mantissa == 0))
-        {
-            return dec;
-        }
-        if (decimalPlaces >= MANTISSA_DIGIT_COUNT)
-        {
-            return dec;
-        }
-
-        TwoIntDecimal Shifted = ScaleByPowerOfTen(dec, decimalPlaces);
-        return ScaleByPowerOfTen(Round(Shifted), -decimalPlaces);
-    }
+    /* Rounds to a number of digits after the decimal point, or for a negative number to tens,
+     * hundreds and so on, halves away from zero. It rounds where the moved point falls, so it
+     * saturates only when the rounded value cannot be held. */
+    internal static TwoIntDecimal Round(TwoIntDecimal dec, int decimalPlaces) =>
+        TwoIntDecimalPrograms.RoundToDecimals(dec, decimalPlaces);
 
     /* Ordering. Returns -1, 0 or 1 and must not be handed a NaN, which has no place in an order. */
-    internal static int Compare(TwoIntDecimal a, TwoIntDecimal b)
-    {
-        int SignA = Sign(a);
-        int SignB = Sign(b);
-
-        if (SignA != SignB)
-        {
-            return SignA < SignB ? -1 : 1;
-        }
-        if (SignA == 0)
-        {
-            return 0;
-        }
-        if (a.Exponent != b.Exponent)
-        {
-            /* A larger exponent means a larger magnitude, which for two negative values means the
-             * smaller number. */
-            return (a.Exponent < b.Exponent) == (SignA > 0) ? -1 : 1;
-        }
-        if (a.Mantissa != b.Mantissa)
-        {
-            return a.Mantissa < b.Mantissa ? -1 : 1;
-        }
-        return 0;
-    }
+    internal static int Compare(TwoIntDecimal a, TwoIntDecimal b) => TwoIntDecimalPrograms.Compare(a, b);
 
     /* Text. This is the one parser for decimal text, and that includes the literals in KGVL source:
      * the source parser only finds where a literal starts and ends and hands its text over, so what
@@ -437,396 +354,6 @@ internal readonly struct TwoIntDecimal
         return value;
     }
 
-    /* Floor division by a positive divisor. C# truncates towards zero, a scoreboard floors, and
-     * this is the shape both agree on. */
-    private static int FloorDivide(int value, int divisor)
-    {
-        if (value >= 0)
-        {
-            return value / divisor;
-        }
-        return -((divisor - 1 - value) / divisor);
-    }
-
-    /* Produces the next decimal digit of remainder / divisor and leaves the remainder of the
-     * following digit position behind. The tenfold scaling of the remainder would need 34 bits, so
-     * it is carried as a high part in [0, 9] and a low part below MANTISSA_LIMIT, and the digit is
-     * found by subtracting the divisor at most nine times. Both arguments stay non-negative and the
-     * remainder stays below the divisor. */
-    private static int TakeNextQuotientDigit(int divisor, ref int remainder)
-    {
-        int ScaledHigh = remainder / MIN_MANTISSA;
-        int ScaledLow = (remainder % MIN_MANTISSA) * 10;
-        int Digit = 0;
-
-        while ((ScaledHigh > 0) || (ScaledLow >= divisor))
-        {
-            if (ScaledLow >= divisor)
-            {
-                ScaledLow -= divisor;
-            }
-            else
-            {
-                ScaledHigh--;
-                ScaledLow += MANTISSA_LIMIT - divisor;
-            }
-            Digit++;
-        }
-
-        remainder = ScaledLow;
-        return Digit;
-    }
-
-    /* (value * 10^power) mod divisor, for a value below a nine digit divisor and a power of zero or more. A
-     * short run of powers takes one digit of long division each, as Divide does; a longer one raises ten to the
-     * power by squaring, which the widest difference of exponents, about two billion, needs. */
-    private static int MultiplyByPowerOfTenModulo(int value, int power, int divisor)
-    {
-        if (power > REMAINDER_DIGIT_STEP_LIMIT)
-        {
-            return MultiplyModulo(value, PowerOfTenModulo(power, divisor), divisor);
-        }
-
-        int Remainder = value;
-        for (int Step = 0; Step < power; Step++)
-        {
-            /* Only what is left of ten times the remainder is wanted, not the quotient's digit. */
-            TakeNextQuotientDigit(divisor, ref Remainder);
-        }
-        return Remainder;
-    }
-
-    /* 10^power mod divisor, for a power above zero and a nine digit divisor, by squaring: the power's bits are
-     * read from the highest set one down, each squaring the result, and each set one then taking ten times it. */
-    private static int PowerOfTenModulo(int power, int divisor)
-    {
-        int Bit = EXPONENT_DIFFERENCE_HIGHEST_BIT;
-        while (Bit > power)
-        {
-            Bit /= 2;
-        }
-
-        /* The highest set bit squares one and takes ten times it, so the result starts at ten. */
-        int Result = 10;
-        Bit /= 2;
-        while (Bit > 0)
-        {
-            Result = MultiplyModulo(Result, Result, divisor);
-            if (((power / Bit) % 2) == 1)
-            {
-                TakeNextQuotientDigit(divisor, ref Result);
-            }
-            Bit /= 2;
-        }
-        return Result;
-    }
-
-    /* (left * right) mod divisor, for both below a nine digit divisor, without their product, which would need
-     * sixty bits. The right one's bits are read from the highest down, each doubling the result, and each set
-     * one then adding the left one; every sum stays below twice the divisor, which is under 2^31. */
-    private static int MultiplyModulo(int left, int right, int divisor)
-    {
-        int Result = 0;
-        for (int Bit = MANTISSA_HIGHEST_BIT; Bit > 0; Bit /= 2)
-        {
-            Result = AddModulo(Result, Result, divisor);
-            if (((right / Bit) % 2) == 1)
-            {
-                Result = AddModulo(Result, left, divisor);
-            }
-        }
-        return Result;
-    }
-
-    /* (left + right) mod divisor, for both below the divisor. */
-    private static int AddModulo(int left, int right, int divisor)
-    {
-        int Sum = left + right;
-        return (Sum >= divisor) ? (Sum - divisor) : Sum;
-    }
-
-    /* Arithmetic. */
-    private static TwoIntDecimal Add(TwoIntDecimal a, TwoIntDecimal b)
-    {
-        if (IsNaN(a) || IsNaN(b))
-        {
-            return NaN;
-        }
-        if (IsInfinity(a))
-        {
-            if (IsInfinity(b) && (Sign(a) != Sign(b)))
-            {
-                return NaN;
-            }
-            return a;
-        }
-        if (IsInfinity(b))
-        {
-            return b;
-        }
-        if (a.Mantissa == 0)
-        {
-            return b;
-        }
-        if (b.Mantissa == 0)
-        {
-            return a;
-        }
-
-        TwoIntDecimal High = a;
-        TwoIntDecimal Low = b;
-        if (b.Exponent > a.Exponent)
-        {
-            High = b;
-            Low = a;
-        }
-
-        /* Both exponents are inside the usable range, so the difference cannot wrap. Past nine
-         * digits of separation the smaller value cannot reach even half of the larger one's last
-         * digit, so it changes nothing. */
-        int ExponentDifference = High.Exponent - Low.Exponent;
-        if (ExponentDifference > MANTISSA_DIGIT_COUNT)
-        {
-            return High;
-        }
-
-        int HighMagnitude = GetMagnitude(High.Mantissa);
-        int LowMagnitude = GetMagnitude(Low.Mantissa);
-        bool IsSameSign = (High.Mantissa < 0) == (Low.Mantissa < 0);
-        int ResultSign = High.Mantissa < 0 ? -1 : 1;
-        int ResultExponent = High.Exponent;
-
-        /* Value is the result in units of the high operand's last mantissa digit, and what the
-         * alignment shifted off the low operand is kept exactly as Remainder / Divisor so that a
-         * cancelling subtraction can shift those digits back in. Both sums stay below 2e9. */
-        int Value;
-        int Remainder = 0;
-        int Divisor = 1;
-
-        if (ExponentDifference == 0)
-        {
-            Value = IsSameSign ? (HighMagnitude + LowMagnitude) : (HighMagnitude - LowMagnitude);
-            if (Value == 0)
-            {
-                return Zero;
-            }
-            if (Value < 0)
-            {
-                Value = -Value;
-                ResultSign = -ResultSign;
-            }
-        }
-        else
-        {
-            Divisor = POWERS_OF_TEN[ExponentDifference];
-            int AlignedLow = LowMagnitude / Divisor;
-            Remainder = LowMagnitude % Divisor;
-
-            if (IsSameSign)
-            {
-                Value = HighMagnitude + AlignedLow;
-            }
-            else
-            {
-                /* AlignedLow is below MIN_MANTISSA and HighMagnitude is at least MIN_MANTISSA, so
-                 * the difference cannot go negative and the sign cannot flip. */
-                Value = HighMagnitude - AlignedLow;
-                if (Remainder != 0)
-                {
-                    Value--;
-                    Remainder = Divisor - Remainder;
-                }
-            }
-        }
-
-        if (Value > MAX_MANTISSA)
-        {
-            /* Only a same-sign addition can carry, and it can carry by at most one digit. */
-            int DroppedDigit = Value % 10;
-            Value /= 10;
-            ResultExponent++;
-            if (DroppedDigit >= 5)
-            {
-                Value++;
-            }
-            return FromComponents(ResultSign * Value, ResultExponent);
-        }
-
-        while (Value < MIN_MANTISSA)
-        {
-            int NextDigit = 0;
-            if (Divisor > 1)
-            {
-                Divisor /= 10;
-                NextDigit = Remainder / Divisor;
-                Remainder %= Divisor;
-            }
-            Value = (Value * 10) + NextDigit;
-            ResultExponent--;
-        }
-
-        if (Divisor > 1)
-        {
-            int RoundDigit = Remainder / (Divisor / 10);
-            if (RoundDigit >= 5)
-            {
-                Value++;
-            }
-        }
-        return FromComponents(ResultSign * Value, ResultExponent);
-    }
-
-    /* Multiplies two nine digit mantissas. The exact product needs eighteen digits, so it is built
-     * from three digit limbs whose partial products all stay below 1e7, then split into a high and
-     * a low nine digit half from which the nine significant digits and a rounding digit are read.
-     * Nothing here exceeds 32 bits. */
-    private static TwoIntDecimal Multiply(TwoIntDecimal a, TwoIntDecimal b)
-    {
-        if (IsNaN(a) || IsNaN(b))
-        {
-            return NaN;
-        }
-
-        int ResultSign = ((a.Mantissa < 0) == (b.Mantissa < 0)) ? 1 : -1;
-
-        if (IsInfinity(a) || IsInfinity(b))
-        {
-            if ((a.Mantissa == 0) || (b.Mantissa == 0))
-            {
-                return NaN;
-            }
-            return ResultSign < 0 ? NegativeInfinity : PositiveInfinity;
-        }
-        if ((a.Mantissa == 0) || (b.Mantissa == 0))
-        {
-            return Zero;
-        }
-
-        int LeftMagnitude = GetMagnitude(a.Mantissa);
-        int RightMagnitude = GetMagnitude(b.Mantissa);
-
-        int LeftLow = LeftMagnitude % 1_000;
-        int LeftMiddle = (LeftMagnitude / 1_000) % 1_000;
-        int LeftHigh = LeftMagnitude / 1_000_000;
-        int RightLow = RightMagnitude % 1_000;
-        int RightMiddle = (RightMagnitude / 1_000) % 1_000;
-        int RightHigh = RightMagnitude / 1_000_000;
-
-        int Column0 = LeftLow * RightLow;
-        int Column1 = (LeftLow * RightMiddle) + (LeftMiddle * RightLow);
-        int Column2 = (LeftLow * RightHigh) + (LeftMiddle * RightMiddle) + (LeftHigh * RightLow);
-        int Column3 = (LeftMiddle * RightHigh) + (LeftHigh * RightMiddle);
-        int Column4 = LeftHigh * RightHigh;
-
-        int Limb0 = Column0 % 1_000;
-        int Carry = Column0 / 1_000;
-        Column1 += Carry;
-        int Limb1 = Column1 % 1_000;
-        Carry = Column1 / 1_000;
-        Column2 += Carry;
-        int Limb2 = Column2 % 1_000;
-        Carry = Column2 / 1_000;
-        Column3 += Carry;
-        int Limb3 = Column3 % 1_000;
-        Carry = Column3 / 1_000;
-        Column4 += Carry;
-        int Limb4 = Column4 % 1_000;
-        int Limb5 = Column4 / 1_000;
-
-        int ProductLow = (Limb2 * 1_000_000) + (Limb1 * 1_000) + Limb0;
-        int ProductHigh = (Limb5 * 1_000_000) + (Limb4 * 1_000) + Limb3;
-
-        /* The product of two values in [1e8, 1e9) lies in [1e16, 1e18), so it is seventeen or
-         * eighteen digits long and the nine digit result is one shift away in either case. */
-        int ResultMantissa;
-        int RoundDigit;
-        int ResultExponent = a.Exponent + b.Exponent;
-
-        if (ProductHigh >= MIN_MANTISSA)
-        {
-            ResultMantissa = ProductHigh;
-            RoundDigit = ProductLow / MIN_MANTISSA;
-            ResultExponent++;
-        }
-        else
-        {
-            ResultMantissa = (ProductHigh * 10) + (ProductLow / MIN_MANTISSA);
-            RoundDigit = (ProductLow % MIN_MANTISSA) / 10_000_000;
-        }
-
-        if (RoundDigit >= 5)
-        {
-            ResultMantissa++;
-        }
-        return FromComponents(ResultSign * ResultMantissa, ResultExponent);
-    }
-
-    /* Long division, one decimal digit at a time, exactly the way the backend has to emit it. */
-    private static TwoIntDecimal Divide(TwoIntDecimal a, TwoIntDecimal b)
-    {
-        if (IsNaN(a) || IsNaN(b))
-        {
-            return NaN;
-        }
-
-        int ResultSign = ((a.Mantissa < 0) == (b.Mantissa < 0)) ? 1 : -1;
-
-        if (IsInfinity(a))
-        {
-            if (IsInfinity(b))
-            {
-                return NaN;
-            }
-            return ResultSign < 0 ? NegativeInfinity : PositiveInfinity;
-        }
-        if (IsInfinity(b))
-        {
-            return Zero;
-        }
-        if (b.Mantissa == 0)
-        {
-            if (a.Mantissa == 0)
-            {
-                return NaN;
-            }
-            return ResultSign < 0 ? NegativeInfinity : PositiveInfinity;
-        }
-        if (a.Mantissa == 0)
-        {
-            return Zero;
-        }
-
-        int Numerator = GetMagnitude(a.Mantissa);
-        int Denominator = GetMagnitude(b.Mantissa);
-        int ResultExponent = a.Exponent - b.Exponent;
-
-        int Quotient;
-        int Remainder;
-        if (Numerator >= Denominator)
-        {
-            Quotient = Numerator / Denominator;
-            Remainder = Numerator % Denominator;
-        }
-        else
-        {
-            /* The quotient starts below one, so its first significant digit is one position lower. */
-            Quotient = 0;
-            Remainder = Numerator;
-            ResultExponent--;
-        }
-
-        while (Quotient < MIN_MANTISSA)
-        {
-            Quotient = (Quotient * 10) + TakeNextQuotientDigit(Denominator, ref Remainder);
-        }
-
-        if (TakeNextQuotientDigit(Denominator, ref Remainder) >= 5)
-        {
-            Quotient++;
-        }
-        return FromComponents(ResultSign * Quotient, ResultExponent);
-    }
-
     /* Rounding helpers. */
     /* The number of mantissa digits that sit after the decimal point. */
     private static int GetFractionDigitCount(TwoIntDecimal dec)
@@ -840,104 +367,7 @@ internal readonly struct TwoIntDecimal
         return GetMagnitude(dec.Mantissa) % POWERS_OF_TEN[GetFractionDigitCount(dec)];
     }
 
-    private static TwoIntDecimal RoundAtDecimalPoint(TwoIntDecimal dec, RoundingMode mode)
-    {
-        if (!IsFinite(dec) || (dec.Mantissa == 0))
-        {
-            return dec;
-        }
-
-        int Sign = dec.Mantissa < 0 ? -1 : 1;
-
-        /* One step at the integer position is 10^FractionDigitCount in mantissa units. Once that
-         * passes the width of the mantissa the value is below a tenth, so its integer part is zero
-         * and a step can only ever be one whole unit. */
-        int FractionDigitCount = MANTISSA_EXPONENT - dec.Exponent;
-        if (FractionDigitCount <= 0)
-        {
-            return dec;
-        }
-        if (FractionDigitCount > MANTISSA_DIGIT_COUNT)
-        {
-            bool IsWholeStepNeeded = mode switch
-            {
-                RoundingMode.Down => Sign < 0,
-                RoundingMode.Up => Sign > 0,
-                /* Anything below a tenth is well short of the halfway point. */
-                _ => false
-            };
-
-            if (!IsWholeStepNeeded)
-            {
-                return Zero;
-            }
-            return Sign < 0 ? -One : One;
-        }
-
-        int Scale = POWERS_OF_TEN[FractionDigitCount];
-        int Magnitude = GetMagnitude(dec.Mantissa);
-        int Dropped = Magnitude % Scale;
-        int Kept = Magnitude - Dropped;
-
-        if (Dropped != 0)
-        {
-            bool IsStepNeeded = mode switch
-            {
-                RoundingMode.TowardsZero => false,
-                RoundingMode.Down => Sign < 0,
-                RoundingMode.Up => Sign > 0,
-                /* Scale is at most 1e9, so doubling the dropped digits stays inside 32 bits. */
-                RoundingMode.HalfAwayFromZero => (Dropped * 2) >= Scale,
-                _ => false
-            };
-
-            if (IsStepNeeded)
-            {
-                /* Kept + Scale can pass MAX_MANTISSA, which FromComponents normalises away. */
-                Kept += Scale;
-            }
-        }
-
-        return FromComponents(Sign * Kept, dec.Exponent);
-    }
-
-    /* Conversion. */
-    private static TwoIntDecimal FromInt32(int value)
-    {
-        if (value == 0)
-        {
-            return Zero;
-        }
-        if (value == int.MinValue)
-        {
-            /* int.MinValue has no positive counterpart, and its nine digit rounding is a constant. */
-            return new(-214_748_365, 9);
-        }
-
-        int Sign = value < 0 ? -1 : 1;
-        int Magnitude = value < 0 ? -value : value;
-        int Exponent = 0;
-
-        /* An int is at most ten digits long, so at most one digit is ever dropped. */
-        if (Magnitude > MAX_MANTISSA)
-        {
-            int DroppedDigit = Magnitude % 10;
-            Magnitude /= 10;
-            Exponent++;
-            if (DroppedDigit >= 5)
-            {
-                Magnitude++;
-            }
-        }
-        while (Magnitude < MIN_MANTISSA)
-        {
-            Magnitude *= 10;
-            Exponent--;
-        }
-
-        return new(Sign * Magnitude, Exponent + MANTISSA_EXPONENT);
-    }
-
+    /* Conversion. Compiler side. */
     /* KGVL's 64 bit integers do not exist on the target yet -- they will have to be synthesised
      * from pairs of scoreboard values just as this type is -- so the two long conversions run on
      * the host only, and the backend will need its own lowering once that type exists. */
@@ -1006,47 +436,6 @@ internal readonly struct TwoIntDecimal
                     return Sign < 0 ? long.MinValue : long.MaxValue;
                 }
                 Magnitude *= 10L;
-            }
-        }
-        return Sign * Magnitude;
-    }
-
-    /* Truncates towards zero into an int, saturating at the int range. Only the mantissa digits
-     * that sit before the decimal point survive, so the shift never exceeds nine positions. */
-    private static int ToInt32(TwoIntDecimal dec)
-    {
-        if (!IsFinite(dec) || (dec.Mantissa == 0))
-        {
-            return 0;
-        }
-
-        TwoIntDecimal Truncated = Truncate(dec);
-        if (Truncated.Mantissa == 0)
-        {
-            return 0;
-        }
-        if (Truncated.Exponent > 9)
-        {
-            return Truncated.Mantissa < 0 ? int.MinValue : int.MaxValue;
-        }
-
-        int Sign = Truncated.Mantissa < 0 ? -1 : 1;
-        int Magnitude = GetMagnitude(Truncated.Mantissa);
-        int Shift = Truncated.Exponent - MANTISSA_EXPONENT;
-
-        if (Shift < 0)
-        {
-            Magnitude /= POWERS_OF_TEN[-Shift];
-        }
-        else
-        {
-            for (int i = 0; i < Shift; i++)
-            {
-                if (Magnitude > (int.MaxValue / 10))
-                {
-                    return Sign < 0 ? int.MinValue : int.MaxValue;
-                }
-                Magnitude *= 10;
             }
         }
         return Sign * Magnitude;
@@ -1395,114 +784,57 @@ internal readonly struct TwoIntDecimal
 
 
     // Operators.
-    public static bool operator ==(TwoIntDecimal a, TwoIntDecimal b)
-    {
-        if (IsNaN(a) || IsNaN(b))
-        {
-            return false;
-        }
-        return (a.Mantissa == b.Mantissa) && (a.Exponent == b.Exponent);
-    }
+    public static bool operator ==(TwoIntDecimal a, TwoIntDecimal b) => TwoIntDecimalPrograms.AreEqual(a, b);
 
-    public static bool operator !=(TwoIntDecimal a, TwoIntDecimal b)
-    {
-        return !(a == b);
-    }
+    public static bool operator !=(TwoIntDecimal a, TwoIntDecimal b) => !(a == b);
 
-    public static bool operator >(TwoIntDecimal a, TwoIntDecimal b)
-    {
-        if (IsNaN(a) || IsNaN(b))
-        {
-            return false;
-        }
-        return Compare(a, b) > 0;
-    }
+    public static bool operator >(TwoIntDecimal a, TwoIntDecimal b) =>
+        TwoIntDecimalPrograms.IsGreaterThan(a, b);
 
-    public static bool operator <(TwoIntDecimal a, TwoIntDecimal b)
-    {
-        if (IsNaN(a) || IsNaN(b))
-        {
-            return false;
-        }
-        return Compare(a, b) < 0;
-    }
+    public static bool operator <(TwoIntDecimal a, TwoIntDecimal b) => TwoIntDecimalPrograms.IsLessThan(a, b);
 
-    public static bool operator >=(TwoIntDecimal a, TwoIntDecimal b)
-    {
-        if (IsNaN(a) || IsNaN(b))
-        {
-            return false;
-        }
-        return Compare(a, b) >= 0;
-    }
+    public static bool operator >=(TwoIntDecimal a, TwoIntDecimal b) =>
+        TwoIntDecimalPrograms.IsGreaterThanOrEqual(a, b);
 
-    public static bool operator <=(TwoIntDecimal a, TwoIntDecimal b)
-    {
-        if (IsNaN(a) || IsNaN(b))
-        {
-            return false;
-        }
-        return Compare(a, b) <= 0;
-    }
+    public static bool operator <=(TwoIntDecimal a, TwoIntDecimal b) =>
+        TwoIntDecimalPrograms.IsLessThanOrEqual(a, b);
 
     public static TwoIntDecimal operator +(TwoIntDecimal a) => a;
 
-    public static TwoIntDecimal operator -(TwoIntDecimal a)
-    {
-        if (IsNaN(a) || (a.Mantissa == 0))
-        {
-            return a;
-        }
-        return new(-a.Mantissa, a.Exponent);
-    }
+    public static TwoIntDecimal operator -(TwoIntDecimal a) => TwoIntDecimalPrograms.Negate(a);
 
-    public static TwoIntDecimal operator +(TwoIntDecimal a, TwoIntDecimal b) => Add(a, b);
+    public static TwoIntDecimal operator +(TwoIntDecimal a, TwoIntDecimal b) => TwoIntDecimalPrograms.Add(a, b);
 
-    public static TwoIntDecimal operator -(TwoIntDecimal a, TwoIntDecimal b) => Add(a, -b);
+    public static TwoIntDecimal operator -(TwoIntDecimal a, TwoIntDecimal b) =>
+        TwoIntDecimalPrograms.Subtract(a, b);
 
-    public static TwoIntDecimal operator *(TwoIntDecimal a, TwoIntDecimal b) => Multiply(a, b);
+    public static TwoIntDecimal operator *(TwoIntDecimal a, TwoIntDecimal b) =>
+        TwoIntDecimalPrograms.Multiply(a, b);
 
-    public static TwoIntDecimal operator /(TwoIntDecimal a, TwoIntDecimal b) => Divide(a, b);
+    public static TwoIntDecimal operator /(TwoIntDecimal a, TwoIntDecimal b) =>
+        TwoIntDecimalPrograms.Divide(a, b);
 
-    /* The truncated remainder, a - b * Truncate(a / b), which takes the sign of a, as C#'s does, and is exact.
-     * Once a's exponent is at least b's, both are whole numbers of b's unit, 10^(b.Exponent - 8), so the
-     * remainder is one too, and being below |b| it fits nine digits. With d the difference of the exponents it
-     * is (A * 10^d) mod B of the mantissas' magnitudes, which is worked out without the quotient, whose digits
-     * could run to billions. */
-    public static TwoIntDecimal operator %(TwoIntDecimal a, TwoIntDecimal b)
-    {
-        if (IsNaN(a) || IsNaN(b) || IsInfinity(a) || (b.Mantissa == 0))
-        {
-            return NaN;
-        }
-        /* A smaller exponent means a smaller magnitude, and then b does not go into a even once. */
-        if (IsInfinity(b) || (a.Mantissa == 0) || (a.Exponent < b.Exponent))
-        {
-            return a;
-        }
+    /* The truncated remainder, a - b * Truncate(a / b), which takes the sign of a, as C#'s does, and
+     * is exact. */
+    public static TwoIntDecimal operator %(TwoIntDecimal a, TwoIntDecimal b) =>
+        TwoIntDecimalPrograms.Remainder(a, b);
 
-        int Divisor = GetMagnitude(b.Mantissa);
-        /* Both exponents are inside the usable range, so the difference cannot wrap. */
-        int Remainder = MultiplyByPowerOfTenModulo(GetMagnitude(a.Mantissa) % Divisor, a.Exponent - b.Exponent,
-            Divisor);
-        return FromComponents((a.Mantissa < 0) ? -Remainder : Remainder, b.Exponent);
-    }
+    public static TwoIntDecimal operator ++(TwoIntDecimal dec) => TwoIntDecimalPrograms.Add(dec, One);
 
-    public static TwoIntDecimal operator ++(TwoIntDecimal dec) => Add(dec, One);
+    public static TwoIntDecimal operator --(TwoIntDecimal dec) => TwoIntDecimalPrograms.Subtract(dec, One);
 
-    public static TwoIntDecimal operator --(TwoIntDecimal dec) => Add(dec, -One);
+    public static implicit operator TwoIntDecimal(byte number) => TwoIntDecimalPrograms.FromInt(number);
 
-    public static implicit operator TwoIntDecimal(byte number) => FromInt32(number);
+    public static implicit operator TwoIntDecimal(short number) => TwoIntDecimalPrograms.FromInt(number);
 
-    public static implicit operator TwoIntDecimal(short number) => FromInt32(number);
+    public static implicit operator TwoIntDecimal(int number) => TwoIntDecimalPrograms.FromInt(number);
 
-    public static implicit operator TwoIntDecimal(int number) => FromInt32(number);
+    /* Truncates towards zero, saturating at the int range, with NaN and the infinities giving 0. */
+    public static explicit operator int(TwoIntDecimal dec) => TwoIntDecimalPrograms.ToInt(dec);
 
-    public static explicit operator int(TwoIntDecimal dec) => ToInt32(dec);
+    public static explicit operator short(TwoIntDecimal dec) => (short)TwoIntDecimalPrograms.ToInt(dec);
 
-    public static explicit operator short(TwoIntDecimal dec) => (short)ToInt32(dec);
-
-    public static explicit operator byte(TwoIntDecimal dec) => (byte)ToInt32(dec);
+    public static explicit operator byte(TwoIntDecimal dec) => (byte)TwoIntDecimalPrograms.ToInt(dec);
 
     /* Host side conversions. These exist so that the compiler and its tests can move values in and
      * out of the type; a datapack has no double and the backend must never emit them. Both go
@@ -1552,14 +884,4 @@ internal readonly struct TwoIntDecimal
     public static explicit operator long(TwoIntDecimal dec) => ToInt64(dec);
 
     public static explicit operator float(TwoIntDecimal dec) => (float)(double)dec;
-
-
-    // Types.
-    private enum RoundingMode
-    {
-        TowardsZero,
-        Down,
-        Up,
-        HalfAwayFromZero
-    }
 }

@@ -1,7 +1,7 @@
 namespace KeigValCompiler.Semantician.Library.Bindings;
 
-/* One of decimal's functions which approximate: its name, the operation it is, and its parameters
- * without the iteration count its second overload adds. */
+/* Decimal's square root or one of its functions which approximate: its name, the operation it is, and its
+ * parameters. */
 internal sealed class ApproximationFunction
 {
     // Internal fields.

@@ -11,8 +11,7 @@ internal class DecimalBindings : ILibraryBindingProvider
     private const string NAME_TRUNCATE = "Truncate";
     private const string NAME_ROUND = "Round";
 
-    /* The functions which approximate, each declared twice: as listed here, and with an int number of
-     * iterations after the parameters listed. */
+    /* Decimal's square root and the functions which approximate, with the parameters each takes. */
     private static readonly ApproximationFunction[] _approximations = new ApproximationFunction[]
     {
         new("Sqrt", IntrinsicOperation.Sqrt, LibraryTypes.Decimal),
@@ -55,14 +54,8 @@ internal class DecimalBindings : ILibraryBindingProvider
     {
         foreach (ApproximationFunction Approximation in _approximations)
         {
-            SignatureParameter[] Parameters = Approximation.Parameters.ToArray();
-            SignatureParameter[] WithIterations = Parameters
-                .Append<SignatureParameter>(LibraryTypes.Int32).ToArray();
-
-            table.AddIntrinsic(member.StaticMethod(Approximation.Name, member.Self, Parameters),
-                Approximation.Operation);
-            table.AddIntrinsic(member.StaticMethod(Approximation.Name, member.Self, WithIterations),
-                Approximation.Operation);
+            table.AddIntrinsic(member.StaticMethod(Approximation.Name, member.Self,
+                Approximation.Parameters.ToArray()), Approximation.Operation);
         }
     }
 

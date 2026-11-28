@@ -36,8 +36,9 @@ Be honest with yourself about how little exists. As of 2026-11-27:
   assignment and `return` are looked up and checked as C# checks them, but
   calls, object creation, lambdas and most statements are not bound yet, and
   nothing inside them is checked.
-- The **datapack backend does not exist**. Not one line. The project does not
-  currently emit any output at all.
+- The **datapack backend does not exist**, apart from a model of Java 26.3's
+  number providers, in which the decimal arithmetic is written. The project does
+  not emit any output at all.
 
 Do not describe this project as working, and do not write documentation or
 comments implying features exist when they do not. See
@@ -82,8 +83,11 @@ semantic type model against `KeigValCompilerTest/TypeModel/model.kgvl`, the
 limits on how deeply base lists and constants may wait on each other, and the
 limit on how deeply code may be nested. It exits
 with 1 when anything fails. A header is the contract: change it with the
-fixture, never to make a run pass. `TwoIntDecimalTester` checks only
-`TwoIntDecimal`'s remainder and the sign `Pow` gives a negative base so far.
+fixture, never to make a run pass. `NumberProviderTester` checks the provider
+model against the game's semantics, and `TwoIntDecimalTester` checks
+`TwoIntDecimal`'s operations and `Sqrt` against exact arithmetic; of the
+functions which approximate, it checks only the sign `Pow` gives a negative base
+and how `Exp10` saturates.
 
 ## Rules
 

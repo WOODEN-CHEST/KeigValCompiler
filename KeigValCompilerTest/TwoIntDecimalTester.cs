@@ -1,24 +1,34 @@
-﻿using System.Numerics;
+﻿using KeigValCompiler.Datapack.DecimalRuntime;
+using KeigValCompiler.Datapack.NumberProviders;
 using KeigValCompiler.Semantician;
 
 namespace KeigValCompilerTest;
 
-/* Checks TwoIntDecimal, the specification of the runtime's decimal arithmetic, against exact arithmetic. So far
- * that is the remainder, which has to be exact, on chosen operands and on random ones compared with a remainder
- * worked out with BigInteger, across every difference of exponents the format allows; the sign Pow gives a
- * negative base, which follows whether the power is an odd integer; and that multiplying by a power of ten
- * saturates to an infinity or to zero however far out of range it goes. Random operands come from a fixed seed,
- * so that a failure repeats. The rest of the type is not tested yet. */
-public class TwoIntDecimalTester : ICodeTester
+/* Checks TwoIntDecimal, the specification of the runtime's decimal arithmetic, whose operations run as decimal
+ * programs of number providers, against ExactDecimal's exact arithmetic: every operation on random operands and
+ * on every pair of special and extreme values, correctly rounded half away from zero where it rounds and exact
+ * where it does not. A program that fails a command or swallows an error makes TwoIntDecimal throw, which
+ * counts as a failure, so every case also checks that. Then the cases the rewrite on providers fixed, the
+ * number of commands each program takes, and, as before, the remainder across every difference of exponents the
+ * format allows, which values are odd integers, the sign Pow gives a negative base, and that multiplying by a
+ * power of ten saturates however far out of range it goes. Random operands come from a fixed seed, so that a
+ * failure repeats. */
+internal class TwoIntDecimalTester : ICodeTester
 {
     // Static fields.
     private const int RANDOM_SEED = 20261127;
-    private const int RANDOM_CASE_COUNT = 5_000;
-    /* TwoIntDecimal's limit on taking one digit of long division per power of ten, past which it squares; the
-     * random operands are drawn on both sides of it. */
-    private const int DIGIT_STEP_LIMIT = 64;
+
+    /* Cases for each random check, sized to keep the run quick: in a debug build an operation costs a few
+     * microseconds, and a remainder far past the squaring threshold about two hundred. */
+    private const int RANDOM_CASE_COUNT = 4_000;
+    private const int RANDOM_REMAINDER_COUNT = 1_500;
+
     private const int LONG_DIFFERENCE_LIMIT = 2_000;
     private const int MISMATCHES_SHOWN = 5;
+
+    /* Exponents a sum's random second operand may be from its first's. */
+    private const int ADDEND_EXPONENT_SPREAD = 12;
+    private const int HALF_MANTISSA_LIMIT = 500_000_000;
 
 
     // Fields.
@@ -26,6 +36,448 @@ public class TwoIntDecimalTester : ICodeTester
 
 
     // Private static methods.
+    /* Expectations. Each runs an operation, which throws if its program failed or swallowed an error, and
+     * records where it gave something else. */
+    private static void Expect(List<string> mismatches, Func<string> describe, Func<TwoIntDecimal> operation,
+        (int Mantissa, int Exponent) expected)
+    {
+        try
+        {
+            TwoIntDecimal Actual = operation();
+            if ((Actual.Mantissa != expected.Mantissa) || (Actual.Exponent != expected.Exponent))
+            {
+                mismatches.Add($"{describe()} gave {Describe(Actual)}, not "
+                    + $"({expected.Mantissa}, {expected.Exponent})");
+            }
+        }
+        catch (InvalidOperationException Error)
+        {
+            mismatches.Add($"{describe()} failed: {Error.Message}");
+        }
+    }
+
+    private static void ExpectInt(List<string> mismatches, Func<string> describe, Func<int> operation,
+        int expected)
+    {
+        try
+        {
+            int Actual = operation();
+            if (Actual != expected)
+            {
+                mismatches.Add($"{describe()} gave {Actual}, not {expected}");
+            }
+        }
+        catch (InvalidOperationException Error)
+        {
+            mismatches.Add($"{describe()} failed: {Error.Message}");
+        }
+    }
+
+    /* The six comparison operators, which are false wherever NaN is compared. */
+    private static void ExpectOrdering(List<string> mismatches, TwoIntDecimal left, TwoIntDecimal right)
+    {
+        int? Order = ExactDecimal.Compare(Parts(left), Parts(right));
+        (string Symbol, Func<bool> Operation, bool Expected)[] Operators = new (string, Func<bool>, bool)[]
+        {
+            ("==", () => left == right, Order == 0),
+            ("!=", () => left != right, Order != 0),
+            ("<", () => left < right, Order < 0),
+            ("<=", () => left <= right, Order <= 0),
+            (">", () => left > right, Order > 0),
+            (">=", () => left >= right, Order >= 0)
+        };
+        foreach ((string Symbol, Func<bool> Operation, bool Expected) in Operators)
+        {
+            ExpectInt(mismatches, () => $"{Describe(left)} {Symbol} {Describe(right)}",
+                () => Operation() ? 1 : 0, Expected ? 1 : 0);
+        }
+    }
+
+    /* Random operands. */
+    /* The operands the research prototype found hardest for a sum: close in exponent; cancelling, at the same
+     * exponent or one apart; opposites; and a larger one at or just above 1e8 with a smaller one eight to
+     * twelve digits below it, where rounding after the alignment can drop a decade. The signs of a cancelling
+     * pair are random, so that half of them cancel when added and the others when subtracted. */
+    private static (TwoIntDecimal Left, TwoIntDecimal Right) NextAddends(DecimalGenerator generator)
+    {
+        TwoIntDecimal Left = generator.NextDecimal();
+        int Choice = generator.Next(0, 10);
+        if (Choice < 4)
+        {
+            return (Left, generator.NextNear(Left, ADDEND_EXPONENT_SPREAD));
+        }
+        if ((Choice < 7) && TwoIntDecimal.IsFinite(Left) && !TwoIntDecimal.IsZero(Left))
+        {
+            int Shift = generator.Next(-1, 2);
+            if (Shift == 0)
+            {
+                long Mantissa = (WithRandomSign(generator, 1) * (long)Left.Mantissa)
+                    + ((generator.Next(0, 4) == 0) ? generator.Next(-3, 4) : generator.Next(-1000, 1001));
+                long Magnitude = Math.Abs(Mantissa);
+                bool IsValid = (Magnitude >= TwoIntDecimal.MIN_MANTISSA)
+                    && (Magnitude <= TwoIntDecimal.MAX_MANTISSA);
+                return (Left, IsValid ? TwoIntDecimal.FromComponents((int)Mantissa, Left.Exponent)
+                    : generator.NextNear(Left, 2));
+            }
+
+            /* One exponent apart, a magnitude just above 1e8 against one just below 1e9 a decade lower, so that
+             * all but their last few digits cancel. */
+            int Exponent = generator.Next(-30, 30);
+            TwoIntDecimal Larger = TwoIntDecimal.FromComponents(WithRandomSign(generator,
+                TwoIntDecimal.MIN_MANTISSA + generator.Next(0, 1000)), Exponent);
+            TwoIntDecimal Smaller = TwoIntDecimal.FromComponents(WithRandomSign(generator,
+                TwoIntDecimal.MAX_MANTISSA - generator.Next(0, 10_000)), Exponent - 1);
+            return (Shift > 0) ? (Larger, Smaller) : (Smaller, Larger);
+        }
+        if ((Choice < 8) && TwoIntDecimal.IsFinite(Left))
+        {
+            return (Left, TwoIntDecimal.FromComponents(-Left.Mantissa, Left.Exponent));
+        }
+        if (Choice < 9)
+        {
+            int High = TwoIntDecimal.MIN_MANTISSA + ((generator.Next(0, 2) == 0) ? 0 : generator.Next(0, 3));
+            int Low = (generator.Next(0, 4) == 0) ? (HALF_MANTISSA_LIMIT + generator.Next(-1, 2))
+                : generator.Next(TwoIntDecimal.MIN_MANTISSA, TwoIntDecimal.MAX_MANTISSA + 1);
+            int Exponent = generator.Next(-30, 30);
+            return (TwoIntDecimal.FromComponents(WithRandomSign(generator, High), Exponent),
+                TwoIntDecimal.FromComponents(WithRandomSign(generator, Low), Exponent - generator.Next(8, 13)));
+        }
+        return (Left, generator.NextDecimal());
+    }
+
+    private static int WithRandomSign(DecimalGenerator generator, int magnitude) =>
+        (generator.Next(0, 2) == 0) ? magnitude : -magnitude;
+
+    /* Random checks. */
+    private static FailedTestResult? CheckRandomSums(DecimalGenerator generator)
+    {
+        List<string> Mismatches = new();
+        for (int Index = 0; Index < RANDOM_CASE_COUNT; Index++)
+        {
+            (TwoIntDecimal Left, TwoIntDecimal Right) = NextAddends(generator);
+            Expect(Mismatches, () => $"{Describe(Left)} + {Describe(Right)}", () => Left + Right,
+                ExactDecimal.Add(Parts(Left), Parts(Right)));
+            Expect(Mismatches, () => $"{Describe(Left)} - {Describe(Right)}", () => Left - Right,
+                ExactDecimal.Subtract(Parts(Left), Parts(Right)));
+        }
+        return CreateResult("random sums and differences, correctly rounded", Mismatches);
+    }
+
+    private static FailedTestResult? CheckRandomProducts(DecimalGenerator generator)
+    {
+        List<string> Mismatches = new();
+        for (int Index = 0; Index < RANDOM_CASE_COUNT; Index++)
+        {
+            TwoIntDecimal Left = generator.NextDecimal();
+            TwoIntDecimal Right = generator.NextDecimal();
+            Expect(Mismatches, () => $"{Describe(Left)} * {Describe(Right)}", () => Left * Right,
+                ExactDecimal.Multiply(Parts(Left), Parts(Right)));
+        }
+        return CreateResult("random products, correctly rounded", Mismatches);
+    }
+
+    /* Some divisors go into the numerator a whole number of times, or nearly. */
+    private static FailedTestResult? CheckRandomQuotients(DecimalGenerator generator)
+    {
+        List<string> Mismatches = new();
+        for (int Index = 0; Index < RANDOM_CASE_COUNT; Index++)
+        {
+            TwoIntDecimal Left = generator.NextDecimal();
+            TwoIntDecimal Right = generator.NextDecimal();
+            if ((generator.Next(0, 8) == 0) && TwoIntDecimal.IsFinite(Left) && !TwoIntDecimal.IsZero(Left))
+            {
+                long Mantissa = ((long)Left.Mantissa / generator.Next(1, 10)) + generator.Next(-2, 3);
+                if (Math.Abs(Mantissa) >= TwoIntDecimal.MIN_MANTISSA)
+                {
+                    Right = TwoIntDecimal.FromComponents((int)Mantissa, generator.Next(-5, 6));
+                }
+            }
+            Expect(Mismatches, () => $"{Describe(Left)} / {Describe(Right)}", () => Left / Right,
+                ExactDecimal.Divide(Parts(Left), Parts(Right)));
+        }
+        return CreateResult("random quotients, correctly rounded", Mismatches);
+    }
+
+    /* Squares and the integers either side of them, and mantissas at the top of the range, whose roots round up
+     * to the next decade, among random values. */
+    private static FailedTestResult? CheckRandomSquareRoots(DecimalGenerator generator)
+    {
+        List<string> Mismatches = new();
+        for (int Index = 0; Index < RANDOM_CASE_COUNT; Index++)
+        {
+            TwoIntDecimal Value = generator.NextDecimal();
+            int Choice = generator.Next(0, 20);
+            if (Choice < 3)
+            {
+                long Root = generator.Next(10_000, 31_623);
+                TwoIntDecimal Square = TwoIntDecimal.FromComponents(
+                    (int)((Root * Root) + generator.Next(-1, 2)), TwoIntDecimal.MANTISSA_EXPONENT);
+                Value = TwoIntDecimal.FromComponents(Math.Abs(Square.Mantissa),
+                    Square.Exponent + (2 * generator.Next(-5, 6)));
+            }
+            else if (Choice < 4)
+            {
+                Value = TwoIntDecimal.FromComponents(
+                    generator.Next(999_999_000, TwoIntDecimal.MAX_MANTISSA + 1), generator.Next(-5, 6));
+            }
+            Expect(Mismatches, () => $"the square root of {Describe(Value)}",
+                () => TwoIntDecimalMath.Sqrt(Value), ExactDecimal.SquareRoot(Parts(Value)));
+        }
+        return CreateResult("random square roots, correctly rounded", Mismatches);
+    }
+
+    /* Values with a few digits after the point, exact halves and whole numbers give or take one unit, among
+     * random values, in every mode. */
+    private static FailedTestResult? CheckRandomRounding(DecimalGenerator generator)
+    {
+        (string Name, DecimalRoundingMode Mode, Func<TwoIntDecimal, TwoIntDecimal> Operation)[] Modes =
+            new (string, DecimalRoundingMode, Func<TwoIntDecimal, TwoIntDecimal>)[]
+        {
+            ("Truncate", DecimalRoundingMode.TowardsZero, TwoIntDecimal.Truncate),
+            ("Floor", DecimalRoundingMode.Down, TwoIntDecimal.Floor),
+            ("Ceil", DecimalRoundingMode.Up, TwoIntDecimal.Ceil),
+            ("Round", DecimalRoundingMode.HalfAwayFromZero, TwoIntDecimal.Round)
+        };
+        List<string> Mismatches = new();
+        for (int Index = 0; Index < RANDOM_CASE_COUNT; Index++)
+        {
+            TwoIntDecimal Value = (generator.Next(0, 2) == 0)
+                ? TwoIntDecimal.FromComponents(generator.NextMantissa(), generator.Next(-4, 11))
+                : generator.NextDecimal();
+            if (generator.Next(0, 8) == 0)
+            {
+                int Exponent = generator.Next(0, TwoIntDecimal.MANTISSA_EXPONENT);
+                int Unit = DecimalBlocks.PowerOfTen(TwoIntDecimal.MANTISSA_EXPONENT - Exponent);
+                int Magnitude = Math.Clamp((generator.Next(1, 9) * TwoIntDecimal.MIN_MANTISSA / Unit * Unit)
+                    + (Unit / 2 * generator.Next(0, 3)) + generator.Next(-1, 2), TwoIntDecimal.MIN_MANTISSA,
+                    TwoIntDecimal.MAX_MANTISSA);
+                Value = TwoIntDecimal.FromComponents(WithRandomSign(generator, Magnitude), Exponent);
+            }
+            foreach ((string Name, DecimalRoundingMode Mode, Func<TwoIntDecimal, TwoIntDecimal> Operation)
+                in Modes)
+            {
+                Expect(Mismatches, () => $"{Name}({Describe(Value)})", () => Operation(Value),
+                    ExactDecimal.Round(Parts(Value), Mode));
+            }
+        }
+        return CreateResult("random rounding to whole numbers, exact", Mismatches);
+    }
+
+    /* Numbers of decimals near the value's own exponent, at the ends of int and of the exponent range, and
+     * anywhere, some on values at the top of the exponent range, where moving the point would leave it. */
+    private static FailedTestResult? CheckRandomRoundingToDecimals(DecimalGenerator generator)
+    {
+        int[] EdgeDecimals = { 0, 1, -1, 8, 9, 10, 20, -20, int.MaxValue, int.MinValue,
+            TwoIntDecimal.MAX_EXPONENT, TwoIntDecimal.MIN_EXPONENT, TwoIntDecimal.MAX_EXPONENT + 10,
+            TwoIntDecimal.MIN_EXPONENT - 10 };
+        List<string> Mismatches = new();
+        for (int Index = 0; Index < RANDOM_CASE_COUNT; Index++)
+        {
+            TwoIntDecimal Value = (generator.Next(0, 4) == 0)
+                ? TwoIntDecimal.FromComponents(generator.NextMantissa(),
+                    generator.Next(TwoIntDecimal.MAX_EXPONENT - 20, TwoIntDecimal.MAX_EXPONENT + 1))
+                : generator.NextDecimal();
+            int Choice = generator.Next(0, 4);
+            int Decimals = Choice switch
+            {
+                0 => EdgeDecimals[generator.Next(0, EdgeDecimals.Length)],
+                1 => generator.Next(-12, 13),
+                2 => generator.Next(int.MinValue, int.MaxValue),
+                _ => generator.Next(-20, 20) - (TwoIntDecimal.IsFinite(Value) ? Value.Exponent : 0)
+            };
+            Expect(Mismatches, () => $"Round({Describe(Value)}, {Decimals})",
+                () => TwoIntDecimal.Round(Value, Decimals),
+                ExactDecimal.RoundToDecimals(Parts(Value), Decimals));
+        }
+        return CreateResult("random rounding to decimals, exact", Mismatches);
+    }
+
+    /* FromComponents on any ints, int to decimal and back, scaling by any power of ten, and negation. */
+    private static FailedTestResult? CheckRandomConversions(DecimalGenerator generator)
+    {
+        int[] EdgeInts = { 0, 1, -1, 9, 10, int.MaxValue, int.MinValue, int.MaxValue - 1, int.MinValue + 1,
+            999_999_999, 1_000_000_000, 999_999_995, 999_999_994, -999_999_995, 1_999_999_995, 2_147_483_645,
+            TwoIntDecimal.MAX_EXPONENT, TwoIntDecimal.MIN_EXPONENT, TwoIntDecimal.MAX_EXPONENT + 8,
+            TwoIntDecimal.MAX_EXPONENT + 9, TwoIntDecimal.MIN_EXPONENT - 2, 1_000_000_010, -1_000_000_010 };
+        List<string> Mismatches = new();
+        for (int Index = 0; Index < RANDOM_CASE_COUNT; Index++)
+        {
+            int Mantissa = NextAnyInt(generator, EdgeInts);
+            int Exponent = NextAnyInt(generator, EdgeInts);
+            if (generator.Next(0, 2) == 0)
+            {
+                Exponent = generator.NextExponent();
+            }
+            Expect(Mismatches, () => $"FromComponents({Mantissa}, {Exponent})",
+                () => TwoIntDecimal.FromComponents(Mantissa, Exponent),
+                ExactDecimal.Normalize(Mantissa, Exponent));
+            Expect(Mismatches, () => $"the decimal of {Mantissa}", () => Mantissa,
+                ExactDecimal.FromInt(Mantissa));
+
+            TwoIntDecimal Value = (generator.Next(0, 2) == 0)
+                ? TwoIntDecimal.FromComponents(generator.NextMantissa(), generator.Next(-3, 12))
+                : generator.NextDecimal();
+            ExpectInt(Mismatches, () => $"the int of {Describe(Value)}", () => (int)Value,
+                ExactDecimal.ToInt(Parts(Value)));
+            int Power = (generator.Next(0, 2) == 0) ? generator.Next(-30, 31) : NextAnyInt(generator, EdgeInts);
+            Expect(Mismatches, () => $"{Describe(Value)} times 10 to the power of {Power}",
+                () => TwoIntDecimal.ScaleByPowerOfTen(Value, Power), ExactDecimal.Scale(Parts(Value), Power));
+            Expect(Mismatches, () => $"-{Describe(Value)}", () => -Value, ExactDecimal.Negate(Parts(Value)));
+        }
+        return CreateResult("random conversions, normalisation, scaling and negation, exact", Mismatches);
+    }
+
+    /* Any int, a small one, or an edge. */
+    private static int NextAnyInt(DecimalGenerator generator, int[] edges)
+    {
+        int Choice = generator.Next(0, 3);
+        if (Choice == 0)
+        {
+            return generator.Next(int.MinValue, int.MaxValue);
+        }
+        return (Choice == 1) ? generator.Next(-1000, 1000) : edges[generator.Next(0, edges.Length)];
+    }
+
+    /* Values compared with themselves, with others of an exponent within one, and with any others. */
+    private static FailedTestResult? CheckRandomComparisons(DecimalGenerator generator)
+    {
+        List<string> Mismatches = new();
+        for (int Index = 0; Index < RANDOM_CASE_COUNT; Index++)
+        {
+            TwoIntDecimal Left = generator.NextDecimal();
+            int Choice = generator.Next(0, 3);
+            TwoIntDecimal Right = (Choice == 0) ? Left
+                : ((Choice == 1) ? generator.NextNear(Left, 1) : generator.NextDecimal());
+            ExpectOrdering(Mismatches, Left, Right);
+            int? Order = ExactDecimal.Compare(Parts(Left), Parts(Right));
+            if (Order != null)
+            {
+                ExpectInt(Mismatches, () => $"Compare({Describe(Left)}, {Describe(Right)})",
+                    () => TwoIntDecimal.Compare(Left, Right), Order.Value);
+            }
+        }
+        return CreateResult("random comparisons, exact", Mismatches);
+    }
+
+    /* Every pair of special and extreme values, through every operation. */
+    private static FailedTestResult? CheckSpecialValues()
+    {
+        TwoIntDecimal[] Values = new TwoIntDecimal[]
+        {
+            TwoIntDecimal.NaN, TwoIntDecimal.PositiveInfinity, TwoIntDecimal.NegativeInfinity,
+            TwoIntDecimal.Zero, TwoIntDecimal.One, TwoIntDecimal.FromComponents(-TwoIntDecimal.MIN_MANTISSA, 0),
+            TwoIntDecimal.MaxValue, TwoIntDecimal.MinValue, TwoIntDecimal.Epsilon,
+            TwoIntDecimal.FromComponents(-TwoIntDecimal.MIN_MANTISSA, TwoIntDecimal.MIN_EXPONENT),
+            TwoIntDecimal.FromComponents(TwoIntDecimal.MAX_MANTISSA, TwoIntDecimal.MIN_EXPONENT),
+            TwoIntDecimal.FromComponents(TwoIntDecimal.MIN_MANTISSA, TwoIntDecimal.MAX_EXPONENT),
+            TwoIntDecimal.Half, TwoIntDecimal.Pi
+        };
+        int[] Powers = { 0, 1, -1, TwoIntDecimal.MAX_EXPONENT, TwoIntDecimal.MIN_EXPONENT, int.MaxValue,
+            int.MinValue };
+        List<string> Mismatches = new();
+        foreach (TwoIntDecimal Left in Values)
+        {
+            foreach (TwoIntDecimal Right in Values)
+            {
+                Expect(Mismatches, () => $"{Describe(Left)} + {Describe(Right)}", () => Left + Right,
+                    ExactDecimal.Add(Parts(Left), Parts(Right)));
+                Expect(Mismatches, () => $"{Describe(Left)} - {Describe(Right)}", () => Left - Right,
+                    ExactDecimal.Subtract(Parts(Left), Parts(Right)));
+                Expect(Mismatches, () => $"{Describe(Left)} * {Describe(Right)}", () => Left * Right,
+                    ExactDecimal.Multiply(Parts(Left), Parts(Right)));
+                Expect(Mismatches, () => $"{Describe(Left)} / {Describe(Right)}", () => Left / Right,
+                    ExactDecimal.Divide(Parts(Left), Parts(Right)));
+                Expect(Mismatches, () => $"{Describe(Left)} % {Describe(Right)}", () => Left % Right,
+                    ExactDecimal.Remainder(Parts(Left), Parts(Right)));
+                ExpectOrdering(Mismatches, Left, Right);
+            }
+
+            Expect(Mismatches, () => $"-{Describe(Left)}", () => -Left, ExactDecimal.Negate(Parts(Left)));
+            Expect(Mismatches, () => $"the square root of {Describe(Left)}", () => TwoIntDecimalMath.Sqrt(Left),
+                ExactDecimal.SquareRoot(Parts(Left)));
+            Expect(Mismatches, () => $"Floor({Describe(Left)})", () => TwoIntDecimal.Floor(Left),
+                ExactDecimal.Round(Parts(Left), DecimalRoundingMode.Down));
+            Expect(Mismatches, () => $"Ceil({Describe(Left)})", () => TwoIntDecimal.Ceil(Left),
+                ExactDecimal.Round(Parts(Left), DecimalRoundingMode.Up));
+            ExpectInt(Mismatches, () => $"the int of {Describe(Left)}", () => (int)Left,
+                ExactDecimal.ToInt(Parts(Left)));
+            foreach (int Power in Powers)
+            {
+                Expect(Mismatches, () => $"{Describe(Left)} times 10 to the power of {Power}",
+                    () => TwoIntDecimal.ScaleByPowerOfTen(Left, Power), ExactDecimal.Scale(Parts(Left), Power));
+                Expect(Mismatches, () => $"Round({Describe(Left)}, {Power})",
+                    () => TwoIntDecimal.Round(Left, Power), ExactDecimal.RoundToDecimals(Parts(Left), Power));
+            }
+        }
+        return CreateResult("special and extreme values through every operation", Mismatches);
+    }
+
+    /* A value worked out from text, compared with the value expected written as text. */
+    private static FailedTestResult? CheckValue(string testName, Func<TwoIntDecimal> operation, string expected)
+    {
+        List<string> Mismatches = new();
+        Expect(Mismatches, () => testName, operation, Parts(TwoIntDecimal.Parse(expected)));
+        return CreateResult(testName, Mismatches);
+    }
+
+    /* How many commands each program takes, which the backend will write one for one; changing one is a choice
+     * to make on purpose. The remainder's depend on the difference of exponents d. */
+    private static FailedTestResult? CheckProgramSizes()
+    {
+        DecimalRegisters First = new("a");
+        DecimalRegisters Second = new("b");
+        DecimalRegisters Result = new("r");
+        DecimalOperand A = First.ToOperand();
+        DecimalOperand B = Second.ToOperand();
+        (ProviderProgram Program, int CommandCount)[] Programs = new (ProviderProgram, int)[]
+        {
+            (DecimalArithmetic.AddProgram(A, B, Result, false), 7),
+            (DecimalArithmetic.AddProgram(A, B, Result, true), 7),
+            (DecimalArithmetic.MultiplyProgram(A, B, Result), 5),
+            (DecimalArithmetic.DivideProgram(A, B, Result), 7),
+            (DecimalArithmetic.NegateProgram(A, Result), 2),
+            (DecimalSquareRoot.SquareRootProgram(A, Result), 6),
+            (DecimalConversion.NormalizeProgram(A.Mantissa, A.Exponent, Result), 4),
+            (DecimalConversion.FromIntProgram(A.Mantissa, Result), 4),
+            (DecimalConversion.ScaleProgram(A, B.Mantissa, Result), 2),
+            (DecimalRounding.RoundProgram(A, DecimalRoundingMode.TowardsZero, Result), 3),
+            (DecimalRounding.RoundProgram(A, DecimalRoundingMode.Down, Result), 3),
+            (DecimalRounding.RoundProgram(A, DecimalRoundingMode.Up, Result), 3),
+            (DecimalRounding.RoundProgram(A, DecimalRoundingMode.HalfAwayFromZero, Result), 3),
+            (DecimalRounding.RoundToDecimalsProgram(A, B.Mantissa, Result), 3)
+        };
+        List<string> Mismatches = new();
+        foreach ((ProviderProgram Program, int CommandCount) in Programs)
+        {
+            if (Program.Steps.Count != CommandCount)
+            {
+                Mismatches.Add($"\"{Program.Name}\" has {Program.Steps.Count} commands, not {CommandCount}");
+            }
+        }
+
+        ProviderProgram Remainder = DecimalRemainder.RemainderProgram(A, B, Result);
+        (int Difference, int CommandCount)[] Runs =
+        {
+            (0, 11), (6, 15), (DecimalRemainder.SQUARING_THRESHOLD, 91), (1_999_999_998, 327)
+        };
+        foreach ((int Difference, int CommandCount) in Runs)
+        {
+            EvaluationContext Context = new();
+            Context.Write(First.Mantissa, 314_159_265);
+            Context.Write(First.Exponent, TwoIntDecimal.MIN_EXPONENT + Difference);
+            Context.Write(Second.Mantissa, 271_828_183);
+            Context.Write(Second.Exponent, TwoIntDecimal.MIN_EXPONENT);
+            Remainder.Run(Context);
+            if (Context.CommandCount != CommandCount)
+            {
+                Mismatches.Add($"the remainder {Difference} digits apart took {Context.CommandCount} commands, "
+                    + $"not {CommandCount}");
+            }
+        }
+        return CreateResult("the commands each program takes", Mismatches);
+    }
+
+    /* Kept from before the rewrite on providers. */
     /* One remainder, with its operands and the value expected written as text. */
     private static FailedTestResult? CheckRemainder(string dividend, string divisor, string expected)
     {
@@ -43,11 +495,11 @@ public class TwoIntDecimalTester : ICodeTester
         int maxDifference)
     {
         List<string> Mismatches = new();
-        for (int Index = 0; Index < RANDOM_CASE_COUNT; Index++)
+        for (int Index = 0; Index < RANDOM_REMAINDER_COUNT; Index++)
         {
             int Difference = generator.Next(minDifference, maxDifference + 1);
-            /* Both exponents have to stay in range, and only the side the difference moves towards can leave it;
-             * working out the other side as well could overflow. */
+            /* Both exponents have to stay in range, and only the side the difference moves towards can leave
+             * it; working out the other side as well could overflow. */
             int LowestDivisorExponent = (Difference < 0) ? (TwoIntDecimal.MIN_EXPONENT - Difference)
                 : TwoIntDecimal.MIN_EXPONENT;
             int HighestDivisorExponent = (Difference < 0) ? TwoIntDecimal.MAX_EXPONENT
@@ -55,45 +507,10 @@ public class TwoIntDecimalTester : ICodeTester
             int DivisorExponent = generator.Next(LowestDivisorExponent, HighestDivisorExponent + 1);
             TwoIntDecimal Dividend = CreateRandom(generator, DivisorExponent + Difference);
             TwoIntDecimal Divisor = CreateRandom(generator, DivisorExponent);
-
-            (int Mantissa, int Exponent) Expected = GetExactRemainder(Dividend, Divisor);
-            TwoIntDecimal Actual = Dividend % Divisor;
-            if ((Actual.Mantissa != Expected.Mantissa) || (Actual.Exponent != Expected.Exponent))
-            {
-                Mismatches.Add($"{Describe(Dividend)} % {Describe(Divisor)} gave {Describe(Actual)}, not "
-                    + $"({Expected.Mantissa}, {Expected.Exponent})");
-            }
+            Expect(Mismatches, () => $"{Describe(Dividend)} % {Describe(Divisor)}", () => Dividend % Divisor,
+                ExactDecimal.Remainder(Parts(Dividend), Parts(Divisor)));
         }
         return CreateResult(testName, Mismatches);
-    }
-
-    /* The exact remainder, worked out apart from TwoIntDecimal, as components. Both operands are whole numbers
-     * of the divisor's unit, 10^(divisor's exponent - 8), so with d the difference of the exponents the
-     * remainder is (A * 10^d) mod B of their mantissas' magnitudes in that unit, with the dividend's sign. It is
-     * normalised to nine digits, and is zero when too small for the format. */
-    private static (int Mantissa, int Exponent) GetExactRemainder(TwoIntDecimal dividend, TwoIntDecimal divisor)
-    {
-        if (dividend.Exponent < divisor.Exponent)
-        {
-            return (dividend.Mantissa, dividend.Exponent);
-        }
-
-        BigInteger Divisor = BigInteger.Abs(divisor.Mantissa);
-        BigInteger Remainder = BigInteger.Abs(dividend.Mantissa)
-            * BigInteger.ModPow(10, dividend.Exponent - divisor.Exponent, Divisor) % Divisor;
-        if (Remainder.IsZero)
-        {
-            return (0, 0);
-        }
-
-        int Shift = TwoIntDecimal.MANTISSA_DIGIT_COUNT - Remainder.ToString().Length;
-        int Exponent = divisor.Exponent - Shift;
-        if (Exponent < TwoIntDecimal.MIN_EXPONENT)
-        {
-            return (0, 0);
-        }
-        int Magnitude = (int)(Remainder * BigInteger.Pow(10, Shift));
-        return ((dividend.Mantissa < 0) ? -Magnitude : Magnitude, Exponent);
     }
 
     /* Which values are odd integers, which is how Pow decides a negative base's sign. */
@@ -151,6 +568,7 @@ public class TwoIntDecimalTester : ICodeTester
         return new($"10 to the power of {power} is {expected}", $"got {Actual} {Describe(Actual)}");
     }
 
+    /* Helpers. */
     /* A random value of nine significant digits and either sign, at the exponent given. */
     private static TwoIntDecimal CreateRandom(Random generator, int exponent)
     {
@@ -166,6 +584,8 @@ public class TwoIntDecimalTester : ICodeTester
         }
         return (actual.Mantissa == expected.Mantissa) && (actual.Exponent == expected.Exponent);
     }
+
+    private static (int Mantissa, int Exponent) Parts(TwoIntDecimal dec) => (dec.Mantissa, dec.Exponent);
 
     /* A value's components, which reproduce it exactly, unlike its text. */
     private static string Describe(TwoIntDecimal dec) => $"({dec.Mantissa}, {dec.Exponent})";
@@ -188,8 +608,50 @@ public class TwoIntDecimalTester : ICodeTester
     public TestResults Test()
     {
         Random Generator = new(RANDOM_SEED);
+        DecimalGenerator Decimals = new(RANDOM_SEED);
         FailedTestResult?[] Results = new FailedTestResult?[]
         {
+            /* Every operation, against exact arithmetic. */
+            CheckRandomSums(Decimals),
+            CheckRandomProducts(Decimals),
+            CheckRandomQuotients(Decimals),
+            CheckRandomSquareRoots(Decimals),
+            CheckRandomRounding(Decimals),
+            CheckRandomRoundingToDecimals(Decimals),
+            CheckRandomConversions(Decimals),
+            CheckRandomComparisons(Decimals),
+            CheckSpecialValues(),
+            CheckProgramSizes(),
+            /* Cancellation one exponent apart, which can drop up to nine decades below the larger operand. The
+             * random sums missed it until 2026-11-28, so these pin it as well. */
+            CheckValue("1 - 0.999999999 is 1e-9",
+                () => TwoIntDecimal.Parse("1") - TwoIntDecimal.Parse("0.999999999"), "1e-9"),
+            CheckValue("1.00000001 - 0.999999999 is 1.1e-8",
+                () => TwoIntDecimal.Parse("1.00000001") - TwoIntDecimal.Parse("0.999999999"), "1.1e-8"),
+            CheckValue("-10 + 9.99999999 is -1e-8",
+                () => TwoIntDecimal.Parse("-10") + TwoIntDecimal.Parse("9.99999999"), "-1e-8"),
+            CheckValue("1.00012 - 0.999999999 is 0.000120001",
+                () => TwoIntDecimal.Parse("1.00012") - TwoIntDecimal.Parse("0.999999999"), "0.000120001"),
+            /* What the rewrite on providers fixed. Exponents ten apart, the larger operand exactly 1e8 and the
+             * smaller above half its last digit drop a decade. */
+            CheckValue("-10 + 5.32420268e-9 is -9.99999999",
+                () => TwoIntDecimal.Parse("-10") + TwoIntDecimal.Parse("5.32420268e-9"), "-9.99999999"),
+            /* Eight Newton steps settled a unit off. */
+            CheckValue("the square root of 29.7365547 is 5.45312339",
+                () => TwoIntDecimalMath.Sqrt(TwoIntDecimal.Parse("29.7365547")), "5.45312339"),
+            /* Moving the point first saturated. */
+            CheckValue("Round(5.12345678e999999995, 5) keeps the value",
+                () => TwoIntDecimal.Round(TwoIntDecimal.Parse("5.12345678e999999995"), 5),
+                "5.12345678e999999995"),
+            /* Nine or more decimals used to keep the value as it was. */
+            CheckValue("Round(0.000572988269, 10) is 0.0005729883",
+                () => TwoIntDecimal.Round(TwoIntDecimal.Parse("0.000572988269"), 10), "0.0005729883"),
+            /* An exponent at either end of int used to wrap around. */
+            CheckValue("FromComponents(-263, int.MinValue) is 0",
+                () => TwoIntDecimal.FromComponents(-263, int.MinValue), "0"),
+            CheckValue("FromComponents(int.MaxValue, int.MaxValue) is Infinity",
+                () => TwoIntDecimal.FromComponents(int.MaxValue, int.MaxValue), "Infinity"),
+
             /* The case language.md gave for the old remainder, whose quotient rounded up to 3. */
             CheckRemainder("8.99999999", "3", "2.99999999"),
             /* The sign is the dividend's, as in C#, and a remainder of zero has none. */
@@ -219,10 +681,11 @@ public class TwoIntDecimalTester : ICodeTester
             CheckRemainder("5", "Infinity", "5"),
             CheckRemainder("-5", "-Infinity", "-5"),
             CheckRemainder("0", "5", "0"),
-            CheckRandomRemainders("random remainders, exponents differing by up to the digit step limit",
-                Generator, 0, DIGIT_STEP_LIMIT),
-            CheckRandomRemainders("random remainders, exponents differing by more than the digit step limit",
-                Generator, DIGIT_STEP_LIMIT + 1, LONG_DIFFERENCE_LIMIT),
+            /* On both sides of where the remainder switches from steps of digits to squaring. */
+            CheckRandomRemainders("random remainders, exponents differing by up to the squaring threshold",
+                Generator, 0, DecimalRemainder.SQUARING_THRESHOLD),
+            CheckRandomRemainders("random remainders, exponents differing by more than the squaring threshold",
+                Generator, DecimalRemainder.SQUARING_THRESHOLD + 1, LONG_DIFFERENCE_LIMIT),
             CheckRandomRemainders("random remainders, exponents differing by up to the widest the format has",
                 Generator, LONG_DIFFERENCE_LIMIT + 1, TwoIntDecimal.MAX_EXPONENT - TwoIntDecimal.MIN_EXPONENT),
             CheckRandomRemainders("random remainders, dividends of the smaller exponent", Generator,

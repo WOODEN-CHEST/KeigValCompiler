@@ -2,17 +2,15 @@ namespace KeigValCompiler.Semantician;
 
 /* The mathematical functions over TwoIntDecimal.
  *
- * TwoIntDecimal itself holds the number and the operations that are exact: the four arithmetic
- * operators, comparison, and the rounding family. Everything here approximates, and everything here
- * is built out of those operators alone, so the datapack backend can emit these algorithms as
- * commands the same way it emits the arithmetic beneath them. No double, no Math.* helper, no
- * intermediate wider than 32 bits.
+ * TwoIntDecimal itself holds the number and the operations which are exact or correctly rounded: the
+ * four arithmetic operators, the remainder, comparison and the rounding family, each a decimal
+ * program. Sqrt here is one too, and rounds correctly. Everything else here approximates, and is not
+ * a program yet: each function is a C# loop over TwoIntDecimal's operators, which the backend cannot
+ * write out as it is. They are to become decimal programs too, one family at a time.
  *
- * Every algorithm whose accuracy grows with the amount of work it does takes an iteration count, so
- * that the standard library can expose the accuracy-for-commands trade to KGVL code. Each one also
- * has an overload that uses the default below, which is chosen to reach the nine digits the format
- * can hold. Raising an iteration count past the point where the format saturates costs commands and
- * buys nothing.
+ * Until then, every algorithm whose accuracy grows with the amount of work it does takes an
+ * iteration count, with an overload that uses the default below, chosen to reach the nine digits the
+ * format can hold. The counts are internal: the library takes none.
  *
  * Accuracy that the format itself limits, rather than the iteration count:
  *
@@ -22,6 +20,15 @@ namespace KeigValCompiler.Semantician;
  *     pi does better; this format cannot hold one.
  *   - Exp and Pow reduce through a nine digit logarithm, so a large exponent loses low digits the
  *     same way.
+ *
+ * And accuracy the algorithms lose, sampled against exact values on 2026-11-28, which gives a floor
+ * on the worst case rather than a bound:
+ *
+ *   - Exp10's series is up to 12.6 units in the last place off, which Exp, Pow and the hyperbolic
+ *     functions inherit, and Log10 up to 21.
+ *   - Sin, Tan, Asin, Atan, Acos near 1 and Cos near its zeros carry an absolute error of a few
+ *     1e-9, from CORDIC, up to about 5e-8 in places. A result near zero loses its digits to it, and
+ *     below about 1e-9 even its sign: Sin(1e-12) gives -3.85e-10.
  *
  * As in TwoIntDecimal, nothing here throws. Undefined results are NaN and out-of-range results are
  * an infinity or zero. */
@@ -63,10 +70,9 @@ internal static class TwoIntDecimalMath
     private static readonly TwoIntDecimal TRIGONOMETRY_ARGUMENT_LIMIT =
         TwoIntDecimal.FromComponents(100_000_000, 9);
 
-    /* Square and cube root seeds, one per residue of the exponent. Taking the geometric middle of
-     * the interval each residue covers keeps the initial relative error under a factor of two, which
-     * is four Newton steps away from the full nine digits. */
-    private static readonly int[] SQUARE_ROOT_SEEDS = new int[] { 177_827_941, 562_341_325 };
+    /* Cube root seeds, one per residue of the exponent. Taking the geometric middle of the interval
+     * each residue covers keeps the initial relative error under a factor of two, which is four Newton
+     * steps away from the full nine digits. */
     private static readonly int[] CUBE_ROOT_SEEDS = new int[] { 146_779_927, 316_227_766, 681_292_069 };
 
     /* CORDIC tables. CORDIC_ANGLES[i] is atan(2^-i), CORDIC_SCALES[i] is 2^-i, and
@@ -137,31 +143,9 @@ internal static class TwoIntDecimalMath
 
     // Internal methods.
     /* Roots. */
-    internal static TwoIntDecimal Sqrt(TwoIntDecimal dec) => Sqrt(dec, DEFAULT_NEWTON_ITERATIONS);
-
-    /* Newton's method on x^2 - dec, seeded from half the exponent. */
-    internal static TwoIntDecimal Sqrt(TwoIntDecimal dec, int iterations)
-    {
-        if (TwoIntDecimal.IsNaN(dec) || (TwoIntDecimal.Sign(dec) < 0))
-        {
-            return TwoIntDecimal.NaN;
-        }
-        if (TwoIntDecimal.IsZero(dec) || TwoIntDecimal.IsInfinity(dec))
-        {
-            return dec;
-        }
-
-        int Steps = Clamp(iterations, MIN_NEWTON_ITERATIONS, MAX_NEWTON_ITERATIONS);
-        int HalfExponent = FloorDivide(dec.Exponent, 2);
-        int ExponentResidue = dec.Exponent - (HalfExponent * 2);
-        TwoIntDecimal X = TwoIntDecimal.FromComponents(SQUARE_ROOT_SEEDS[ExponentResidue], HalfExponent);
-
-        for (int i = 0; i < Steps; i++)
-        {
-            X = (X + (dec / X)) * TwoIntDecimal.Half;
-        }
-        return X;
-    }
+    /* Correctly rounded, and exact for every square, by the program in DecimalSquareRoot, which needs no
+     * iterations. */
+    internal static TwoIntDecimal Sqrt(TwoIntDecimal dec) => TwoIntDecimalPrograms.SquareRoot(dec);
 
     internal static TwoIntDecimal Cbrt(TwoIntDecimal dec) => Cbrt(dec, DEFAULT_NEWTON_ITERATIONS);
 

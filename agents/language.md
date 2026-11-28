@@ -548,47 +548,81 @@ Text naming a number out of range does not parse, and `Parse` throws
 `OverflowException` for it; arithmetic is unaffected and still saturates to an
 infinity or zero.
 
-The reason these two files are as long as they are is the comment on
-`operator /` — *"Implemented as is in DataPacks"*. These algorithms are written
-the way the datapack backend will have to emit them as commands, so **every
-method a compiled program could reach at runtime uses only int `+ - * / %`, and
-no intermediate ever leaves the 32-bit range**. That is what forces the
-three-digit limb multiplication, the paired remainder in long division, and the
-hardcoded CORDIC tables. Division and remainder are applied to non-negative
-operands only, because C# truncates towards zero where a scoreboard floors and
-the two agree only there.
+**Every operation of `TwoIntDecimal`, and `Sqrt`, is a decimal program**: a few
+commands, each one expression tree of Java 26.3's number providers, which
+`/compute` evaluates at once. The functions which approximate are not programs
+yet; see below. The programs are in
+[`Datapack/DecimalRuntime/`](../KeigValCompiler/Datapack/DecimalRuntime/), written
+in the provider model of
+[`Datapack/NumberProviders/`](../KeigValCompiler/Datapack/NumberProviders/). The
+compiler runs them with the game's exact semantics to fold constants, and the
+backend will print them as commands, so the two cannot drift apart. Every
+program follows four rules:
+
+1. Only the model's nodes, in programs of assignments and loops. No C# arithmetic
+   touches a value the program will see.
+2. No command fails and no predicate swallows an error, on any operand, special
+   values included, since in game a failing command stores 0. The compiler throws
+   for a program that breaks this.
+3. Floats only estimate, and exact integer arithmetic decides, so no result
+   depends on how a float rounds.
+4. Rounding is half away from zero, and there is no negative zero.
 
 `TryParse`, `Parse`, `ToString` and the `double`/`float`/`long` conversions are
 the exception, and are marked as such: they turn source literals into constants and
-back, which happens in the compiler and never in a datapack.
+back, which happens in the compiler and never in a datapack. So are helpers such as
+`IsNaN` and `Min`, whose library counterparts are written in KGVL.
 
-`TwoIntDecimal` holds the number and the operations that need no iteration —
-the four operators, `%`, comparison, and `Floor`/`Ceil`/`Round`/`Truncate`/`Abs`/
-`Min`/`Max`. `TwoIntDecimalMath` holds everything that approximates: roots, `Pow`,
-`Exp`, the logarithms, the trigonometric and hyperbolic functions. Every
-approximating function takes an **iteration count**, so the standard library can
-expose the accuracy-for-commands trade to KGVL code, alongside an overload using
-a default that reaches the nine digits the format holds.
+| Operation | Commands |
+|---|---|
+| `+`, `-`, `/` | 7 |
+| `*` | 5 |
+| `Sqrt` | 6 |
+| comparisons, decimal to int | 1 |
+| `Floor`, `Ceiling`, `Truncate`, `Round`, `Round(x, n)` | 3 |
+| int to decimal | 4 |
+| `%` | 11, plus 4 per six digits of exponent difference up to 120; beyond, 17 plus 10 per bit of it; 327 at most |
 
-Measured against `Math` over hundreds of thousands of exactly representable
-inputs, everything lands within **1 to 5 units in the last place**, except:
+Of these only `%` loops. The library takes no iteration counts anywhere.
 
+`TwoIntDecimal` holds the number and the operations which are exact or correctly
+rounded: the four operators, `%`, comparison and the rounding family.
+`TwoIntDecimalMath` holds `Sqrt`, also a correctly rounded program, and the
+functions which approximate: `Cbrt`, `RootN`, `Pow`, `Exp`, the logarithms, the
+trigonometric and hyperbolic functions. Those are not programs yet: they still
+run loops of `TwoIntDecimal`'s operators, and take iteration counts internally,
+until each family is rewritten to cost a fixed few commands and land within one
+unit in the last place.
+
+**Accuracy.** `+ - * /` and `Sqrt` are correctly rounded, half away from zero:
+the exact result rounded once. `%`, the rounding family and decimal to int are
+exact, and so is int to decimal, but for an int of ten digits, whose last digit
+rounds half away from zero. The functions which approximate do much worse than
+their old claim of 1 to 5 units in the last place. Sampled against exact values,
+which gives a floor on the worst case rather than a bound:
+
+- `Exp10` is up to 12.6 units in the last place off, and most of its results are
+  not correctly rounded, which `Exp`, `Pow`, `Sinh`, `Cosh` and `Tanh` inherit.
+  `Log10` is up to 21 units off.
+- `Sin`, `Tan`, `Asin`, `Atan`, `Acos` near 1 and `Cos` near its zeros carry an
+  absolute error of a few `1e-9`, up to about `5e-8` in places. A result near
+  zero loses its digits to it, and below about `1e-9` even its sign:
+  `Sin(1e-12)` gives `-3.85e-10`, and `Acos(0.999999999)` is 41,000 units in the
+  last place off.
 - Trigonometry reduces its argument against a 9-digit `π/2`, losing about one
   digit per power of ten in `|x|`; past `1e9` it returns NaN rather than a number
-  with no correct digits in it. A longer `π` split across several ints would
-  recover the lost digits, at the cost of multi-word arithmetic in the reduction.
+  with no correct digits in it.
 - `Pow` with a fractional exponent goes through a 9-digit logarithm, so a large
   result eats the low digits of the fraction — about `1e-7` relative for results
   near `1e30`.
 
-**`%` is exact** (fixed on 2026-11-27), as C#'s is, with the sign of the
-dividend. Two values are whole numbers of the smaller one's unit, so their
-remainder always fits nine digits: it is `(A × 10^d) mod B` of the mantissas,
-`d` being the difference of the exponents. It is worked out one digit of long
-division per unit of `d` up to 64, and past that by raising ten to the power `d`
-by squaring, so even the widest difference, about two billion, costs about
-thirty multiplications modulo `B`, each done by doubling. `Pow` takes a negative
-base's sign from the power's units digit.
+**`%` is exact**, as C#'s is, with the sign of the dividend. Two values are whole
+numbers of the smaller one's unit, so their remainder always fits nine digits: it
+is `(A × 10^d) mod B` of the mantissas, `d` being the difference of the exponents.
+It takes six digits of `d` per step of long division up to a difference of 120,
+and past that raises ten to the power `d` by squaring, so even the widest
+difference, about two billion, costs 327 commands. `Pow` takes a negative base's
+sign from the power's units digit.
 
 `TwoIntDecimal` is a **specification of the runtime's arithmetic**, executable in
 C# so it can be tested, not merely a convenience type for the compiler's own use.

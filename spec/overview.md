@@ -90,3 +90,15 @@ Integers up to and 32-bits are either scoreboards or NBT integers, but with limi
 
 
 ### Objects.
+
+
+## Project structure.
+
+Each KGVL project is placed in a directory. The directory must have a `kgvl-project.json` config file which tells
+the settings with which the project is built. See [config file specification](/spec/kglv-project-json.md)
+
+In this directory, the datapack creator may freely place source code files ending in `.kgvl` and other files.
+They may be nested in directories too.
+
+When compiling, the datapack gets outputted into its own directory, which is placed under the project's `build` directory.
+The `build` directory may be changed to any other directory by modifying the project's config file.
