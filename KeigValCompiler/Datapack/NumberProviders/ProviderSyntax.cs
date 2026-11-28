@@ -30,6 +30,7 @@ internal static class ProviderSyntax
     internal const string KEY_TERMS = "terms";
 
     /* Provider types. Most are shared by int and float providers, which are told apart by where they stand. */
+    internal const string TYPE_CONSTANT = "constant";
     internal const string TYPE_SCORE = "score";
     internal const string TYPE_FIXED = "fixed";
     internal const string TYPE_ADD = "add";

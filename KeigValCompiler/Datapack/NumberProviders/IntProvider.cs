@@ -18,8 +18,22 @@ internal abstract class IntProvider
         return Writer.ToString();
     }
 
+    /* The provider as the whole argument of a "compute" command, which reads an argument that could be an
+     * identifier, as a plain number could, as a reference to a number provider file rather than as a
+     * provider. */
+    internal string ToArgumentText(IProviderNameResolver names)
+    {
+        ProviderWriter Writer = new(ProviderTextFormat.Snbt, names);
+        WriteArgument(Writer);
+        return Writer.ToString();
+    }
+
 
     // Protected methods.
+    /* How the provider is written as a command's whole argument: as it is anywhere else, unless that would be
+     * read as an identifier. */
+    protected virtual void WriteArgument(ProviderWriter writer) => Write(writer);
+
     /* ContextIntProvider.longToIntSafe: a long result has to be an int, or the provider throws. */
     protected static int NarrowToInt(long value)
     {

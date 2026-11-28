@@ -9,7 +9,8 @@ namespace KeigValCompilerTest;
  * failing provider as 0, how floats round, how programs run and refuse broken ones, how tables are looked up,
  * and the exact text of providers, commands and table files. Two of the commands are the ones the research
  * report quotes. The providers and table files among the expected texts were decoded by the game's own codec,
- * run in a plain JVM, on 2026-11-28. */
+ * run in a plain JVM, on 2026-11-28, and the commands' arguments were first read by the game's own grammar for
+ * them, which reads a bare number or identifier as a reference to a file. */
 internal class NumberProviderTester : ICodeTester
 {
     // Static fields.
@@ -117,6 +118,20 @@ internal class NumberProviderTester : ICodeTester
             return new(testName, "ran to the end");
         }
         catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /* A command whose argument cannot be written so that the game reads it as meant, which has to be refused
+     * rather than written anyway. */
+    private static FailedTestResult? CheckCommandRefused(string testName, AssignStep step)
+    {
+        try
+        {
+            return new(testName, $"wrote \"{step.ToCommand(NAMES)}\"");
+        }
+        catch (ArgumentException)
         {
             return null;
         }
@@ -426,6 +441,19 @@ internal class NumberProviderTester : ICodeTester
             + "\"score\":\"kgvl\"},\"test\":{\"min\":1}},\"on_true\":0.00000000015,\"on_false\":0.5}");
         yield return CheckText("a lookup", Add(Lookup(Table), 1).ToText(ProviderTextFormat.Snbt, NAMES),
             "{type:add,inputs:[\"test:pair\",1]}");
+
+        /* A command's whole argument is read as a reference to a file when it could be an identifier, which a
+         * plain number can be, so a constant there is an object with its type, and a lookup is the bare
+         * reference, which a quoted one would not be. */
+        Register Target = new("x");
+        yield return CheckText("a constant as a command's argument",
+            new AssignStep(Target, -5).ToCommand(NAMES),
+            "execute store result score x kgvl run compute default integer {type:constant,value:-5}");
+        yield return CheckText("a lookup as a command's argument",
+            new AssignStep(Target, Lookup(Table)).ToCommand(NAMES),
+            "execute store result score x kgvl run compute default integer test:pair");
+        yield return CheckCommandRefused("a reference which is no identifier is refused",
+            new AssignStep(Target, Lookup(new IntTable("Pair", Index, new[] { 1 }))));
     }
 
 

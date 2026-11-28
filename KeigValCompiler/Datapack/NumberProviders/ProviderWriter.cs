@@ -5,9 +5,10 @@ namespace KeigValCompiler.Datapack.NumberProviders;
 
 /* Writes providers as text, in SNBT for a command or in JSON for a number provider file. In SNBT keys are not
  * quoted, and a value is quoted only when it could not be read otherwise, except score holders, which always
- * are. A float is written with its shortest round-trip digits in positional notation, such as 1000000000.0
- * rather than 1E+09, which both formats read back as the same float, without relying on exponents. The one
- * exception is a negative zero, which SNBT reads as zero, and which FloatConstant therefore never holds. */
+ * are, and a reference to a file, which is bare when it is a command's whole argument. A float is written with
+ * its shortest round-trip digits in positional notation, such as 1000000000.0 rather than 1E+09, which both
+ * formats read back as the same float, without relying on exponents. The one exception is a negative zero,
+ * which SNBT reads as zero, and which FloatConstant therefore never holds. */
 internal sealed class ProviderWriter
 {
     // Static fields.
@@ -23,6 +24,9 @@ internal sealed class ProviderWriter
     private const char UNDERSCORE = '_';
     /* What an unquoted SNBT string may hold besides ASCII letters and digits. */
     private const string UNQUOTED_PUNCTUATION = "_-.+";
+    /* What an identifier may hold besides lowercase ASCII letters and digits, as the game's
+     * Identifier.isAllowedInIdentifier has it. */
+    private const string IDENTIFIER_PUNCTUATION = "_:/.-";
 
 
     // Internal fields.
@@ -152,6 +156,26 @@ internal sealed class ProviderWriter
         AppendQuoted(text);
     }
 
+    /* An identifier written bare, which only a command's whole argument may be, where the command reads it as a
+     * reference to a number provider file. Nothing else may be written with it, and it may hold only what the
+     * game reads as part of an identifier, so that the command reads all of it and nothing more. */
+    internal void WriteReference(string identifier)
+    {
+        ArgumentNullException.ThrowIfNull(identifier, nameof(identifier));
+        if ((_isOpenList.Count != 0) || (_text.Length != 0))
+        {
+            throw new InvalidOperationException(
+                $"The reference \"{identifier}\" is written inside other text, which cannot read it bare.");
+        }
+        if ((identifier.Length == 0) || !identifier.All(IsIdentifierCharacter))
+        {
+            throw new ArgumentException(
+                $"\"{identifier}\" holds what an identifier may not, so a command would not read it whole.",
+                nameof(identifier));
+        }
+        _text.Append(identifier);
+    }
+
 
     // Private methods.
     /* A value in a list is separated from the one before it, as a member of an object is by its key. */
@@ -223,6 +247,9 @@ internal sealed class ProviderWriter
         return text.All(Character => char.IsAsciiLetterOrDigit(Character)
             || UNQUOTED_PUNCTUATION.Contains(Character));
     }
+
+    private static bool IsIdentifierCharacter(char character) => char.IsAsciiDigit(character)
+        || char.IsAsciiLetterLower(character) || IDENTIFIER_PUNCTUATION.Contains(character);
 
     /* The float's shortest round-trip digits, placed by their exponent: "1E+09" becomes "1000000000.0",
      * "1.5E-10" becomes "0.00000000015", and a whole number keeps a ".0" so that it stays a float. */

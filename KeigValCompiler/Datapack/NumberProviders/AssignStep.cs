@@ -4,7 +4,9 @@ namespace KeigValCompiler.Datapack.NumberProviders;
 
 /* Sets a register to an int provider's value, which is one command in game:
  *     execute store result score <holder> <objective> run compute default integer <provider>
- * The value is worked out in full before the register is set, so it may read the register's old value. */
+ * The value is worked out in full before the register is set, so it may read the register's old value. The
+ * provider is the command's whole argument, which IntProvider.ToArgumentText writes so that the command does
+ * not read it as a reference to a file. */
 internal sealed class AssignStep : ProgramStep
 {
     // Internal fields.
@@ -41,7 +43,7 @@ internal sealed class AssignStep : ProgramStep
             .Append(ProviderSyntax.COMMAND_ARGUMENT_SEPARATOR).Append(names.GetObjective(Target))
             .Append(ProviderSyntax.COMMAND_ARGUMENT_SEPARATOR).Append(ProviderSyntax.ASSIGNMENT_COMMAND_RUN)
             .Append(ProviderSyntax.COMMAND_ARGUMENT_SEPARATOR)
-            .Append(Value.ToText(ProviderTextFormat.Snbt, names));
+            .Append(Value.ToArgumentText(names));
         return Command.ToString();
     }
 
