@@ -8,14 +8,14 @@ namespace KeigValCompilerTest;
 /* Checks TwoIntDecimal, the specification of the runtime's decimal arithmetic, whose operations run as decimal
  * programs of number providers, against ExactDecimal's exact arithmetic: every operation on random operands and
  * on every pair of special and extreme values, correctly rounded half away from zero where it rounds and exact
- * where it does not, and Exp10, Exp, Log10, Log and Log2 against FaithfulDecimal's values to sixty digits,
- * which they have to lie within 0.75 units of for the exponentials and 0.7 for the logarithms, and match where
- * they are exact. A program that fails a command or swallows an error makes TwoIntDecimal throw, which counts
- * as a failure, so every case also checks that. Then the cases the rewrite on providers fixed, the number of
- * commands each program takes, and, as before, the remainder across every difference of exponents the format
- * allows, which values are odd integers, the sign Pow gives a negative base, and that multiplying by a power
- * of ten saturates however far out of range it goes. Random operands come from a fixed seed, so that a failure
- * repeats. */
+ * where it does not, and Exp10, Exp and the logarithms against FaithfulDecimal's values to sixty digits, which
+ * they have to lie within 0.75 units of for the exponentials and Log with a base and 0.7 for the other
+ * logarithms, and match where they are exact. A program that fails a command or swallows an error makes
+ * TwoIntDecimal throw, which counts as a failure, so every case also checks that. Then the cases the rewrite on
+ * providers fixed, the number of commands each program takes, and, as before, the remainder across every
+ * difference of exponents the format allows, which values are odd integers, the sign Pow gives a negative
+ * base, and that multiplying by a power of ten saturates however far out of range it goes. Random operands come
+ * from a fixed seed, so that a failure repeats. */
 internal class TwoIntDecimalTester : ICodeTester
 {
     // Static fields.
@@ -38,6 +38,8 @@ internal class TwoIntDecimalTester : ICodeTester
     private const int RANDOM_APPROXIMATION_COUNT = 2_000;
     private const int APPROXIMATION_SEED = RANDOM_SEED + 1;
     private const int LOGARITHM_SEED = RANDOM_SEED + 2;
+    private const int LOGARITHM_WITH_BASE_SEED = RANDOM_SEED + 3;
+    private const int NEAR_ONE_PAIR_COUNT = 500;
 
     /* How far from the exact value, in units of the last digit, ten's and e's powers may lie: the 0.69
      * measured on 300,000 cases of each on 2026-11-28, and a little more, so that a change which loses
@@ -47,6 +49,9 @@ internal class TwoIntDecimalTester : ICodeTester
     /* The same for the logarithms: 0.55 for log10, 0.58 for ln and 0.63 for log2, measured on 300,000 cases
      * each on 2026-11-29, and a little more. */
     private const double MAX_LOGARITHM_ERROR = 0.7;
+
+    /* And for Log with a base: 0.67, measured on 300,000 pairs on 2026-11-29, and a little more. */
+    private const double MAX_LOGARITHM_WITH_BASE_ERROR = 0.75;
 
     /* The sixty-fourths an exponential's tables step by, in units of 10^-9, and the mantissas near the end of
      * ten's range, at an exponent of eight, and of e's, at an exponent of nine. */
@@ -426,6 +431,48 @@ internal class TwoIntDecimalTester : ICodeTester
             Mismatches);
     }
 
+    /* Log with a base, on pairs of the same values, within one unit in the last place. */
+    private static FailedTestResult? CheckRandomLogarithmsWithBase(DecimalGenerator generator)
+    {
+        List<string> Mismatches = new();
+        for (int Index = 0; Index < RANDOM_APPROXIMATION_COUNT; Index++)
+        {
+            TwoIntDecimal Value = NextLogarithmArgument(generator);
+            TwoIntDecimal Base = NextLogarithmArgument(generator);
+            ExpectFaithful(Mismatches, () => $"the log of {Describe(Value)} in base {Describe(Base)}",
+                () => TwoIntDecimalMath.Log(Value, Base),
+                FaithfulDecimal.LogWithBase(Parts(Value), Parts(Base)), MAX_LOGARITHM_WITH_BASE_ERROR);
+        }
+        return CreateResult("random logarithms with a base, within 0.75 units in the last place", Mismatches);
+    }
+
+    /* Log with a base where the value, the base or both lie within 10^-7 of 1, so that a logarithm has too few
+     * digits in the program's lowest int and has its last ones worked out again from D, which the random pairs
+     * reach only now and then. */
+    private static FailedTestResult? CheckLogarithmsWithBaseNearOne(DecimalGenerator generator)
+    {
+        List<string> Mismatches = new();
+        for (int Index = 0; Index < NEAR_ONE_PAIR_COUNT; Index++)
+        {
+            int Choice = generator.Next(0, 3);
+            TwoIntDecimal Value = (Choice == 1) ? NextLogarithmArgument(generator) : NextNearOne(generator);
+            TwoIntDecimal Base = (Choice == 0) ? NextLogarithmArgument(generator) : NextNearOne(generator);
+            ExpectFaithful(Mismatches, () => $"the log of {Describe(Value)} in base {Describe(Base)}",
+                () => TwoIntDecimalMath.Log(Value, Base),
+                FaithfulDecimal.LogWithBase(Parts(Value), Parts(Base)), MAX_LOGARITHM_WITH_BASE_ERROR);
+        }
+        return CreateResult("logarithms with a base near 1, within 0.75 units in the last place", Mismatches);
+    }
+
+    /* A value other than 1 within 10^-7 of it, above or below. */
+    private static TwoIntDecimal NextNearOne(DecimalGenerator generator)
+    {
+        int Offset = generator.Next(1, 100);
+        return (generator.Next(0, 2) == 0)
+            ? TwoIntDecimal.FromComponents(TwoIntDecimal.MIN_MANTISSA + Offset, 0)
+            : TwoIntDecimal.FromComponents(TwoIntDecimal.MANTISSA_LIMIT - Offset, -1);
+    }
+
     /* Values with a few digits after the point, exact halves and whole numbers give or take one unit, among
      * random values, in every mode. */
     private static FailedTestResult? CheckRandomRounding(DecimalGenerator generator)
@@ -590,6 +637,9 @@ internal class TwoIntDecimalTester : ICodeTester
                 Expect(Mismatches, () => $"{Describe(Left)} % {Describe(Right)}", () => Left % Right,
                     ExactDecimal.Remainder(Parts(Left), Parts(Right)));
                 ExpectOrdering(Mismatches, Left, Right);
+                ExpectFaithful(Mismatches, () => $"the log of {Describe(Left)} in base {Describe(Right)}",
+                    () => TwoIntDecimalMath.Log(Left, Right),
+                    FaithfulDecimal.LogWithBase(Parts(Left), Parts(Right)), MAX_LOGARITHM_WITH_BASE_ERROR);
             }
 
             Expect(Mismatches, () => $"-{Describe(Left)}", () => -Left, ExactDecimal.Negate(Parts(Left)));
@@ -659,7 +709,8 @@ internal class TwoIntDecimalTester : ICodeTester
             (DecimalExponential.ExpProgram(A, Result), 14),
             (DecimalLogarithm.Log10Program(A, Result), 13),
             (DecimalLogarithm.LogProgram(A, Result), 12),
-            (DecimalLogarithm.Log2Program(A, Result), 14)
+            (DecimalLogarithm.Log2Program(A, Result), 14),
+            (DecimalLogarithm.LogWithBaseProgram(A, B, Result), 31)
         };
         List<string> Mismatches = new();
         foreach ((ProviderProgram Program, int CommandCount) in Programs)
@@ -772,6 +823,19 @@ internal class TwoIntDecimalTester : ICodeTester
         return new($"{dec} times 10 to the power of {power} is {expected}", $"got {Actual} {Describe(Actual)}");
     }
 
+    /* A logarithm with a base, with the value, the base and the result expected written as text. */
+    private static FailedTestResult? CheckLogWithBase(string value, string numberBase, string expected)
+    {
+        TwoIntDecimal Actual = TwoIntDecimalMath.Log(TwoIntDecimal.Parse(value),
+            TwoIntDecimal.Parse(numberBase));
+        if (IsSameValue(Actual, TwoIntDecimal.Parse(expected)))
+        {
+            return null;
+        }
+        return new($"the log of {value} in base {numberBase} is {expected}",
+            $"got {Actual} {Describe(Actual)}");
+    }
+
     /* Ten to a power, with the power and the result expected written as text. */
     private static FailedTestResult? CheckExp10(string power, string expected)
     {
@@ -837,6 +901,8 @@ internal class TwoIntDecimalTester : ICodeTester
             CheckRandomComparisons(Decimals),
             CheckRandomExponentials(new DecimalGenerator(APPROXIMATION_SEED)),
             CheckRandomLogarithms(new DecimalGenerator(LOGARITHM_SEED)),
+            CheckRandomLogarithmsWithBase(new DecimalGenerator(LOGARITHM_WITH_BASE_SEED)),
+            CheckLogarithmsWithBaseNearOne(new DecimalGenerator(LOGARITHM_WITH_BASE_SEED + 1)),
             CheckSpecialValues(),
             CheckProgramSizes(),
             /* Cancellation one exponent apart, which can drop up to nine decades below the larger operand. The
@@ -883,6 +949,21 @@ internal class TwoIntDecimalTester : ICodeTester
             CheckValue("log2 of 0.000244140625 is -12",
                 () => TwoIntDecimalMath.Log2(TwoIntDecimal.Parse("0.000244140625")), "-12"),
             CheckValue("ln of 1 is 0", () => TwoIntDecimalMath.Log(TwoIntDecimal.One), "0"),
+            /* With a base, exact where the quotient has nine digits, which the quotient of two logarithms of
+             * nine digits each missed, and its special values those Divide gives the two logarithms. */
+            CheckLogWithBase("8", "2", "3"),
+            CheckLogWithBase("0.001", "10", "-3"),
+            CheckLogWithBase("10", "100", "0.5"),
+            CheckLogWithBase("123.456789", "123.456789", "1"),
+            CheckLogWithBase("1", "7", "0"),
+            CheckLogWithBase("7", "1", "Infinity"),
+            CheckLogWithBase("0.5", "1", "-Infinity"),
+            CheckLogWithBase("1", "1", "NaN"),
+            CheckLogWithBase("0", "2", "-Infinity"),
+            CheckLogWithBase("2", "0", "0"),
+            CheckLogWithBase("Infinity", "0.5", "-Infinity"),
+            CheckLogWithBase("Infinity", "0", "NaN"),
+            CheckLogWithBase("-2", "2", "NaN"),
 
             /* The case language.md gave for the old remainder, whose quotient rounded up to 3. */
             CheckRemainder("8.99999999", "3", "2.99999999"),

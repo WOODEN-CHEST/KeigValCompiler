@@ -599,17 +599,16 @@ types, static classes used as types, and accessibility.
 and the exact text it writes. `DecimalTableTester` works every constant the
 decimal tables hold out again to sixty digits. `TwoIntDecimalTester` checks
 `TwoIntDecimal`'s operations and `Sqrt` against exact arithmetic, and `Exp10`,
-`Exp`, `Log10`, `Log` and `Log2` against values to sixty digits, on random
-operands and on every pair of special values, and the number of commands each
-program takes; of the other functions which approximate, it checks only the sign
-`Pow` gives a negative base.
+`Exp` and the logarithms against values to sixty digits, on random operands and
+on every pair of special values, and the number of commands each program takes;
+of the other functions which approximate, it checks only the sign `Pow` gives a
+negative base.
 
 ### Smaller known gaps
-- `TwoIntDecimalMath`'s functions, `Sqrt`, `Exp10`, `Exp`, `Log10`, `Log` and
-  `Log2` apart, are not decimal programs yet, and lose digits, as `language.md`
-  details: `Log` with a base is up to 8.4 units in the last place off; the
-  trigonometric functions carry an absolute error of a few `1e-9`, which takes
-  every digit, sign included, of a result near zero; and `Pow` with a fractional
+- `TwoIntDecimalMath`'s functions, `Sqrt`, `Exp10`, `Exp` and the logarithms
+  apart, are not decimal programs yet, and lose digits, as `language.md` details:
+  the trigonometric functions carry an absolute error of a few `1e-9`, which takes
+  every digit, sign included, of a result near zero, and `Pow` with a fractional
   exponent loses two or three to its logarithm.
 - No pattern matching beyond a bare `is SomeType`, by design.
 - `raw` and `constalloc` remain reserved with no meaning.

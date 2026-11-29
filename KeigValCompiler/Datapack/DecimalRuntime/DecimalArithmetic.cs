@@ -165,52 +165,29 @@ internal static class DecimalArithmetic
         return new("multiply", Steps);
     }
 
-    /* left / right: 7 commands. Two chunks of long division, five or six quotient digits and then three, each
-     * from one float estimate and an exact remainder which corrects it; the result rounds up when twice the
-     * last remainder is at least the divisor. */
+    /* left / right: 7 commands. The mantissas' long division of DecimalBlocks, and the result rounds up when
+     * twice the last remainder is at least the divisor. */
     internal static ProviderProgram DivideProgram(DecimalOperand left, DecimalOperand right,
         DecimalRegisters result)
     {
         ArgumentNullException.ThrowIfNull(left, nameof(left));
         ArgumentNullException.ThrowIfNull(right, nameof(right));
         ArgumentNullException.ThrowIfNull(result, nameof(result));
-        Register FirstQuotient = new("t.q1");
-        Register FirstRemainder = new("t.r1");
-        Register SecondQuotient = new("t.q2");
-        Register SecondRemainder = new("t.r2");
         Register RoundedMagnitude = new("t.mr");
 
         IntProvider Numerator = Abs(left.Mantissa);
         /* A zero divisor is a special result; guarding it keeps the arithmetic below from failing. */
         IntProvider Divisor = If(IsBelow(Abs(right.Mantissa), MIN_MANTISSA), MIN_MANTISSA, Abs(right.Mantissa));
-        ProviderPredicate IsNumeratorLarger = IsAtLeast(Numerator, Divisor);
-
-        IntProvider Q1 = Score(FirstQuotient);
-        IntProvider R1 = Score(FirstRemainder);
-        IntProvider Q2 = Score(SecondQuotient);
-        IntProvider R2 = Score(SecondRemainder);
-        /* N * 10^k - q1 * D, for k = 5 when the quotient starts at 1 or more and 6 when it starts below. */
-        IntProvider FirstPartial = If(IsNumeratorLarger, HighRemainder(Numerator, Div(Q1, LIMB), Divisor, 5),
-            HighRemainder(Numerator, Div(Q1, LIMB), Divisor, 6));
-        ProviderPredicate IsRemainderOver = IsAtLeast(R2, Divisor);
-        IntProvider LastRemainder = If(IsRemainderOver, Sub(R2, Divisor), R2);
-
-        List<ProgramStep> Steps = new()
+        LongDivision Division = DivideNineDigits(Numerator, Divisor);
+        List<ProgramStep> Steps = new(Division.Steps)
         {
-            Assign(FirstQuotient, If(IsNumeratorLarger, EstimateQuotient(Numerator, 1e5f, Divisor),
-                EstimateQuotient(Numerator, 1e6f, Divisor))),
-            Assign(FirstRemainder, FinishRemainder(FirstPartial, Mod(Q1, LIMB), Divisor)),
-            Assign(SecondQuotient, EstimateQuotient(R1, 1000f, Divisor)),
-            /* R1 may be up to twice the divisor, so the second quotient may have four digits, which the low
-             * part of the remainder takes whole. */
-            Assign(SecondRemainder, FinishRemainder(R1, Q2, Divisor)),
-            Assign(RoundedMagnitude, Add(Mul(Q1, LIMB), Q2, OneIf(IsRemainderOver),
-                OneIf(IsAtLeast(Mul(2, LastRemainder), Divisor))))
+            Assign(RoundedMagnitude, Add(Mul(Division.First, LIMB), Division.Second,
+                OneIf(Division.IsRemainderOver), OneIf(IsAtLeast(Mul(2, Division.Remainder), Divisor))))
         };
 
         IntProvider ResultSign = If(HaveSameSign(left, right), 1, -1);
         IntProvider Exponent = Sub(Sub(ClampExponent(left.Exponent), ClampExponent(right.Exponent)),
-            OneIf(Not(IsNumeratorLarger)));
+            OneIf(Not(Division.IsNumeratorLarger)));
         Steps.AddRange(Assemble(new[]
         {
             ReturnNaN(AnyOf(IsNaN(left), IsNaN(right), AllOf(IsInfinity(left), IsInfinity(right)),

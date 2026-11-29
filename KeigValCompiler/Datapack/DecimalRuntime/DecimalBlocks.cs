@@ -136,8 +136,11 @@ internal static class DecimalBlocks
         IntProvider Carried2 = Add(Column2, Div(Carried1, LIMB));
         IntProvider High = Add(Mul(Column4, LIMB), Column3, Div(Carried2, LIMB));
         IntProvider Guard = Mod(Carried2, LIMB);
-        IntProvider Low = Add(Mul(Mod(Carried2, LIMB), TWO_LIMBS), Mul(Mod(Carried1, LIMB), LIMB),
-            Mod(Column0, LIMB));
+        /* The low nine digits straight from the columns, each first cut to what lies below 10^9: their sum stays
+         * below 2.001 * 10^9, inside int, and a tree read from the carried columns would hold Column0 three times
+         * and Column1 twice. */
+        IntProvider Low = Mod(Add(Column0, Mul(Mod(Column1, TWO_LIMBS), LIMB), Mul(Mod(Column2, LIMB), TWO_LIMBS)),
+            MANTISSA_LIMIT);
         return new(High, Low, Guard);
     }
 
@@ -192,6 +195,41 @@ internal static class DecimalBlocks
     internal static IntProvider FinishRemainder(IntProvider partial, IntProvider quotientLow,
         IntProvider divisor) => Add(Mul(Sub(partial, Mul(quotientLow, Div(divisor, LIMB))), LIMB),
             Negate(Mul(quotientLow, Mod(divisor, LIMB))));
+
+    /* numerator * 10^p / divisor for a numerator of up to nine digits and a divisor of nine, p being 8 if the
+     * numerator is the larger and 9 if not, so that the quotient has nine digits: four commands, in two chunks of
+     * long division, five or six quotient digits and then three, each from one float estimate and an exact
+     * remainder which corrects it. */
+    internal static LongDivision DivideNineDigits(IntProvider numerator, IntProvider divisor)
+    {
+        ArgumentNullException.ThrowIfNull(numerator, nameof(numerator));
+        ArgumentNullException.ThrowIfNull(divisor, nameof(divisor));
+        Register FirstQuotient = new("t.q1");
+        Register FirstRemainder = new("t.r1");
+        Register SecondQuotient = new("t.q2");
+        Register SecondRemainder = new("t.r2");
+        ProviderPredicate IsNumeratorLarger = IsAtLeast(numerator, divisor);
+
+        IntProvider Q1 = Score(FirstQuotient);
+        IntProvider R1 = Score(FirstRemainder);
+        IntProvider Q2 = Score(SecondQuotient);
+        IntProvider R2 = Score(SecondRemainder);
+        /* N * 10^k - q1 * D, for k = 5 when the quotient starts at 1 or more and 6 when it starts below. */
+        IntProvider FirstPartial = If(IsNumeratorLarger, HighRemainder(numerator, Div(Q1, LIMB), divisor, 5),
+            HighRemainder(numerator, Div(Q1, LIMB), divisor, 6));
+        ProviderPredicate IsRemainderOver = IsAtLeast(R2, divisor);
+        ProgramStep[] Steps =
+        {
+            Assign(FirstQuotient, If(IsNumeratorLarger, EstimateQuotient(numerator, 1e5f, divisor),
+                EstimateQuotient(numerator, 1e6f, divisor))),
+            Assign(FirstRemainder, FinishRemainder(FirstPartial, Mod(Q1, LIMB), divisor)),
+            Assign(SecondQuotient, EstimateQuotient(R1, 1000f, divisor)),
+            /* R1 may be up to twice the divisor, so the second quotient may have four digits, which the low part
+             * of the remainder takes whole. */
+            Assign(SecondRemainder, FinishRemainder(R1, Q2, divisor))
+        };
+        return new(Steps, Q1, Q2, IsRemainderOver, If(IsRemainderOver, Sub(R2, divisor), R2), IsNumeratorLarger);
+    }
 
     /* A remainder in [0, 2 * divisor), brought below the divisor. */
     internal static IntProvider ReduceOnce(IntProvider remainder, IntProvider divisor) =>

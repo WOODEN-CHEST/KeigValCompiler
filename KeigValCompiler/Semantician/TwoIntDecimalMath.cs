@@ -4,7 +4,7 @@ namespace KeigValCompiler.Semantician;
  *
  * TwoIntDecimal itself holds the number and the operations which are exact or correctly rounded: the
  * four arithmetic operators, the remainder, comparison and the rounding family, each a decimal
- * program. Sqrt here is one too, and rounds correctly. Exp10, Exp, Log10, Log and Log2 are programs as
+ * program. Sqrt here is one too, and rounds correctly. Exp10, Exp and the logarithms are programs as
  * well, each within one unit in the last place and exact where its exact result has nine digits.
  * Everything else here approximates, and is not a program yet: each function is a C# loop over
  * TwoIntDecimal's operators and those programs, which the backend cannot write out as it is. They are
@@ -27,8 +27,7 @@ namespace KeigValCompiler.Semantician;
  * on the worst case rather than a bound:
  *
  *   - Pow and the hyperbolic functions lose digits through their own arithmetic, although Exp10,
- *     Exp and Log10, which they go through, no longer do. So does Log with a base, the quotient of
- *     two logarithms of nine digits each.
+ *     Exp and Log10, which they go through, no longer do.
  *   - Sin, Tan, Asin, Atan, Acos near 1 and Cos near its zeros carry an absolute error of a few
  *     1e-9, from CORDIC, up to about 5e-8 in places. A result near zero loses its digits to it, and
  *     below about 1e-9 even its sign: Sin(1e-12) gives -3.85e-10.
@@ -354,10 +353,11 @@ internal static class TwoIntDecimalMath
 
     internal static TwoIntDecimal Log2(TwoIntDecimal dec) => TwoIntDecimalPrograms.Log2(dec);
 
-    /* Not a program yet: the quotient of two logarithms, each rounded to nine digits, so not within
-     * one unit. */
+    /* Within one unit in the last place too, by the program in DecimalLogarithm, which works both
+     * logarithms out to twelve digits before it divides. The special values are what the quotient of
+     * the two logarithms gives. */
     internal static TwoIntDecimal Log(TwoIntDecimal value, TwoIntDecimal numberBase) =>
-        Log10(value) / Log10(numberBase);
+        TwoIntDecimalPrograms.Log(value, numberBase);
 
     /* Angles. */
     internal static TwoIntDecimal DegToRad(TwoIntDecimal deg) => deg * DEGREES_TO_RADIANS;

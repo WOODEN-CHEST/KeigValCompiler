@@ -4,8 +4,10 @@ using static KeigValCompiler.Datapack.NumberProviders.Providers;
 
 namespace KeigValCompiler.Datapack.DecimalRuntime;
 
-/* Logarithms in base ten, e and two, as programs, each within one unit in the last place, and exact where the
- * exact result has nine digits, as log10(10^n) = n and log2(2^n) = n. A value x = m * 10^(e - 8) above 0 has
+/* Logarithms in base ten, e and two, and in a base given, as programs, each within one unit in the last
+ * place, and exact where the exact result has nine digits, as log10(10^n) = n, log2(2^n) = n and
+ * Log(8, 2) = 3; a base given divides two natural logarithms worked out to twelve digits. A value
+ * x = m * 10^(e - 8) above 0 has
  *     log_b(x) = e log_b(10) + log_b(m / 10^8),   log_b(m / 10^8) = log_b(100 / R) + log_b(1 + u),
  * with the step R and the exact u = D / 10^10 of DecimalTables, and, writing L for log_b(e),
  *     log_b(1 + u) = L u - L u^2 / 2 + L (u^3 / 3 - u^4 / 4 + ... - u^8 / 8),
@@ -80,6 +82,19 @@ internal static class DecimalLogarithm
     private const int RESULT_EXPONENT_OFFSET = MANTISSA_EXPONENT - TOTAL_PLACES;
     private const int HALF_DIGIT = 5;
 
+    /* Log with a base keeps each logarithm to twelve digits: a mantissa of nine, cut off, and the fraction of
+     * its last digit below it in thousandths, as is the correction to the quotient. Where the last of the nine
+     * digits is below the thousandth place of the lowest int, the fraction is worked out from D: there the
+     * value is within 10^-6 of 1, u is x - 1 exactly, ln(x) = u (1 - u/2 + u^2/3), with the next term below
+     * 10^-18 of it, and |u| in the lowest int's units is |D| * 10^7. */
+    private const int FRACTION_SCALE = 1000;
+    private const float THOUSANDS = 1000f;
+    private const float THOUSANDTH = 0.001f;
+    private const int LEAST_SUM_PLACES = 3;
+    private const int REDUCED_LOW_PLACES = 7;
+    private const float NEGATIVE_HALF = -0.5f;
+    private const float THIRD = 1f / 3f;
+
 
     // Internal static methods.
     /* log10(value): 13 commands. */
@@ -94,6 +109,74 @@ internal static class DecimalLogarithm
     internal static ProviderProgram Log2Program(DecimalOperand value, DecimalRegisters result) =>
         BuildLogarithm(BASE_TWO, value, result);
 
+    /* log_base(value) = ln(value) / ln(base): 31 commands. Each natural logarithm is worked out as for Log, to
+     * twelve digits; their mantissas' quotient comes exactly from DecimalBlocks' long division, and the
+     * remainder and both fractions correct it in float, a term of at most about 10^4 in its last digit's
+     * units, so that the result is within one unit. The special values are what the quotient of the two
+     * logarithms would give, as Divide gives it: NaN for an operand which is NaN or negative, for zero or
+     * Infinity both ways, and for 1 both ways; an infinity where the value is zero or Infinity, or the base 1;
+     * and zero where the base is zero or Infinity, or the value 1. */
+    internal static ProviderProgram LogWithBaseProgram(DecimalOperand value, DecimalOperand numberBase,
+        DecimalRegisters result)
+    {
+        ArgumentNullException.ThrowIfNull(value, nameof(value));
+        ArgumentNullException.ThrowIfNull(numberBase, nameof(numberBase));
+        ArgumentNullException.ThrowIfNull(result, nameof(result));
+        Register Correction = new("t.cq");
+        Register RoundedMagnitude = new("t.mr");
+        Register ResultExponent = new("t.ex");
+
+        List<ProgramStep> Steps = new();
+        (IntProvider ValueMantissa, IntProvider ValueFraction, IntProvider ValuePlaces) =
+            BuildTwelveDigits(value, "x", Steps);
+        (IntProvider BaseMantissa, IntProvider BaseFraction, IntProvider BasePlaces) =
+            BuildTwelveDigits(numberBase, "y", Steps);
+
+        /* A logarithm of 0 leaves no mantissa, and its quotient is a special result; the guards keep the
+         * arithmetic from failing on it. */
+        IntProvider Divisor = Max(BaseMantissa, MIN_MANTISSA);
+        LongDivision Division = DivideNineDigits(ValueMantissa, Divisor);
+        Steps.AddRange(Division.Steps);
+        IntProvider Quotient = Division.Quotient;
+
+        /* (Mx + Fx) / (My + Fy) = (Q + R / My)(1 + Fx / Mx) / (1 + Fy / My), whose part past Q is kept in
+         * thousandths of Q's last digit. */
+        FloatProvider RemainderPart = FloatDiv(FromInt(Division.Remainder), FromInt(Divisor));
+        FloatProvider ValueShare = FloatDiv(FloatMul(FromInt(ValueFraction), THOUSANDTH),
+            FromInt(Max(ValueMantissa, MIN_MANTISSA)));
+        FloatProvider BaseShare = FloatDiv(FloatMul(FromInt(BaseFraction), THOUSANDTH), FromInt(Divisor));
+        FloatProvider Past = FloatAdd(RemainderPart, FloatDiv(FloatMul(FloatAdd(FromInt(Quotient),
+            RemainderPart), FloatSub(ValueShare, BaseShare)), FloatAdd(1f, BaseShare)));
+        Steps.Add(Assign(Correction, FromFloat(FloatFloor(FloatAdd(FloatMul(Past, THOUSANDS), HALF)))));
+        IntProvider PastThousandths = Score(Correction);
+
+        /* Rounded at Q's last digit, or a digit up or down where the correction takes the quotient into the
+         * next decade or the one before. */
+        IntProvider Floored = Add(Quotient, FloorDiv(PastThousandths, FRACTION_SCALE));
+        ProviderPredicate IsNextDecade = IsAtLeast(Floored, MANTISSA_LIMIT);
+        ProviderPredicate IsDecadeBefore = IsBelow(Floored, MIN_MANTISSA);
+        Steps.Add(Assign(RoundedMagnitude, If(IsNextDecade, Div(Add(Floored, HALF_DIGIT), 10),
+            If(IsDecadeBefore, Add(Mul(Quotient, 10), FloorDiv(Add(PastThousandths, FRACTION_SCALE / 20),
+                FRACTION_SCALE / 10)), Add(Quotient, FloorDiv(Add(PastThousandths, FRACTION_SCALE / 2),
+                FRACTION_SCALE))))));
+        /* Each logarithm's exponent is its place - 9, so the quotient's is the places' difference, less one
+         * where the value's mantissa is the smaller. */
+        Steps.Add(Assign(ResultExponent, Add(Sub(ValuePlaces, BasePlaces), OneIf(IsNextDecade),
+            Negate(OneIf(IsDecadeBefore)), Negate(OneIf(Not(Division.IsNumeratorLarger))))));
+
+        IntProvider ResultSign = Mul(GetSign(value), GetSign(numberBase));
+        Steps.AddRange(Assemble(new[]
+        {
+            ReturnNaN(AnyOf(IsUndefined(value), IsUndefined(numberBase),
+                AllOf(IsInfinite(value), IsInfinite(numberBase)), AllOf(IsOne(value), IsOne(numberBase)))),
+            ReturnInfinity(IsInfinite(value), ResultSign),
+            ReturnZero(IsInfinite(numberBase)),
+            ReturnInfinity(IsOne(numberBase), ResultSign),
+            ReturnZero(IsOne(value))
+        }, ResultSign, Score(RoundedMagnitude), Score(ResultExponent), result));
+        return new("log with a base", Steps);
+    }
+
 
     // Private static methods.
     /* The logarithm in the base given. NaN and the negative values, -Infinity among them, give NaN, zero gives
@@ -103,15 +186,49 @@ internal static class DecimalLogarithm
     {
         ArgumentNullException.ThrowIfNull(value, nameof(value));
         ArgumentNullException.ThrowIfNull(result, nameof(result));
-        Register Difference = new("t.d");
-        Register Whole = new("t.w");
-        Register SquareHigh = new("t.qh");
-        Register LargeHigh = new("t.q");
-        Register LowSum = new("t.c");
-        Register MiddleSum = new("t.b");
-        Register HighSum = new("t.a");
         Register Scale = new("t.j");
         Register RoundedMagnitude = new("t.mr");
+        List<ProgramStep> Steps = new();
+        LogarithmSum Sum = BuildSum(logBase, value, "t", Steps);
+        Steps.Add(Assign(Scale, BuildScale(Sum)));
+        IntProvider Places = Score(Scale);
+
+        /* The sum rounded to nine digits at that place, half up, which for a magnitude is half away from
+         * zero. */
+        IntProvider HighPlaces = Sub(Places, MANTISSA_DIGIT_COUNT);
+        IntProvider FromHigh = Add(Mul(Sum.High, Pow(10, Sub(TOTAL_PLACES, Places))),
+            Div(Sum.Middle, Pow(10, HighPlaces)), OneIf(IsAtLeast(Mod(Sum.Middle, Pow(10, HighPlaces)),
+                Mul(HALF_DIGIT, Pow(10, Sub(HighPlaces, 1))))));
+        IntProvider FromMiddle = Add(Sum.Middle, OneIf(IsAtLeast(Sum.Low, MANTISSA_LIMIT / 2)));
+        IntProvider FromLow = Add(Mul(Sum.Middle, Pow(10, Sub(MANTISSA_DIGIT_COUNT, Places))),
+            Div(Sum.Low, Pow(10, Places)),
+            OneIf(IsAtLeast(Mul(Mod(Sum.Low, Pow(10, Places)), 2), Pow(10, Places))));
+        Steps.Add(Assign(RoundedMagnitude, If(IsAbove(Places, MANTISSA_DIGIT_COUNT), FromHigh,
+            If(IsEqual(Places, MANTISSA_DIGIT_COUNT), FromMiddle, FromLow))));
+
+        IntProvider ResultExponent = Add(Places, logBase.UnitOffset + RESULT_EXPONENT_OFFSET);
+        Steps.AddRange(Assemble(new[]
+        {
+            ReturnNaN(IsUndefined(value)),
+            ReturnInfinity(IsZero(value), -1),
+            ReturnInfinity(IsInfinity(value), 1)
+        }, If(IsBelow(value.Exponent, 0), -1, 1), Score(RoundedMagnitude), ResultExponent, result));
+        return new(logBase.Name, Steps);
+    }
+
+    /* The steps which sum the magnitude of a value's logarithm in three ints, in the registers named after the
+     * prefix given, and those ints. The table's index is assigned first and read last by the middle int's
+     * step. */
+    private static LogarithmSum BuildSum(LogarithmBase logBase, DecimalOperand value, string prefix,
+        List<ProgramStep> steps)
+    {
+        Register Difference = new(prefix + ".d");
+        Register Whole = new(prefix + ".w");
+        Register SquareHigh = new(prefix + ".qh");
+        Register LargeHigh = new(prefix + ".q");
+        Register LowSum = new(prefix + ".c");
+        Register MiddleSum = new(prefix + ".b");
+        Register HighSum = new(prefix + ".a");
         bool IsWholeExact = logBase.UnitOffset == 0;
 
         /* Kept to a mantissa of nine digits and an exponent of the usable range, so that a special value cannot
@@ -124,13 +241,10 @@ internal static class DecimalLogarithm
         IntProvider WholeCount = If(IsBelowOne, Sub(-1, Exponent), Exponent);
 
         IntProvider Tenth = Div(Mantissa, 10);
-        List<ProgramStep> Steps = new()
-        {
-            Assign(DecimalTables.INDEX, Sub(Div(Add(STEP_NUMERATOR, Div(Tenth, 2)), Tenth),
-                DecimalTables.LOGARITHM_FIRST_STEP))
-        };
+        steps.Add(Assign(DecimalTables.INDEX, Sub(Div(Add(STEP_NUMERATOR, Div(Tenth, 2)), Tenth),
+            DecimalTables.LOGARITHM_FIRST_STEP)));
         IntProvider Step = Add(Score(DecimalTables.INDEX), DecimalTables.LOGARITHM_FIRST_STEP);
-        Steps.Add(Assign(Difference, Add(Mul(Sub(Mul(Div(Mantissa, MANTISSA_SPLIT), Step), REDUCED_HIGH),
+        steps.Add(Assign(Difference, Add(Mul(Sub(Mul(Div(Mantissa, MANTISSA_SPLIT), Step), REDUCED_HIGH),
             MANTISSA_SPLIT), Mul(Mod(Mantissa, MANTISSA_SPLIT), Step))));
         IntProvider D = Score(Difference);
         IntProvider Magnitude = Abs(D);
@@ -139,13 +253,13 @@ internal static class DecimalLogarithm
         if (!IsWholeExact)
         {
             /* Kept, since the product with log_b(10) reads each of its limbs three times. */
-            Steps.Add(Assign(Whole, WholeCount));
+            steps.Add(Assign(Whole, WholeCount));
             WholeCount = Score(Whole);
         }
 
-        (IntProvider SlopeHigh, IntProvider SlopeLow) = GetSlopeProduct(logBase, Magnitude, Steps);
+        (IntProvider SlopeHigh, IntProvider SlopeLow) = GetSlopeProduct(logBase, Magnitude, prefix, steps);
         LimbProduct Square = Product(SlopeHigh, Magnitude);
-        Steps.Add(Assign(SquareHigh, Square.High));
+        steps.Add(Assign(SquareHigh, Square.High));
         IntProvider QH = Score(SquareHigh);
 
         /* The exact parts of P and Q below the middle int, which may reach past it either way. */
@@ -179,10 +293,10 @@ internal static class DecimalLogarithm
         }
         /* The middle int's part is kept, since the two commands after this one read it. */
         FloatProvider Large = FloatAdd(LargeTerms.ToArray());
-        Steps.Add(Assign(LargeHigh,
+        steps.Add(Assign(LargeHigh,
             FromFloat(FloatFloor(FloatAdd(FloatMul(Large, MIDDLE_UNITS_PER_LOW), HALF)))));
         FloatProvider LargeLow = FloatSub(Large, FloatMul(FromInt(Score(LargeHigh)), LOW_UNITS_PER_MIDDLE));
-        Steps.Add(Assign(LowSum, Add(FloorMod(ExactLow, MANTISSA_LIMIT),
+        steps.Add(Assign(LowSum, Add(FloorMod(ExactLow, MANTISSA_LIMIT),
             FromFloat(FloatFloor(FloatAdd(Small, LargeLow, HALF))))));
 
         /* The middle int, with everything carried into it. */
@@ -201,52 +315,80 @@ internal static class DecimalLogarithm
             MiddleTerms.Add(FromFloat(FloatFloor(FloatAdd(FloatMul(FromInt(Div(WholeCount, WHOLE_SPLIT)),
                 logBase.ScaleRest, WHOLE_SPLIT_SCALE), HALF))));
         }
-        Steps.Add(Assign(MiddleSum, Add(MiddleTerms.ToArray())));
-        Steps.Add(Assign(HighSum, Add(WholeHigh, FloorDiv(Score(MiddleSum), MANTISSA_LIMIT))));
-        IntProvider High = Score(HighSum);
-        IntProvider Middle = FloorMod(Score(MiddleSum), MANTISSA_LIMIT);
-        IntProvider Low = FloorMod(Score(LowSum), MANTISSA_LIMIT);
+        steps.Add(Assign(MiddleSum, Add(MiddleTerms.ToArray())));
+        steps.Add(Assign(HighSum, Add(WholeHigh, FloorDiv(Score(MiddleSum), MANTISSA_LIMIT))));
+        return new(Score(HighSum), FloorMod(Score(MiddleSum), MANTISSA_LIMIT),
+            FloorMod(Score(LowSum), MANTISSA_LIMIT), D);
+    }
 
-        /* The place of the result's last digit, as a power of ten of the lowest int's unit: nine more than the
-         * highest int's digits, or the middle int's digits, or none below the middle int's unit. */
-        Steps.Add(Assign(Scale, If(IsAtLeast(High, 1),
-            ByDigits(High, Digits => MANTISSA_DIGIT_COUNT + Digits),
-            If(IsAtLeast(Middle, 1), ByDigits(Middle, Digits => Digits), 0))));
+    /* The place of the last of nine digits of a sum, as a power of ten of the lowest int's unit: nine more than
+     * the highest int's digits, or the middle int's digits, or none below the middle int's unit. */
+    private static IntProvider BuildScale(LogarithmSum sum)
+    {
+        return If(IsAtLeast(sum.High, 1), ByDigits(sum.High, Digits => MANTISSA_DIGIT_COUNT + Digits),
+            If(IsAtLeast(sum.Middle, 1), ByDigits(sum.Middle, Digits => Digits), 0));
+    }
+
+    /* A value's natural logarithm to twelve digits: the steps which work out its mantissa M, nine digits cut
+     * off, the fraction of M's last digit below it, in thousandths, and the place of M's last digit, in
+     * registers named after the prefix given, and those three. */
+    private static (IntProvider Mantissa, IntProvider Fraction, IntProvider Places) BuildTwelveDigits(
+        DecimalOperand value, string prefix, List<ProgramStep> steps)
+    {
+        Register Scale = new(prefix + ".j");
+        Register Mantissa = new(prefix + ".m");
+        Register Fraction = new(prefix + ".f");
+        LogarithmSum Sum = BuildSum(BASE_E, value, prefix, steps);
+        steps.Add(Assign(Scale, BuildScale(Sum)));
         IntProvider Places = Score(Scale);
 
-        /* The sum rounded to nine digits at that place, half up, which for a magnitude is half away from
-         * zero. */
         IntProvider HighPlaces = Sub(Places, MANTISSA_DIGIT_COUNT);
-        IntProvider FromHigh = Add(Mul(High, Pow(10, Sub(TOTAL_PLACES, Places))),
-            Div(Middle, Pow(10, HighPlaces)),
-            OneIf(IsAtLeast(Mod(Middle, Pow(10, HighPlaces)), Mul(HALF_DIGIT, Pow(10, Sub(HighPlaces, 1))))));
-        IntProvider FromMiddle = Add(Middle, OneIf(IsAtLeast(Low, MANTISSA_LIMIT / 2)));
-        IntProvider FromLow = Add(Mul(Middle, Pow(10, Sub(MANTISSA_DIGIT_COUNT, Places))),
-            Div(Low, Pow(10, Places)), OneIf(IsAtLeast(Mul(Mod(Low, Pow(10, Places)), 2), Pow(10, Places))));
-        Steps.Add(Assign(RoundedMagnitude, If(IsAbove(Places, MANTISSA_DIGIT_COUNT), FromHigh,
-            If(IsEqual(Places, MANTISSA_DIGIT_COUNT), FromMiddle, FromLow))));
+        ProviderPredicate IsInHigh = IsAbove(Places, MANTISSA_DIGIT_COUNT);
+        steps.Add(Assign(Mantissa, If(IsInHigh,
+            Add(Mul(Sum.High, Pow(10, Sub(TOTAL_PLACES, Places))), Div(Sum.Middle, Pow(10, HighPlaces))),
+            Add(Mul(Sum.Middle, Pow(10, Sub(MANTISSA_DIGIT_COUNT, Places))), Div(Sum.Low, Pow(10, Places))))));
+        IntProvider M = Score(Mantissa);
 
-        IntProvider ResultExponent = Add(Places, logBase.UnitOffset + RESULT_EXPONENT_OFFSET);
-        Steps.AddRange(Assemble(new[]
-        {
-            ReturnNaN(AnyOf(IsNaN(value), IsNegative(value))),
-            ReturnInfinity(IsZero(value), -1),
-            ReturnInfinity(IsInfinity(value), 1)
-        }, ResultSign, Score(RoundedMagnitude), ResultExponent, result));
-        return new(logBase.Name, Steps);
+        /* The digits below M's, or, below the lowest int's thousandths,
+         * |D| 10^(7 - j) (1 - u/2 + u^2/3) - M. */
+        FloatProvider U = FloatMul(FromInt(Sum.Difference), REDUCED_UNIT);
+        IntProvider Reduced = Mul(Abs(Sum.Difference), Pow(10, Sub(REDUCED_LOW_PLACES, Places)));
+        FloatProvider Below = FloatIf(IsInHigh, FloatAdd(FloatDiv(FromInt(Mod(Sum.Middle, Pow(10, HighPlaces))),
+            FromInt(Pow(10, HighPlaces))), FloatMul(FloatDiv(FromInt(Sum.Low), FromInt(Pow(10, HighPlaces))),
+            MIDDLE_UNITS_PER_LOW)),
+            FloatIf(IsAtLeast(Places, LEAST_SUM_PLACES),
+                FloatDiv(FromInt(Mod(Sum.Low, Pow(10, Places))), FromInt(Pow(10, Places))),
+                FloatAdd(FromInt(Sub(Reduced, M)),
+                    FloatMul(FromInt(Reduced), U, FloatAdd(NEGATIVE_HALF, FloatMul(U, THIRD))))));
+        steps.Add(Assign(Fraction, FromFloat(FloatFloor(FloatAdd(FloatMul(Below, THOUSANDS), HALF)))));
+        return (M, Score(Fraction), Places);
     }
+
+    /* Classifying a logarithm's operand: NaN or negative, where it has none; zero or Infinity, where it is
+     * infinite; 1, where it is 0; and its sign, which is the exponent's but for zero's -Infinity. */
+    private static ProviderPredicate IsUndefined(DecimalOperand value) =>
+        AnyOf(IsNaN(value), IsNegative(value));
+
+    private static ProviderPredicate IsInfinite(DecimalOperand value) =>
+        AnyOf(IsZero(value), IsInfinity(value));
+
+    private static ProviderPredicate IsOne(DecimalOperand value) =>
+        AllOf(IsEqual(value.Mantissa, MIN_MANTISSA), IsEqual(value.Exponent, 0));
+
+    private static IntProvider GetSign(DecimalOperand value) =>
+        If(AnyOf(IsZero(value), IsBelow(value.Exponent, 0)), -1, 1);
 
     /* PH and PL, SlopeHigh |D| = PH 10^9 + PL, kept for ten and two, since each is read several times; for e,
      * whose slope is 10^8, they are |D| / 10 and the digit left over, which need no product. */
     private static (IntProvider High, IntProvider Low) GetSlopeProduct(LogarithmBase logBase,
-        IntProvider magnitude, List<ProgramStep> steps)
+        IntProvider magnitude, string prefix, List<ProgramStep> steps)
     {
         if (logBase.SlopeHigh == UNIT_SLOPE)
         {
             return (Div(magnitude, SLOPE_SPLIT), Mul(Mod(magnitude, SLOPE_SPLIT), SLOPE_LOW_UNIT));
         }
-        Register SlopeHigh = new("t.ph");
-        Register SlopeLow = new("t.pl");
+        Register SlopeHigh = new(prefix + ".ph");
+        Register SlopeLow = new(prefix + ".pl");
         LimbProduct Slope = Product(magnitude, logBase.SlopeHigh);
         steps.Add(Assign(SlopeHigh, Slope.High));
         steps.Add(Assign(SlopeLow, Slope.Low));

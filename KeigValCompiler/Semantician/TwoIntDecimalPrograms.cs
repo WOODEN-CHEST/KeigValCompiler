@@ -48,6 +48,8 @@ internal static class TwoIntDecimalPrograms
     private static readonly ProviderProgram LOG10 = DecimalLogarithm.Log10Program(FIRST.ToOperand(), RESULT);
     private static readonly ProviderProgram LOG = DecimalLogarithm.LogProgram(FIRST.ToOperand(), RESULT);
     private static readonly ProviderProgram LOG2 = DecimalLogarithm.Log2Program(FIRST.ToOperand(), RESULT);
+    private static readonly ProviderProgram LOG_WITH_BASE = DecimalLogarithm.LogWithBaseProgram(FIRST.ToOperand(),
+        SECOND.ToOperand(), RESULT);
 
     /* Rounding. */
     private static readonly ProviderProgram TRUNCATE = DecimalRounding.RoundProgram(FIRST.ToOperand(),
@@ -128,6 +130,9 @@ internal static class TwoIntDecimalPrograms
     internal static TwoIntDecimal Log(TwoIntDecimal value) => RunForDecimal(LOG, Bind(value));
 
     internal static TwoIntDecimal Log2(TwoIntDecimal value) => RunForDecimal(LOG2, Bind(value));
+
+    internal static TwoIntDecimal Log(TwoIntDecimal value, TwoIntDecimal numberBase) =>
+        RunForDecimal(LOG_WITH_BASE, Bind(value, numberBase));
 
     /* Rounding. */
     internal static TwoIntDecimal Round(TwoIntDecimal value, DecimalRoundingMode mode)

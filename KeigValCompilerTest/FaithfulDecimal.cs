@@ -42,6 +42,23 @@ internal static class FaithfulDecimal
     internal static FaithfulRange Log2((int Mantissa, int Exponent) value) =>
         Logarithm(value, HighPrecision.LN_2);
 
+    /* log_base(value), ln(value) / ln(base), whose special values are what Divide gives the two logarithms. */
+    internal static FaithfulRange LogWithBase((int Mantissa, int Exponent) value,
+        (int Mantissa, int Exponent) numberBase)
+    {
+        (int Mantissa, int Exponent)? SpecialValue = GetSpecialLogarithm(value);
+        (int Mantissa, int Exponent)? SpecialBase = GetSpecialLogarithm(numberBase);
+        if ((SpecialValue != null) || (SpecialBase != null))
+        {
+            return Both(ExactDecimal.Divide(SpecialValue ?? GetSignOfLogarithm(value),
+                SpecialBase ?? GetSignOfLogarithm(numberBase)));
+        }
+        BigInteger ValueLogarithm = GetNaturalLogarithm(value);
+        BigInteger BaseLogarithm = GetNaturalLogarithm(numberBase);
+        return Around(HighPrecision.FromFraction((BaseLogarithm.Sign < 0) ? -ValueLogarithm : ValueLogarithm,
+            BigInteger.Abs(BaseLogarithm)));
+    }
+
 
     // Private static methods.
     /* Ten raised to the power, or to the power over ln 10. Past an exponent of nine for ten, or ten for e, the
@@ -80,8 +97,7 @@ internal static class FaithfulDecimal
     }
 
     /* The logarithm of a value in the base whose natural logarithm is given. NaN and the negative values give
-     * NaN, zero gives -Infinity and Infinity gives Infinity. A result below 0 has its neighbours by magnitude:
-     * Lower is the one nearer zero. */
+     * NaN, zero gives -Infinity and Infinity gives Infinity. */
     private static FaithfulRange Logarithm((int Mantissa, int Exponent) value, BigInteger baseLogarithm)
     {
         if (ExactDecimal.IsNaN(value) || ExactDecimal.IsNegative(value))
@@ -97,10 +113,40 @@ internal static class FaithfulDecimal
             return Both(ExactDecimal.Infinity(false));
         }
 
+        return Around(HighPrecision.FromFraction(GetNaturalLogarithm(value), baseLogarithm));
+    }
+
+    /* ln of a value above 0. */
+    private static BigInteger GetNaturalLogarithm((int Mantissa, int Exponent) value)
+    {
         BigInteger Mantissa = value.Mantissa * BigInteger.Pow(10, HighPrecision.DIGITS - MANTISSA_EXPONENT);
-        BigInteger NaturalLogarithm = HighPrecision.Ln(Mantissa) + (value.Exponent * HighPrecision.LN_10);
-        BigInteger Exact = HighPrecision.FromFraction(NaturalLogarithm, baseLogarithm);
-        BigInteger Magnitude = BigInteger.Abs(Exact);
+        return HighPrecision.Ln(Mantissa) + (value.Exponent * HighPrecision.LN_10);
+    }
+
+    /* A logarithm's special value, NaN for NaN or a negative value, -Infinity for zero, Infinity for Infinity
+     * and 0 for 1, or null for any other value. */
+    private static (int Mantissa, int Exponent)? GetSpecialLogarithm((int Mantissa, int Exponent) value)
+    {
+        if (ExactDecimal.IsNaN(value) || ExactDecimal.IsNegative(value))
+        {
+            return ExactDecimal.NAN;
+        }
+        if (ExactDecimal.IsZero(value) || ExactDecimal.IsInfinity(value))
+        {
+            return ExactDecimal.Infinity(ExactDecimal.IsZero(value));
+        }
+        return (value == (TwoIntDecimal.MIN_MANTISSA, 0)) ? ExactDecimal.ZERO : null;
+    }
+
+    /* A finite value of the same sign as the logarithm of a value above 0 and other than 1. */
+    private static (int Mantissa, int Exponent) GetSignOfLogarithm((int Mantissa, int Exponent) value) =>
+        ((value.Exponent < 0) ? -TwoIntDecimal.MIN_MANTISSA : TwoIntDecimal.MIN_MANTISSA, 0);
+
+    /* The two nine digit decimals either side of an exact value, by magnitude, Lower being the one nearer zero,
+     * or the one where the exact value is one. */
+    private static FaithfulRange Around(BigInteger exact)
+    {
+        BigInteger Magnitude = BigInteger.Abs(exact);
         if (Magnitude < BigInteger.Pow(10, HighPrecision.DIGITS - EXACT_PLACES))
         {
             return Both(ExactDecimal.ZERO);
@@ -122,7 +168,7 @@ internal static class FaithfulDecimal
             Rest = BigInteger.Zero;
         }
 
-        int Sign = Exact.Sign;
+        int Sign = exact.Sign;
         (int, int) Lower = Signed(Saturate(Below, Exponent), Sign);
         (int, int) Upper = Rest.IsZero ? Lower : Signed(Saturate(Below + 1, Exponent), Sign);
         return new(Lower, Upper, Rest.IsZero ? 0 : ((double)Rest / (double)Unit));
