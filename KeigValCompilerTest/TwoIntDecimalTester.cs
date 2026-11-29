@@ -8,14 +8,14 @@ namespace KeigValCompilerTest;
 /* Checks TwoIntDecimal, the specification of the runtime's decimal arithmetic, whose operations run as decimal
  * programs of number providers, against ExactDecimal's exact arithmetic: every operation on random operands and
  * on every pair of special and extreme values, correctly rounded half away from zero where it rounds and exact
- * where it does not, and Cbrt, RootN, Pow, Exp10, Exp and the logarithms against FaithfulDecimal's values to
- * sixty digits, which they have to lie within 0.5001 units of for Cbrt, 0.7 for Log10, Log and Log2 and 0.75
- * for the others, and match where they are exact. A program that fails a command or swallows an error makes
- * TwoIntDecimal throw, which counts as a failure, so every case also checks that. Then the cases the rewrite on
- * providers fixed, the number of commands each program takes, and, as before, the remainder across every
- * difference of exponents the format allows, which values are odd integers, the sign Pow gives a negative
- * base, and that multiplying by a power of ten saturates however far out of range it goes. Random operands come
- * from a fixed seed, so that a failure repeats. */
+ * where it does not, and Cbrt, RootN, Pow, Exp10, Exp, the logarithms, Sin, Cos and Tan against
+ * FaithfulDecimal's values to sixty digits, which they have to lie within 0.5001 units of for Cbrt, 0.7 for
+ * Log10, Log and Log2, 0.8 for Sin, Cos and Tan and 0.75 for the others, and match where they are exact. A
+ * program that fails a command or swallows an error makes TwoIntDecimal throw, which counts as a failure, so
+ * every case also checks that. Then the cases the rewrite on providers fixed, the number of commands each
+ * program takes, and, as before, the remainder across every difference of exponents the format allows, which
+ * values are odd integers, the sign Pow gives a negative base, and that multiplying by a power of ten saturates
+ * however far out of range it goes. Random operands come from a fixed seed, so that a failure repeats. */
 internal class TwoIntDecimalTester : ICodeTester
 {
     // Static fields.
@@ -45,6 +45,7 @@ internal class TwoIntDecimalTester : ICodeTester
     private const int CUBE_ROOT_SEED = RANDOM_SEED + 5;
     private const int ROOT_SEED = RANDOM_SEED + 6;
     private const int POWER_SEED = RANDOM_SEED + 7;
+    private const int TRIGONOMETRY_SEED = RANDOM_SEED + 9;
 
     /* How far from the exact value, in units of the last digit, ten's and e's powers may lie: the 0.69
      * measured on 300,000 cases of each on 2026-11-28, and a little more, so that a change which loses
@@ -67,6 +68,16 @@ internal class TwoIntDecimalTester : ICodeTester
 
     /* And for Pow: 0.67, measured on 300,000 cases on 2026-11-29, and a little more. */
     private const double MAX_POWER_ERROR = 0.75;
+
+    /* And for Sin, Cos and Tan: 0.72, 0.75 and 0.74, measured on 1,000,000 cases each, and a little more. */
+    private const double MAX_TRIGONOMETRIC_ERROR = 0.8;
+
+    /* An angle's quarter turns, at most those of the largest angle below 10^9, and those of the two whose
+     * reduced angles lie nearest 0: 534,483,448, the nearest for its quarter turns, and 65,740,890.9, the
+     * nearest of all. pi/4 in units of 10^-9. */
+    private const int MOST_QUARTER_TURNS = 636_619_772;
+    private static readonly int[] WORST_QUARTER_TURNS = { 340_262_731, 41_851_951 };
+    private const int QUARTER_PI_UNITS = 785_398_163;
 
     /* The sixty-fourths an exponential's tables step by, in units of 10^-9, and the mantissas near the end of
      * ten's range, at an exponent of eight, and of e's, at an exponent of nine. */
@@ -463,6 +474,49 @@ internal class TwoIntDecimalTester : ICodeTester
         return (Value, TwoIntDecimal.FromComponents(generator.NextMantissa(), PowerExponent));
     }
 
+    /* Angles weighted towards what breaks a sine: the decimals nearest a whole or a half number of quarter
+     * turns, and those either side, where a result or its cofunction is near 0 or the quarter turns may be
+     * either, the two worst among them; either side of halfway between two of the tables' steps, where the rest
+     * of the reduced angle is largest, and of pi/4; angles either side of 10^-5; the top of the range; and any
+     * angle. */
+    private static TwoIntDecimal NextAngle(DecimalGenerator generator)
+    {
+        int Choice = generator.Next(0, 100);
+        int Sign = (generator.Next(0, 2) == 0) ? 1 : -1;
+        if (Choice < 30)
+        {
+            int Turns = generator.Next(0, 10) switch
+            {
+                0 => WORST_QUARTER_TURNS[generator.Next(0, WORST_QUARTER_TURNS.Length)],
+                1 or 2 => generator.Next(1, 100),
+                3 or 4 => generator.Next(1, 100_000),
+                5 or 6 => generator.Next(1, 10_000_000),
+                _ => generator.Next(1, MOST_QUARTER_TURNS)
+            };
+            BigInteger HalfPi = HighPrecision.PI / 2;
+            BigInteger Angle = (Turns * HalfPi)
+                + ((generator.Next(0, 4) == 0) ? (HalfPi / 2) : BigInteger.Zero);
+            TwoIntDecimal Nearest = NearestDecimal(Angle);
+            return TwoIntDecimal.FromComponents(Sign * (Nearest.Mantissa + generator.Next(-1, 2)),
+                Nearest.Exponent);
+        }
+        if (Choice < 45)
+        {
+            int Units = (generator.Next(0, 3) == 0) ? QUARTER_PI_UNITS
+                : (generator.Next(0, DecimalTables.SINES.Count) * DecimalTables.TRIGONOMETRY_STEP)
+                    + (DecimalTables.TRIGONOMETRY_STEP / 2);
+            return TwoIntDecimal.FromComponents(Sign * (Units + generator.Next(-20, 21)), -1);
+        }
+        int Exponent = Choice switch
+        {
+            < 55 => generator.Next(-8, -3),
+            < 62 => TwoIntDecimal.MANTISSA_EXPONENT,
+            < 70 => generator.Next(-12, 9),
+            _ => generator.Next(-5, 9)
+        };
+        return TwoIntDecimal.FromComponents(Sign * Math.Abs(generator.NextMantissa()), Exponent);
+    }
+
     /* Random checks. */
     private static FailedTestResult? CheckRandomSums(DecimalGenerator generator)
     {
@@ -712,6 +766,24 @@ internal class TwoIntDecimalTester : ICodeTester
             : TwoIntDecimal.FromComponents(TwoIntDecimal.MANTISSA_LIMIT - Offset, -1);
     }
 
+    /* The sine, cosine and tangent of angles as NextAngle weights them, within one unit in the last place. */
+    private static FailedTestResult? CheckRandomTrigonometry(DecimalGenerator generator)
+    {
+        List<string> Mismatches = new();
+        for (int Index = 0; Index < RANDOM_APPROXIMATION_COUNT; Index++)
+        {
+            TwoIntDecimal Angle = NextAngle(generator);
+            ExpectFaithful(Mismatches, () => $"the sine of {Describe(Angle)}",
+                () => TwoIntDecimalMath.Sin(Angle), FaithfulDecimal.Sin(Parts(Angle)), MAX_TRIGONOMETRIC_ERROR);
+            ExpectFaithful(Mismatches, () => $"the cosine of {Describe(Angle)}",
+                () => TwoIntDecimalMath.Cos(Angle), FaithfulDecimal.Cos(Parts(Angle)), MAX_TRIGONOMETRIC_ERROR);
+            ExpectFaithful(Mismatches, () => $"the tangent of {Describe(Angle)}",
+                () => TwoIntDecimalMath.Tan(Angle), FaithfulDecimal.Tan(Parts(Angle)), MAX_TRIGONOMETRIC_ERROR);
+        }
+        return CreateResult("random sines, cosines and tangents, within 0.8 units in the last place",
+            Mismatches);
+    }
+
     /* Values with a few digits after the point, exact halves and whole numbers give or take one unit, among
      * random values, in every mode. */
     private static FailedTestResult? CheckRandomRounding(DecimalGenerator generator)
@@ -901,6 +973,12 @@ internal class TwoIntDecimalTester : ICodeTester
                 FaithfulDecimal.Log(Parts(Left)), MAX_LOGARITHM_ERROR);
             ExpectFaithful(Mismatches, () => $"log2 of {Describe(Left)}", () => TwoIntDecimalMath.Log2(Left),
                 FaithfulDecimal.Log2(Parts(Left)), MAX_LOGARITHM_ERROR);
+            ExpectFaithful(Mismatches, () => $"the sine of {Describe(Left)}", () => TwoIntDecimalMath.Sin(Left),
+                FaithfulDecimal.Sin(Parts(Left)), MAX_TRIGONOMETRIC_ERROR);
+            ExpectFaithful(Mismatches, () => $"the cosine of {Describe(Left)}",
+                () => TwoIntDecimalMath.Cos(Left), FaithfulDecimal.Cos(Parts(Left)), MAX_TRIGONOMETRIC_ERROR);
+            ExpectFaithful(Mismatches, () => $"the tangent of {Describe(Left)}",
+                () => TwoIntDecimalMath.Tan(Left), FaithfulDecimal.Tan(Parts(Left)), MAX_TRIGONOMETRIC_ERROR);
             Expect(Mismatches, () => $"Floor({Describe(Left)})", () => TwoIntDecimal.Floor(Left),
                 ExactDecimal.Round(Parts(Left), DecimalRoundingMode.Down));
             Expect(Mismatches, () => $"Ceil({Describe(Left)})", () => TwoIntDecimal.Ceil(Left),
@@ -967,7 +1045,10 @@ internal class TwoIntDecimalTester : ICodeTester
             (DecimalLogarithm.Log10Program(A, Result), 13),
             (DecimalLogarithm.LogProgram(A, Result), 12),
             (DecimalLogarithm.Log2Program(A, Result), 14),
-            (DecimalLogarithm.LogWithBaseProgram(A, B, Result), 31)
+            (DecimalLogarithm.LogWithBaseProgram(A, B, Result), 31),
+            (DecimalTrigonometry.SinProgram(A, Result), 17),
+            (DecimalTrigonometry.CosProgram(A, Result), 17),
+            (DecimalTrigonometry.TanProgram(A, Result), 28)
         };
         List<string> Mismatches = new();
         foreach ((ProviderProgram Program, int CommandCount) in Programs)
@@ -1093,6 +1174,11 @@ internal class TwoIntDecimalTester : ICodeTester
             $"got {Actual} {Describe(Actual)}");
     }
 
+    /* A sine, cosine or tangent, with the angle and the result expected written as text. */
+    private static FailedTestResult? CheckTrigonometric(string function,
+        Func<TwoIntDecimal, TwoIntDecimal> operation, string radians, string expected) =>
+        CheckValue($"{function}({radians})", () => operation(TwoIntDecimal.Parse(radians)), expected);
+
     /* Ten to a power, with the power and the result expected written as text. */
     private static FailedTestResult? CheckExp10(string power, string expected)
     {
@@ -1105,6 +1191,15 @@ internal class TwoIntDecimalTester : ICodeTester
     }
 
     /* Helpers. */
+    /* The decimal of nine digits nearest a value above 0 in HighPrecision's fixed point, halves up. */
+    private static TwoIntDecimal NearestDecimal(BigInteger value)
+    {
+        int Digits = value.ToString().Length;
+        BigInteger Unit = BigInteger.Pow(10, Digits - TwoIntDecimal.MANTISSA_DIGIT_COUNT);
+        return TwoIntDecimal.FromComponents((int)((value + (Unit / 2)) / Unit),
+            Digits - HighPrecision.DIGITS - 1);
+    }
+
     /* A random value of nine significant digits and either sign, at the exponent given. */
     private static TwoIntDecimal CreateRandom(Random generator, int exponent)
     {
@@ -1164,6 +1259,7 @@ internal class TwoIntDecimalTester : ICodeTester
             CheckRandomLogarithms(new DecimalGenerator(LOGARITHM_SEED)),
             CheckRandomLogarithmsWithBase(new DecimalGenerator(LOGARITHM_WITH_BASE_SEED)),
             CheckLogarithmsWithBaseNearOne(new DecimalGenerator(LOGARITHM_WITH_BASE_SEED + 1)),
+            CheckRandomTrigonometry(new DecimalGenerator(TRIGONOMETRY_SEED)),
             CheckSpecialValues(),
             CheckProgramSizes(),
             /* Cancellation one exponent apart, which can drop up to nine decades below the larger operand. The
@@ -1324,7 +1420,31 @@ internal class TwoIntDecimalTester : ICodeTester
             CheckScale("1", int.MinValue, "0"),
             CheckScale("1e-999999999", -1, "0"),
             CheckExp10("2000000000", "Infinity"),
-            CheckExp10("-2000000000", "0")
+            CheckExp10("-2000000000", "0"),
+            /* A result near 0 keeps every digit, however large the angle: below 10^-5 an angle is its own sine
+             * and tangent, and the angles whose reduced angles lie nearest 0 keep all of them. Cos(534483448)
+             * lies 0.04 units from halfway, which a reduction off by 4e-20 would turn. */
+            CheckTrigonometric("Sin", TwoIntDecimalMath.Sin, "1e-12", "1e-12"),
+            CheckTrigonometric("Cos", TwoIntDecimalMath.Cos, "1e-12", "1"),
+            CheckTrigonometric("Tan", TwoIntDecimalMath.Tan, "1e-12", "1e-12"),
+            CheckTrigonometric("Sin", TwoIntDecimalMath.Sin, "3.14159265", "3.58979324e-9"),
+            CheckTrigonometric("Cos", TwoIntDecimalMath.Cos, "534483448", "-5.2231664e-10"),
+            CheckTrigonometric("Tan", TwoIntDecimalMath.Tan, "534483448", "1.91454747e9"),
+            CheckTrigonometric("Cos", TwoIntDecimalMath.Cos, "65740890.9", "-3.58134933e-10"),
+            CheckTrigonometric("Tan", TwoIntDecimalMath.Tan, "65740890.9", "2.79224367e9"),
+            CheckTrigonometric("Sin", TwoIntDecimalMath.Sin, "999999999", "-0.410137277"),
+            CheckTrigonometric("Cos", TwoIntDecimalMath.Cos, "999999999", "0.912023801"),
+            CheckTrigonometric("Tan", TwoIntDecimalMath.Tan, "0.785398163", "0.999999999"),
+            CheckTrigonometric("Sin", TwoIntDecimalMath.Sin, "1e9", "NaN"),
+            CheckTrigonometric("Tan", TwoIntDecimalMath.Tan, "-1e9", "NaN"),
+            /* Terms below a few tenths of a unit, which the random angles rarely see: each of these turns where
+             * the series' h^6 term, B's low digits by h, or the sine's lowest int in a quotient is left out.
+             * The last two lie 0.02 and 0.03 units from halfway, and their reduced angles, 3.2e-9 and 2.3e-9,
+             * are kept exactly. */
+            CheckTrigonometric("Sin", TwoIntDecimalMath.Sin, "-148810.175", "0.707401638"),
+            CheckTrigonometric("Sin", TwoIntDecimalMath.Sin, "-0.0462891294", "-0.0462726007"),
+            CheckTrigonometric("Tan", TwoIntDecimalMath.Tan, "1.57079633", "-312002417"),
+            CheckTrigonometric("Tan", TwoIntDecimalMath.Tan, "9690.24254", "-438066975")
         };
         return new(Results.Length, Results.OfType<FailedTestResult>().ToArray());
     }

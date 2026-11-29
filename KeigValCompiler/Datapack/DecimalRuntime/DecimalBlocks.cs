@@ -44,6 +44,9 @@ internal static class DecimalBlocks
 
     private const int HIGHEST_POWER_OF_TEN = 9;
 
+    /* Where ProductBySmall splits its large operand. */
+    private const int SMALL_PRODUCT_SPLIT = 100_000;
+
 
     // Internal static methods.
     /* Special values. */
@@ -143,6 +146,26 @@ internal static class DecimalBlocks
         IntProvider Low = Mod(Add(Column0, Mul(Mod(Column1, TWO_LIMBS), LIMB), Mul(Mod(Column2, LIMB), TWO_LIMBS)),
             MANTISSA_LIMIT);
         return new(High, Low, Guard);
+    }
+
+    /* The exact product of a magnitude below 10^9 and one below 10^5 / 10, the first split at 10^5: as
+     * Product's, its high nine digits and its low nine, from two products, each of which reads the small
+     * magnitude once, where Product reads each of its limbs several times. Both partial products and the low
+     * sum, below 2.1 * 10^9, stay inside int. A constant's two parts are written as constants. */
+    internal static LimbProduct ProductBySmall(IntProvider large, IntProvider small)
+    {
+        IntProvider LargeHigh = Div(large, SMALL_PRODUCT_SPLIT);
+        IntProvider LargeLow = Mod(large, SMALL_PRODUCT_SPLIT);
+        if (large is IntConstant Known)
+        {
+            LargeHigh = Known.Value / SMALL_PRODUCT_SPLIT;
+            LargeLow = Known.Value % SMALL_PRODUCT_SPLIT;
+        }
+        IntProvider Upper = Mul(LargeHigh, small);
+        IntProvider LowSum = Add(Mul(Mod(Upper, MANTISSA_LIMIT / SMALL_PRODUCT_SPLIT), SMALL_PRODUCT_SPLIT),
+            Mul(LargeLow, small));
+        return new(Add(Div(Upper, MANTISSA_LIMIT / SMALL_PRODUCT_SPLIT), Div(LowSum, MANTISSA_LIMIT)),
+            Mod(LowSum, MANTISSA_LIMIT), Mod(Div(LowSum, TWO_LIMBS), LIMB));
     }
 
     /* floor(value * scale / divisor) or one less, from one float division lowered by ESTIMATE_BIAS, for a

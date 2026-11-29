@@ -28,6 +28,9 @@ internal static class FaithfulDecimal
     private const int LARGE_POWER_EXPONENT = 30;
     private const int LARGEST_POWER_SHIFT = 100;
 
+    /* Below this exponent an angle is under 10^-22, and its sine and tangent are itself. */
+    private const int TINY_ANGLE_EXPONENT = -22;
+
 
     // Internal static methods.
     /* The cube root, of the sign of the value. With the exponent split into three times a third q and a rest r,
@@ -150,6 +153,17 @@ internal static class FaithfulDecimal
         return Signed(AroundPowerOfTen(Power), Sign);
     }
 
+    /* sin, cos and tan of an angle in radians, with the special values TwoIntDecimalMath documents: NaN for
+     * NaN, for an infinity and for a magnitude of 10^9 or more, and at 0 the values 0, 1 and 0. */
+    internal static FaithfulRange Sin((int Mantissa, int Exponent) radians) =>
+        Trigonometric(radians, false, false);
+
+    internal static FaithfulRange Cos((int Mantissa, int Exponent) radians) =>
+        Trigonometric(radians, true, false);
+
+    internal static FaithfulRange Tan((int Mantissa, int Exponent) radians) =>
+        Trigonometric(radians, false, true);
+
     /* 10^power. */
     internal static FaithfulRange Exp10((int Mantissa, int Exponent) power) => PowerOfTen(power, false);
 
@@ -242,6 +256,31 @@ internal static class FaithfulDecimal
         (int, int) Lower = Saturate(Below, Whole);
         (int, int) Upper = Distance.IsZero ? Lower : Saturate(Below + 1, Whole);
         return new(Lower, Upper, (Lower == Upper) ? 0 : HighPrecision.ToDouble(Distance));
+    }
+
+    /* The sine or cosine of an angle, or its tangent, the sine over the cosine. An angle below 10^-22 in size
+     * is its own sine and tangent, and its cosine is 1, each within 10^-44, far nearer than EXACT_PLACES. */
+    private static FaithfulRange Trigonometric((int Mantissa, int Exponent) radians, bool isCosine,
+        bool isTangent)
+    {
+        if (ExactDecimal.IsNaN(radians) || ExactDecimal.IsInfinity(radians)
+            || (radians.Exponent > TwoIntDecimal.MANTISSA_EXPONENT))
+        {
+            return Both(ExactDecimal.NAN);
+        }
+        if (ExactDecimal.IsZero(radians) || (radians.Exponent < TINY_ANGLE_EXPONENT))
+        {
+            return Both((isCosine && !isTangent) ? (TwoIntDecimal.MIN_MANTISSA, 0) : radians);
+        }
+        BigInteger Angle = radians.Mantissa * BigInteger.Pow(10, HighPrecision.DIGITS + radians.Exponent
+            - MANTISSA_EXPONENT);
+        if (isTangent)
+        {
+            BigInteger Cosine = HighPrecision.Cos(Angle);
+            BigInteger Sine = HighPrecision.Sin(Angle);
+            return Around(HighPrecision.FromFraction((Cosine.Sign < 0) ? -Sine : Sine, BigInteger.Abs(Cosine)));
+        }
+        return Around(isCosine ? HighPrecision.Cos(Angle) : HighPrecision.Sin(Angle));
     }
 
     /* The logarithm of a value in the base whose natural logarithm is given. NaN and the negative values give

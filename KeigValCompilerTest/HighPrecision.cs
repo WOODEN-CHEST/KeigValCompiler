@@ -30,6 +30,15 @@ internal static class HighPrecision
     private const int LN_10_SECOND_FACTOR = 2;
     private const int LN_2_FACTOR = 2;
 
+    /* Machin's formula: pi = 16 atan(1/5) - 4 atan(1/239). */
+    private const int PI_FIRST_BASE = 5;
+    private const int PI_FIRST_FACTOR = 16;
+    private const int PI_SECOND_BASE = 239;
+    private const int PI_SECOND_FACTOR = 4;
+
+    /* The quarter turns of the four quadrants, by which a reduced sine and cosine are put back. */
+    private const int QUADRANTS = 4;
+
     /* Binary32: a 24 bit significand with its leading bit implied, and the exponents of the normal floats. */
     private const int FLOAT_FRACTION_BITS = 23;
     private const int FLOAT_EXPONENT_BIAS = 127;
@@ -48,10 +57,14 @@ internal static class HighPrecision
         (LN_10_FIRST_FACTOR * AtanhOfReciprocal(LN_10_FIRST_BASE))
         + (LN_10_SECOND_FACTOR * AtanhOfReciprocal(LN_10_SECOND_BASE));
     private static readonly BigInteger LN_2_WORKING = LN_2_FACTOR * AtanhOfReciprocal(LN_10_FIRST_BASE);
+    private static readonly BigInteger PI_WORKING = (PI_FIRST_FACTOR * AtanOfReciprocal(PI_FIRST_BASE))
+        - (PI_SECOND_FACTOR * AtanOfReciprocal(PI_SECOND_BASE));
+    private static readonly BigInteger HALF_PI_WORKING = PI_WORKING / 2;
     private static readonly BigInteger UNDECIDABLE_SCALE = BigInteger.Pow(10, UNDECIDABLE_DIGITS);
 
     internal static readonly BigInteger LN_10 = FloorDivide(LN_10_WORKING, GUARD);
     internal static readonly BigInteger LN_2 = FloorDivide(LN_2_WORKING, GUARD);
+    internal static readonly BigInteger PI = FloorDivide(PI_WORKING, GUARD);
 
 
     // Internal static methods.
@@ -109,6 +122,12 @@ internal static class HighPrecision
         }
         return FloorDivide((Tens * LN_10_WORKING) + (Twos * LN_2_WORKING) + (2 * Sum), GUARD);
     }
+
+    /* sin x and cos x for any x, reduced by pi/2 in working precision, which for |x| up to 10^9 leaves more
+     * than fifty places of the reduced angle, and then summed by their Taylor series. */
+    internal static BigInteger Sin(BigInteger x) => FloorDivide(SinCosWorking(x * GUARD, false), GUARD);
+
+    internal static BigInteger Cos(BigInteger x) => FloorDivide(SinCosWorking(x * GUARD, true), GUARD);
 
     /* Rounding. */
     /* The integer nearest to a value. */
@@ -213,6 +232,39 @@ internal static class HighPrecision
         {
             Term = Term * x / (WORKING_ONE * Index);
             Sum += Term;
+        }
+        return Sum;
+    }
+
+    /* The sine, or the cosine, of x in working precision: x less the nearest whole number k of quarter turns,
+     * which leaves r of at most pi/4, and then sin(x) = sin r, cos r, -sin r or -cos r for k mod 4 from 0 to 3,
+     * cos(x) being sin(x + pi/2). */
+    private static BigInteger SinCosWorking(BigInteger x, bool isCosine)
+    {
+        BigInteger Turns = FloorDivide((2 * x) + HALF_PI_WORKING, 2 * HALF_PI_WORKING);
+        BigInteger Reduced = x - (Turns * HALF_PI_WORKING);
+        int Quadrant = (int)(((Turns % QUADRANTS) + QUADRANTS + (isCosine ? 1 : 0)) % QUADRANTS);
+        BigInteger Square = Reduced * Reduced / WORKING_ONE;
+        BigInteger Value = BigInteger.Zero;
+        /* sin r = r - r^3/3! + ..., or cos r = 1 - r^2/2! + ..., as Quadrant is even or odd. */
+        BigInteger Term = ((Quadrant % 2) == 0) ? Reduced : WORKING_ONE;
+        for (int Index = ((Quadrant % 2) == 0) ? 1 : 0; !Term.IsZero; Index += 2)
+        {
+            Value += Term;
+            Term = -Term * Square / (WORKING_ONE * (Index + 1) * (Index + 2));
+        }
+        return (Quadrant < 2) ? Value : -Value;
+    }
+
+    /* atan(1 / q) = 1/q - 1/(3 q^3) + 1/(5 q^5) - ..., in working precision. */
+    private static BigInteger AtanOfReciprocal(int q)
+    {
+        BigInteger Power = WORKING_ONE / q;
+        BigInteger Sum = BigInteger.Zero;
+        for (int Denominator = 1; !Power.IsZero; Denominator += 2)
+        {
+            Sum += (((Denominator / 2) % 2) == 0) ? (Power / Denominator) : -(Power / Denominator);
+            Power /= q * q;
         }
         return Sum;
     }

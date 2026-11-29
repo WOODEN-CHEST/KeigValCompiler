@@ -76,9 +76,6 @@ internal static class DecimalPower
     private const int GROUP_COUNT = 4;
     private const int LARGEST_SHIFTED_WHOLE = 11;
 
-    /* Where ProductBySmall splits its large operand. */
-    private const int SMALL_PRODUCT_SPLIT = 100_000;
-
 
     // Internal static methods.
     /* The degree-th root of value: 25 commands. z = log10|x| / n is the logarithm's sum of DecimalLogarithm, at
@@ -504,19 +501,6 @@ internal static class DecimalPower
             Div(Score(WholeSum), MANTISSA_LIMIT)), 1);
         return (If(IsSaturating, MANTISSA_LIMIT, Mod(Score(WholeSum), MANTISSA_LIMIT)),
             Mod(Score(HighSum), MANTISSA_LIMIT), Mod(Score(LowSum), MANTISSA_LIMIT));
-    }
-
-    /* The exact product of a magnitude below 10^9 and one below 10^5 / 10, the first split at 10^5: as
-     * Product's, its high nine digits and its low nine, from two products, each of which reads the small
-     * magnitude once, where Product reads each of its limbs several times. Both partial products and the low
-     * sum, below 2.1 * 10^9, stay inside int. */
-    private static LimbProduct ProductBySmall(IntProvider large, IntProvider small)
-    {
-        IntProvider Upper = Mul(Div(large, SMALL_PRODUCT_SPLIT), small);
-        IntProvider LowSum = Add(Mul(Mod(Upper, MANTISSA_LIMIT / SMALL_PRODUCT_SPLIT), SMALL_PRODUCT_SPLIT),
-            Mul(Mod(large, SMALL_PRODUCT_SPLIT), small));
-        return new(Add(Div(Upper, MANTISSA_LIMIT / SMALL_PRODUCT_SPLIT), Div(LowSum, MANTISSA_LIMIT)),
-            Mod(LowSum, MANTISSA_LIMIT), Mod(Div(LowSum, TWO_LIMBS), LIMB));
     }
 
     /* Whether a power, finite and other than 0, is a whole number, and whether it is an odd one: a whole number

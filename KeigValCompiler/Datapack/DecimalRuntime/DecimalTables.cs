@@ -276,11 +276,43 @@ internal static class DecimalTables
         371771170f, -133330670f, -190291260f, 144377680f, -94643150f, -241240300f, -434048350f, -30488492f, 0f
     });
 
+    /* The trigonometric functions: sin and cos at whole numbers of TRIGONOMETRY_STEP, in units of 10^-9, from 0
+     * to the last step a reduced angle of at most pi/4 rounds to, each to eighteen digits as the nearest int in
+     * units of 10^-9 and what that rounds off, to the nearest int in units of 10^-18. */
+    internal const int TRIGONOMETRY_STEP = 92_500_000;
+
+    internal static readonly IntTable SINES = new("sines", INDEX, new int[]
+    {
+        0, 92_368_148, 183_946_534, 273_952_149, 361_615_432, 446_186_849, 526_943_300, 603_194_307, 674_287_912
+    });
+
+    internal static readonly IntTable SINE_LOWS = new("sine_lows", INDEX, new int[]
+    {
+        0, -433_405_020, -471_958_792, -139_867_404, -35_038_022, -461_247_434, 203_301_357, 106_268_244,
+        -371_854_933
+    });
+
+    internal static readonly IntTable COSINES = new("cosines", INDEX, new int[]
+    {
+        1_000_000_000, 995_724_925, 982_936_251, 961_743_323, 932_327_346, 894_939_828, 849_900_440,
+        797_594_275, 738_468_559
+    });
+
+    internal static readonly IntTable COSINE_LOWS = new("cosine_lows", INDEX, new int[]
+    {
+        0, -477_611_772, -369_768_532, 415_824_785, -393_965_577, 251_629_595, 269_831_502, 226_815_399,
+        -270_412_090
+    });
+
+    internal static readonly TrigonometricTables TRIGONOMETRY = new(TRIGONOMETRY_STEP, SINES, SINE_LOWS,
+        COSINES, COSINE_LOWS);
+
     /* Every table, whose files a datapack holds. */
     internal static readonly IReadOnlyList<ProviderTable> ALL = new ProviderTable[]
     {
         POWERS_OF_TEN, POWER_OF_TEN_RESIDUALS, POWER_OF_TEN_SLOPES, LOG10_STEPS, LOG10_STEP_RESIDUALS,
         LOG10_STEP_MIDDLES, LOG10_STEP_LOW_RESIDUALS, LOG10_FINE_STEPS, LOG10_FINE_STEP_MIDDLES,
-        LOG10_FINE_STEP_RESIDUALS, LN_STEPS, LN_STEP_RESIDUALS, LOG2_STEPS, LOG2_STEP_RESIDUALS
+        LOG10_FINE_STEP_RESIDUALS, LN_STEPS, LN_STEP_RESIDUALS, LOG2_STEPS, LOG2_STEP_RESIDUALS, SINES,
+        SINE_LOWS, COSINES, COSINE_LOWS
     };
 }

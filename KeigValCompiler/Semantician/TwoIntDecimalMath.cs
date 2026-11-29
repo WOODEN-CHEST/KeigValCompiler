@@ -4,8 +4,8 @@ namespace KeigValCompiler.Semantician;
  *
  * TwoIntDecimal itself holds the number and the operations which are exact or correctly rounded: the
  * four arithmetic operators, the remainder, comparison and the rounding family, each a decimal
- * program. Sqrt here is one too, and rounds correctly. Cbrt, NthRoot, Pow, Exp10, Exp and the
- * logarithms are programs as well, each within one unit in the last place and exact where its exact
+ * program. Sqrt here is one too, and rounds correctly. Cbrt, NthRoot, Pow, Exp10, Exp, the logarithms,
+ * Sin, Cos and Tan are programs as well, each within one unit in the last place and exact where its exact
  * result has nine digits. Everything else here approximates, and is not a program yet: each function is
  * a C# loop over TwoIntDecimal's operators and those programs, which the backend cannot write out as it
  * is. They are to become decimal programs too, one family at a time.
@@ -14,21 +14,13 @@ namespace KeigValCompiler.Semantician;
  * iteration count, with an overload that uses the default below, chosen to reach the nine digits the
  * format can hold. The counts are internal: the library takes none.
  *
- * Accuracy that the format itself limits, rather than the iteration count:
- *
- *   - The trigonometric functions reduce their argument against a nine digit pi/2, so they lose
- *     roughly one digit for every power of ten in |x|. Past 1e9 nothing is left and they return
- *     NaN rather than a number with no correct digits in it. A libm backed by a multi-hundred digit
- *     pi does better; this format cannot hold one.
- *
- * And accuracy the algorithms lose, sampled against exact values on 2026-11-28, which gives a floor
- * on the worst case rather than a bound:
+ * Accuracy the algorithms lose, sampled against exact values, which gives a floor on the worst case
+ * rather than a bound:
  *
  *   - The hyperbolic functions lose digits through their own arithmetic, although Exp, which they
  *     go through, no longer does.
- *   - Sin, Tan, Asin, Atan, Acos near 1 and Cos near its zeros carry an absolute error of a few
- *     1e-9, from CORDIC, up to about 5e-8 in places. A result near zero loses its digits to it, and
- *     below about 1e-9 even its sign: Sin(1e-12) gives -3.85e-10.
+ *   - Asin, Atan and Acos near 1 carry an absolute error of a few 1e-9, from CORDIC, up to about 5e-8
+ *     in places. A result near zero loses its digits to it.
  *
  * As in TwoIntDecimal, nothing here throws. Undefined results are NaN and out-of-range results are
  * an infinity or zero. */
@@ -62,16 +54,9 @@ internal static class TwoIntDecimalMath
     private static readonly TwoIntDecimal TANH_SATURATION_POINT =
         TwoIntDecimal.FromComponents(120_000_000, 1);
 
-    /* Past this an argument no longer has a single correct digit left after being reduced against a
-     * nine digit pi/2, so the trigonometric functions refuse it. */
-    private static readonly TwoIntDecimal TRIGONOMETRY_ARGUMENT_LIMIT =
-        TwoIntDecimal.FromComponents(100_000_000, 9);
-
-    /* CORDIC tables. CORDIC_ANGLES[i] is atan(2^-i), CORDIC_SCALES[i] is 2^-i, and
-     * CORDIC_INVERSE_GAINS[n - 1] is the reciprocal of the gain that n rotations introduce, so that
-     * a rotation can be seeded with it instead of dividing the result afterwards. All three are
-     * hardcoded rather than derived, because deriving 2^-i by repeated halving would round at every
-     * step and this format has no bits to spare. */
+    /* CORDIC tables. CORDIC_ANGLES[i] is atan(2^-i) and CORDIC_SCALES[i] is 2^-i. Both are hardcoded
+     * rather than derived, because deriving 2^-i by repeated halving would round at every step and this
+     * format has no bits to spare. */
     private static readonly TwoIntDecimal[] CORDIC_ANGLES = new TwoIntDecimal[]
     {
         TwoIntDecimal.FromComponents(785398163, -1), TwoIntDecimal.FromComponents(463647609, -1),
@@ -111,27 +96,6 @@ internal static class TwoIntDecimalMath
         TwoIntDecimal.FromComponents(372529030, -9), TwoIntDecimal.FromComponents(186264515, -9),
         TwoIntDecimal.FromComponents(931322575, -10), TwoIntDecimal.FromComponents(465661287, -10),
     };
-
-    private static readonly TwoIntDecimal[] CORDIC_INVERSE_GAINS = new TwoIntDecimal[]
-    {
-        TwoIntDecimal.FromComponents(707106781, -1), TwoIntDecimal.FromComponents(632455532, -1),
-        TwoIntDecimal.FromComponents(613571991, -1), TwoIntDecimal.FromComponents(608833913, -1),
-        TwoIntDecimal.FromComponents(607648256, -1), TwoIntDecimal.FromComponents(607351770, -1),
-        TwoIntDecimal.FromComponents(607277644, -1), TwoIntDecimal.FromComponents(607259112, -1),
-        TwoIntDecimal.FromComponents(607254479, -1), TwoIntDecimal.FromComponents(607253321, -1),
-        TwoIntDecimal.FromComponents(607253032, -1), TwoIntDecimal.FromComponents(607252959, -1),
-        TwoIntDecimal.FromComponents(607252941, -1), TwoIntDecimal.FromComponents(607252937, -1),
-        TwoIntDecimal.FromComponents(607252935, -1), TwoIntDecimal.FromComponents(607252935, -1),
-        TwoIntDecimal.FromComponents(607252935, -1), TwoIntDecimal.FromComponents(607252935, -1),
-        TwoIntDecimal.FromComponents(607252935, -1), TwoIntDecimal.FromComponents(607252935, -1),
-        TwoIntDecimal.FromComponents(607252935, -1), TwoIntDecimal.FromComponents(607252935, -1),
-        TwoIntDecimal.FromComponents(607252935, -1), TwoIntDecimal.FromComponents(607252935, -1),
-        TwoIntDecimal.FromComponents(607252935, -1), TwoIntDecimal.FromComponents(607252935, -1),
-        TwoIntDecimal.FromComponents(607252935, -1), TwoIntDecimal.FromComponents(607252935, -1),
-        TwoIntDecimal.FromComponents(607252935, -1), TwoIntDecimal.FromComponents(607252935, -1),
-        TwoIntDecimal.FromComponents(607252935, -1), TwoIntDecimal.FromComponents(607252935, -1),
-    };
-
 
     // Internal methods.
     /* Roots. */
@@ -187,89 +151,14 @@ internal static class TwoIntDecimalMath
 
     internal static TwoIntDecimal RadToDeg(TwoIntDecimal rad) => rad * RADIANS_TO_DEGREES;
 
-    /* Trigonometry. */
-    internal static TwoIntDecimal Sin(TwoIntDecimal radians) => Sin(radians, DEFAULT_CORDIC_ITERATIONS);
+    /* Trigonometry. Sin, Cos and Tan are each within one unit in the last place over every angle below 10^9 in
+     * size, and exact at 0, by the programs in DecimalTrigonometry, which reduce the angle by a pi/2 of
+     * twenty-seven digits and need no iterations. NaN, the infinities and angles from 10^9 on give NaN. */
+    internal static TwoIntDecimal Sin(TwoIntDecimal radians) => TwoIntDecimalPrograms.Sin(radians);
 
-    internal static TwoIntDecimal Sin(TwoIntDecimal radians, int iterations)
-    {
-        SinCos(radians, iterations, out TwoIntDecimal Sine, out _);
-        return Sine;
-    }
+    internal static TwoIntDecimal Cos(TwoIntDecimal radians) => TwoIntDecimalPrograms.Cos(radians);
 
-    internal static TwoIntDecimal Cos(TwoIntDecimal radians) => Cos(radians, DEFAULT_CORDIC_ITERATIONS);
-
-    internal static TwoIntDecimal Cos(TwoIntDecimal radians, int iterations)
-    {
-        SinCos(radians, iterations, out _, out TwoIntDecimal Cosine);
-        return Cosine;
-    }
-
-    internal static TwoIntDecimal Tan(TwoIntDecimal radians) => Tan(radians, DEFAULT_CORDIC_ITERATIONS);
-
-    internal static TwoIntDecimal Tan(TwoIntDecimal radians, int iterations)
-    {
-        SinCos(radians, iterations, out TwoIntDecimal Sine, out TwoIntDecimal Cosine);
-        return Sine / Cosine;
-    }
-
-    internal static void SinCos(TwoIntDecimal radians, out TwoIntDecimal sine, out TwoIntDecimal cosine) =>
-        SinCos(radians, DEFAULT_CORDIC_ITERATIONS, out sine, out cosine);
-
-    /* Both at once, because one CORDIC rotation produces both and the callers above would otherwise
-     * pay for the same rotation twice. */
-    internal static void SinCos(TwoIntDecimal radians, int iterations, out TwoIntDecimal sine,
-        out TwoIntDecimal cosine)
-    {
-        if (!TwoIntDecimal.IsFinite(radians) || (TwoIntDecimal.Abs(radians) >= TRIGONOMETRY_ARGUMENT_LIMIT))
-        {
-            sine = TwoIntDecimal.NaN;
-            cosine = TwoIntDecimal.NaN;
-            return;
-        }
-
-        if (TwoIntDecimal.IsZero(radians))
-        {
-            /* A rotation by nothing still leaves CORDIC's residue behind, and the answer is known. */
-            sine = TwoIntDecimal.Zero;
-            cosine = TwoIntDecimal.One;
-            return;
-        }
-
-        /* Reduce onto a quarter turn, which is well inside the rotation's convergence range, and
-         * remember which quarter it came from. */
-        TwoIntDecimal QuarterTurns = TwoIntDecimal.Round(radians / HALF_PI);
-        TwoIntDecimal Remainder = radians - (QuarterTurns * HALF_PI);
-
-        RotateCircular(Remainder, iterations, out TwoIntDecimal Cosine, out TwoIntDecimal Sine);
-
-        /* A scoreboard remainder floors where C# truncates, so the negative case is lifted by hand
-         * and the two agree. */
-        int Quarter = (int)QuarterTurns % 4;
-        if (Quarter < 0)
-        {
-            Quarter += 4;
-        }
-
-        switch (Quarter)
-        {
-            case 0:
-                sine = Sine;
-                cosine = Cosine;
-                break;
-            case 1:
-                sine = Cosine;
-                cosine = -Sine;
-                break;
-            case 2:
-                sine = -Sine;
-                cosine = -Cosine;
-                break;
-            default:
-                sine = -Cosine;
-                cosine = Sine;
-                break;
-        }
-    }
+    internal static TwoIntDecimal Tan(TwoIntDecimal radians) => TwoIntDecimalPrograms.Tan(radians);
 
     internal static TwoIntDecimal Asin(TwoIntDecimal dec) => Asin(dec, DEFAULT_CORDIC_ITERATIONS);
 
@@ -433,41 +322,6 @@ internal static class TwoIntDecimalMath
     }
 
     /* CORDIC. */
-    /* Circular CORDIC in rotation mode: turns the unit vector by the angle and reads the cosine and
-     * sine off it. The angle must already sit inside the convergence range, which is the sum of the
-     * table's angles and is wider than the quarter turn the callers reduce to. Seeding x with the
-     * reciprocal of the rotation's gain saves a division at the end. */
-    private static void RotateCircular(TwoIntDecimal angle, int iterations, out TwoIntDecimal cosine,
-        out TwoIntDecimal sine)
-    {
-        int Steps = Clamp(iterations, MIN_CORDIC_ITERATIONS, MAX_CORDIC_ITERATIONS);
-        TwoIntDecimal X = CORDIC_INVERSE_GAINS[Steps - 1];
-        TwoIntDecimal Y = TwoIntDecimal.Zero;
-        TwoIntDecimal Z = angle;
-
-        for (int i = 0; i < Steps; i++)
-        {
-            TwoIntDecimal ScaledX = X * CORDIC_SCALES[i];
-            TwoIntDecimal ScaledY = Y * CORDIC_SCALES[i];
-
-            if (TwoIntDecimal.Sign(Z) >= 0)
-            {
-                X = X - ScaledY;
-                Y = Y + ScaledX;
-                Z = Z - CORDIC_ANGLES[i];
-            }
-            else
-            {
-                X = X + ScaledY;
-                Y = Y - ScaledX;
-                Z = Z + CORDIC_ANGLES[i];
-            }
-        }
-
-        cosine = X;
-        sine = Y;
-    }
-
     /* Circular CORDIC in vectoring mode: turns the vector onto the x axis and reads the angle it
      * travelled, which is atan(y / x). Only the ratio matters, so no scaling is needed, but x has to
      * be positive -- Atan2 folds the other half turns in itself. */

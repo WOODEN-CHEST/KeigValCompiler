@@ -36,6 +36,9 @@ internal class DecimalTableTester : ICodeTester
     private const int SEED_CORRECTION_NUMERATOR = 17;
     private const int SEED_CORRECTION_DENOMINATOR = 24_576;
 
+    /* 2/pi's digits past its first nine are kept to four. */
+    private static readonly BigInteger TRIGONOMETRIC_REST_SCALE = 10_000;
+
     /* The logarithms' bases, each with ln b. */
     private static readonly (LogarithmBase Base, BigInteger BaseLogarithm)[] LOGARITHM_BASES =
     {
@@ -92,6 +95,16 @@ internal class DecimalTableTester : ICodeTester
         Definitions[DecimalTables.LOG10_FINE_STEP_MIDDLES] = Index => GetNextDigits(FineLogarithms[Index]);
         Definitions[DecimalTables.LOG10_FINE_STEP_RESIDUALS] = Index =>
             SnapToZero(GetNextDigits(GetNextDigits(FineLogarithms[Index])));
+
+        /* sin and cos at whole numbers of the trigonometric step, times 10^9. */
+        BigInteger GetAngle(int index) => index * (HighPrecision.ONE / LIMB_SCALE)
+            * DecimalTables.TRIGONOMETRY_STEP;
+        Definitions[DecimalTables.SINES] = Index => HighPrecision.Sin(GetAngle(Index)) * LIMB_SCALE;
+        Definitions[DecimalTables.SINE_LOWS] = Index =>
+            GetNextDigits(HighPrecision.Sin(GetAngle(Index)) * LIMB_SCALE);
+        Definitions[DecimalTables.COSINES] = Index => HighPrecision.Cos(GetAngle(Index)) * LIMB_SCALE;
+        Definitions[DecimalTables.COSINE_LOWS] = Index =>
+            GetNextDigits(HighPrecision.Cos(GetAngle(Index)) * LIMB_SCALE);
         return Definitions;
     }
 
@@ -206,6 +219,49 @@ internal class DecimalTableTester : ICodeTester
         yield return CheckFloat("log10(e) / 7", DecimalPower.SEVENTH_LOG10_E, Log10OfE / 7);
     }
 
+    /* pi/2's 27 digits after the point, as three ints of nine, and what they leave, in units of the last of
+     * them; 2/pi's first nine and its next four, rounded; and the trigonometric series' coefficients, those of
+     * cos h - 1 and sin h - h, times 10^-9. */
+    private static IEnumerable<FailedTestResult?> CheckTrigonometricConstants()
+    {
+        FailedTestResult? CheckInt(string testName, int actual, BigInteger expected) =>
+            (actual == expected) ? null : new(testName, $"is {actual}, not {expected}");
+        BigInteger HalfPiFraction = (HighPrecision.PI / 2) - HighPrecision.ONE;
+        BigInteger HalfPiScaled = HalfPiFraction * BigInteger.Pow(LIMB_SCALE, 3);
+        BigInteger HalfPiDigits = HalfPiScaled / HighPrecision.ONE;
+        yield return CheckInt("pi/2's first nine digits after the point", DecimalTrigonometry.HALF_PI_FIRST,
+            HalfPiDigits / (LIMB_SCALE * LIMB_SCALE));
+        yield return CheckInt("pi/2's next nine digits", DecimalTrigonometry.HALF_PI_SECOND,
+            HalfPiDigits / LIMB_SCALE % LIMB_SCALE);
+        yield return CheckInt("pi/2's nine digits after those", DecimalTrigonometry.HALF_PI_THIRD,
+            HalfPiDigits % LIMB_SCALE);
+        yield return CheckFloat("what pi/2's 27 digits after the point leave", DecimalTrigonometry.HALF_PI_REST,
+            HalfPiScaled - HighPrecision.FromInteger(HalfPiDigits));
+
+        BigInteger TwoOverPiScaled = HighPrecision.FromFraction(2 * HighPrecision.ONE, HighPrecision.PI)
+            * LIMB_SCALE;
+        BigInteger TwoOverPiFirst = TwoOverPiScaled / HighPrecision.ONE;
+        yield return CheckInt("2/pi's first nine digits", DecimalTrigonometry.TWO_OVER_PI_FIRST,
+            TwoOverPiFirst);
+        yield return CheckInt("2/pi's next four digits", DecimalTrigonometry.TWO_OVER_PI_SECOND,
+            HighPrecision.RoundToInteger((TwoOverPiScaled - HighPrecision.FromInteger(TwoOverPiFirst))
+                * TRIGONOMETRIC_REST_SCALE));
+
+        (string Name, float Actual, int Numerator, int Denominator)[] Coefficients =
+        {
+            ("cos h's coefficient of h^2", DecimalTrigonometry.COSINE_SECOND, -1, 2),
+            ("sin h's coefficient of h^3", DecimalTrigonometry.SINE_THIRD, -1, 6),
+            ("cos h's coefficient of h^4", DecimalTrigonometry.COSINE_FOURTH, 1, 24),
+            ("sin h's coefficient of h^5", DecimalTrigonometry.SINE_FIFTH, 1, 120),
+            ("cos h's coefficient of h^6", DecimalTrigonometry.COSINE_SIXTH, -1, 720)
+        };
+        foreach ((string Name, float Actual, int Numerator, int Denominator) in Coefficients)
+        {
+            yield return CheckFloat($"{Name} times 10^-9", Actual,
+                HighPrecision.FromFraction(Numerator, Denominator * LIMB_SCALE));
+        }
+    }
+
     /* log10(e) to 27 digits, as the three ints of nine the exponential holds it in. */
     private static FailedTestResult? CheckLog10OfE()
     {
@@ -305,6 +361,7 @@ internal class DecimalTableTester : ICodeTester
         }
         Results.Add(CheckSeriesCoefficients());
         Results.AddRange(CheckPowerCoefficients());
+        Results.AddRange(CheckTrigonometricConstants());
         Results.Add(CheckFloat("the cube root's seed correction", DecimalCubeRoot.SEED_CORRECTION,
             HighPrecision.Pow10(HighPrecision.FromFraction(SEED_CORRECTION_NUMERATOR,
                 SEED_CORRECTION_DENOMINATOR))));

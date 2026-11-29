@@ -56,6 +56,9 @@ internal static class TwoIntDecimalPrograms
     private static readonly ProviderProgram LOG2 = DecimalLogarithm.Log2Program(FIRST.ToOperand(), RESULT);
     private static readonly ProviderProgram LOG_WITH_BASE = DecimalLogarithm.LogWithBaseProgram(FIRST.ToOperand(),
         SECOND.ToOperand(), RESULT);
+    private static readonly ProviderProgram SINE = DecimalTrigonometry.SinProgram(FIRST.ToOperand(), RESULT);
+    private static readonly ProviderProgram COSINE = DecimalTrigonometry.CosProgram(FIRST.ToOperand(), RESULT);
+    private static readonly ProviderProgram TANGENT = DecimalTrigonometry.TanProgram(FIRST.ToOperand(), RESULT);
 
     /* Rounding. */
     private static readonly ProviderProgram TRUNCATE = DecimalRounding.RoundProgram(FIRST.ToOperand(),
@@ -147,6 +150,12 @@ internal static class TwoIntDecimalPrograms
 
     internal static TwoIntDecimal Log(TwoIntDecimal value, TwoIntDecimal numberBase) =>
         RunForDecimal(LOG_WITH_BASE, Bind(value, numberBase));
+
+    internal static TwoIntDecimal Sin(TwoIntDecimal radians) => RunForDecimal(SINE, Bind(radians));
+
+    internal static TwoIntDecimal Cos(TwoIntDecimal radians) => RunForDecimal(COSINE, Bind(radians));
+
+    internal static TwoIntDecimal Tan(TwoIntDecimal radians) => RunForDecimal(TANGENT, Bind(radians));
 
     /* Rounding. */
     internal static TwoIntDecimal Round(TwoIntDecimal value, DecimalRoundingMode mode)
