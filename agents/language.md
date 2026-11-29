@@ -548,10 +548,11 @@ Text naming a number out of range does not parse, and `Parse` throws
 `OverflowException` for it; arithmetic is unaffected and still saturates to an
 infinity or zero.
 
-**Every operation of `TwoIntDecimal`, and `Sqrt`, `Cbrt`, `Exp10`, `Exp` and the
-logarithms, is a decimal program**: a few commands, each one expression tree of
-Java 26.3's number providers, which `/compute` evaluates at once. The other
-functions which approximate are not programs yet; see below. The programs are in
+**Every operation of `TwoIntDecimal`, and `Sqrt`, `Cbrt`, `RootN`, `Pow`, `Exp10`,
+`Exp` and the logarithms, is a decimal program**: a few commands, each one
+expression tree of Java 26.3's number providers, which `/compute` evaluates at
+once. The other functions which approximate are not programs yet; see below. The
+programs are in
 [`Datapack/DecimalRuntime/`](../KeigValCompiler/Datapack/DecimalRuntime/), written
 in the provider model of
 [`Datapack/NumberProviders/`](../KeigValCompiler/Datapack/NumberProviders/). The
@@ -564,8 +565,10 @@ program follows four rules:
 2. No command fails and no predicate swallows an error, on any operand, special
    values included, since in game a failing command stores 0. The compiler throws
    for a program that breaks this.
-3. Floats only estimate, and exact integer arithmetic decides, so no result
-   depends on how a float rounds.
+3. Floats only estimate, and exact integer arithmetic decides: no result of an
+   exact or correctly rounded operation depends on how a float rounds. A function
+   which approximates may also work out in float the terms far below its last
+   digit, within the error measured for it.
 4. Rounding is half away from zero, and there is no negative zero.
 
 `TryParse`, `Parse`, `ToString` and the `double`/`float`/`long` conversions are
@@ -589,6 +592,8 @@ sixty digits.
 | `*` | 5 |
 | `Sqrt` | 6 |
 | `Cbrt` | 7 |
+| `RootN` | 25 |
+| `Pow` | 38 |
 | `Exp10` | 10 |
 | `Exp` | 14 |
 | `Log10`, `Log`, `Log2` | 13, 12, 14 |
@@ -603,8 +608,8 @@ Of these only `%` loops. The library takes no iteration counts anywhere.
 `TwoIntDecimal` holds the number and the operations which are exact or correctly
 rounded: the four operators, `%`, comparison and the rounding family.
 `TwoIntDecimalMath` holds `Sqrt`, also a correctly rounded program, `Cbrt`,
-`Exp10`, `Exp` and the logarithms, programs within one unit in the last place,
-and the other functions which approximate: `RootN`, `Pow`, the trigonometric and
+`RootN`, `Pow`, `Exp10`, `Exp` and the logarithms, programs within one unit in
+the last place, and the other functions which approximate: the trigonometric and
 hyperbolic functions. Those are not programs yet: they still run loops of
 `TwoIntDecimal`'s operators, and take iteration counts internally, until each
 family is rewritten to cost a fixed few commands and land within one unit in the
@@ -628,20 +633,23 @@ They are exact where the result has nine digits, as `Log10` of a power of ten an
 with a base works both logarithms out to twelve digits before it divides, and is
 at most 0.67 units off on 300,000 sampled pairs, correctly rounded in all but
 0.17% of them and exact where the quotient has nine digits, as `Log(8, 2)` is; its
-special values are what dividing the two logarithms gives. The functions which
-are not programs yet do much worse than their old claim of 1 to 5 units in the
-last place. Sampled against exact values, which gives a floor on the worst case
-rather than a bound:
+special values are what dividing the two logarithms gives. `RootN` is within one
+unit, at most 0.69 units off on 300,000 sampled values and degrees, correctly
+rounded in all but 1.3% of them, and exact where the root has nine digits. It
+gives the degrees 2, 3 and -1 to `Sqrt`, `Cbrt` and `1 / x`, so that a root
+agrees with those, which a program cannot do itself: the backend has to choose
+the same way. `Pow` works `y log10|x|` out to about `3e-11` from a logarithm of
+about twenty digits, so that it is within one unit wherever its result is
+finite, at most 0.67 units off on 300,000 sampled pairs, correctly rounded in all
+but 1% of them, and exact where its result has nine digits, as `2^10` and `4^0.5`
+have. A whole power goes through it too, so `Pow(x, 2)` and `Pow(x, -1)` are
+within one unit, where `x * x` and `1 / x` are correctly rounded. The functions
+which are not programs yet do much worse than their old claim of 1 to 5 units in
+the last place. Sampled against exact values, which gives a floor on the worst
+case rather than a bound:
 
-- `Pow` loses digits to its own arithmetic, the more the larger the power: a
-  whole power rounds at every multiplication of its squaring, which doubles the
-  error of each square before it, and any other goes through a 9-digit
-  logarithm. Sampled on 2026-11-29, whole powers from 2 to 10 are a unit or
-  more off in a quarter of cases, by up to 28 units, powers up to a thousand,
-  whole or not, in most, by up to 2,578, and from a power of about `1e6` every
-  digit can be lost. `Sinh`,
-  `Cosh` and `Tanh` lose digits to their own arithmetic, although `Exp10`, `Exp`
-  and `Log10`, which they go through, no longer do.
+- `Sinh`, `Cosh` and `Tanh` lose digits to their own arithmetic, although `Exp`,
+  which they go through, no longer does.
 - `Sin`, `Tan`, `Asin`, `Atan`, `Acos` near 1 and `Cos` near its zeros carry an
   absolute error of a few `1e-9`, up to about `5e-8` in places. A result near
   zero loses its digits to it, and below about `1e-9` even its sign:

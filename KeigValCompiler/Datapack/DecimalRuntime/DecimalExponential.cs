@@ -90,7 +90,7 @@ internal static class DecimalExponential
                 ReturnInfinity(AllOf(IsOutOfRange, IsAbove(power.Mantissa, 0)), 1),
                 ReturnZero(IsOutOfRange),
                 ReturnOne(AnyOf(IsZero(power), IsBelow(power.Exponent, LOWEST_EXPONENT)))
-            }, result);
+            }, 1, result);
     }
 
     /* e^power, as 10^(power * log10(e)): 14 commands. The product's digits are worked out exactly from log10(e)
@@ -153,22 +153,27 @@ internal static class DecimalExponential
             ReturnInfinity(AllOf(IsOutOfRange, IsAbove(power.Mantissa, 0)), 1),
             ReturnZero(IsOutOfRange),
             ReturnOne(AnyOf(IsZero(power), IsBelow(power.Exponent, LOWEST_EXPONENT)))
-        }, result);
+        }, 1, result);
     }
 
-
-    // Private static methods.
-    /* The power's magnitude, kept to nine digits so that a special value cannot make the arithmetic fail. */
-    private static IntProvider GetGuardedMagnitude(DecimalOperand power) =>
-        Abs(Min(Max(power.Mantissa, -MAX_MANTISSA), MAX_MANTISSA));
-
     /* The steps after the leading ones, which raise ten to the power whose magnitude is whole plus a fraction
-     * of fractionHigh * 10^-9 + fractionLow * 10^-18, negative where isNegative holds, and write the result,
-     * the special results going first. Every provider given has to be safe to evaluate for any operand. */
-    private static ProviderProgram BuildPowerOfTen(string name, IEnumerable<ProgramStep> leadingSteps,
+     * of fractionHigh * 10^-9 + fractionLow * 10^-18, negative where isNegative holds, and write the result of
+     * the sign given, the special results going first. Every provider given has to be safe to evaluate for any
+     * operand, and the registers the leading steps assign must not share a name with the ones here, t.r1,
+     * t.r2, t.s, t.hi, t.lo, t.mr and t.ex, since in game a name is a score. */
+    internal static ProviderProgram BuildPowerOfTen(string name, IEnumerable<ProgramStep> leadingSteps,
         ProviderPredicate isNegative, IntProvider whole, IntProvider fractionHigh, IntProvider fractionLow,
-        IReadOnlyList<DecimalSpecialResult> specials, DecimalRegisters result)
+        IReadOnlyList<DecimalSpecialResult> specials, IntProvider sign, DecimalRegisters result)
     {
+        ArgumentNullException.ThrowIfNull(name, nameof(name));
+        ArgumentNullException.ThrowIfNull(leadingSteps, nameof(leadingSteps));
+        ArgumentNullException.ThrowIfNull(isNegative, nameof(isNegative));
+        ArgumentNullException.ThrowIfNull(whole, nameof(whole));
+        ArgumentNullException.ThrowIfNull(fractionHigh, nameof(fractionHigh));
+        ArgumentNullException.ThrowIfNull(fractionLow, nameof(fractionLow));
+        ArgumentNullException.ThrowIfNull(specials, nameof(specials));
+        ArgumentNullException.ThrowIfNull(sign, nameof(sign));
+        ArgumentNullException.ThrowIfNull(result, nameof(result));
         Register LowRest = new("t.r2");
         Register HighRest = new("t.r1");
         Register Slope = new("t.s");
@@ -216,7 +221,13 @@ internal static class DecimalExponential
 
         /* The exponent is kept, since the two commands which write the result read it five times. */
         Steps.Add(Assign(ResultExponent, If(isNegative, Sub(-1, whole), whole)));
-        Steps.AddRange(Assemble(specials, 1, Score(RoundedMagnitude), Score(ResultExponent), result));
+        Steps.AddRange(Assemble(specials, sign, Score(RoundedMagnitude), Score(ResultExponent), result));
         return new(name, Steps);
     }
+
+
+    // Private static methods.
+    /* The power's magnitude, kept to nine digits so that a special value cannot make the arithmetic fail. */
+    private static IntProvider GetGuardedMagnitude(DecimalOperand power) =>
+        Abs(Min(Max(power.Mantissa, -MAX_MANTISSA), MAX_MANTISSA));
 }

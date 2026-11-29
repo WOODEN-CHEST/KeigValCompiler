@@ -11,8 +11,9 @@ namespace KeigValCompiler.Datapack.DecimalRuntime;
  *   2. No command fails and no predicate swallows an error, on any operand, special values included, since a
  *      failing command stores 0 in game. Exponents are clamped and divisors guarded wherever a special value
  *      would otherwise make an intermediate overflow.
- *   3. Floats only estimate, and exact integer arithmetic decides, so that no result depends on how a float
- *      rounds.
+ *   3. Floats only estimate, and exact integer arithmetic decides: no result of an exact or correctly
+ *      rounded operation depends on how a float rounds. A function which approximates may also work out in
+ *      float the terms far below its last digit, within the error measured for it.
  *   4. Rounding is half away from zero, and there is no negative zero.
  * A program's result registers must not be its operands' registers: the two commands which write a result both
  * read the operands. */
@@ -199,15 +200,19 @@ internal static class DecimalBlocks
     /* numerator * 10^p / divisor for a numerator of up to nine digits and a divisor of nine, p being 8 if the
      * numerator is the larger and 9 if not, so that the quotient has nine digits: four commands, in two chunks of
      * long division, five or six quotient digits and then three, each from one float estimate and an exact
-     * remainder which corrects it. */
-    internal static LongDivision DivideNineDigits(IntProvider numerator, IntProvider divisor)
+     * remainder which corrects it. A divisor of fewer digits does as well, with p = 9 for a numerator below it,
+     * and so does one up to 1.07 * 10^9, past which twice it and a little more no longer fit an int. The four
+     * registers are named after the prefix given. */
+    internal static LongDivision DivideNineDigits(IntProvider numerator, IntProvider divisor,
+        string prefix = "t")
     {
         ArgumentNullException.ThrowIfNull(numerator, nameof(numerator));
         ArgumentNullException.ThrowIfNull(divisor, nameof(divisor));
-        Register FirstQuotient = new("t.q1");
-        Register FirstRemainder = new("t.r1");
-        Register SecondQuotient = new("t.q2");
-        Register SecondRemainder = new("t.r2");
+        ArgumentNullException.ThrowIfNull(prefix, nameof(prefix));
+        Register FirstQuotient = new(prefix + ".q1");
+        Register FirstRemainder = new(prefix + ".r1");
+        Register SecondQuotient = new(prefix + ".q2");
+        Register SecondRemainder = new(prefix + ".r2");
         ProviderPredicate IsNumeratorLarger = IsAtLeast(numerator, divisor);
 
         IntProvider Q1 = Score(FirstQuotient);

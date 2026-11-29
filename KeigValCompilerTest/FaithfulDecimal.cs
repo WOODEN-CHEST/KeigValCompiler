@@ -24,6 +24,10 @@ internal static class FaithfulDecimal
 
     private static readonly BigInteger MANTISSA_SCALE = TwoIntDecimal.MIN_MANTISSA;
 
+    /* From this exponent a power's result is past every exponent the format has, unless the value is 1. */
+    private const int LARGE_POWER_EXPONENT = 30;
+    private const int LARGEST_POWER_SHIFT = 100;
+
 
     // Internal static methods.
     /* The cube root, of the sign of the value. With the exponent split into three times a third q and a rest r,
@@ -47,6 +51,103 @@ internal static class FaithfulDecimal
         bool IsCube = (Below * Below * Below) == Radicand;
         (int, int) Upper = IsCube ? Lower : Signed(Saturate(Below + 1, Third), Sign);
         return new(Lower, Upper, IsCube ? 0 : ((double)Fraction / (double)Closeness));
+    }
+
+    /* The degree-th root, of the value's sign, with the special values TwoIntDecimalMath documents: NaN for
+     * NaN, for the degree 0 or int.MinValue and for an even root of a negative value, the value itself for the
+     * degree 1, and for a negative degree, the reciprocal of the root, Infinity for zero and zero for an
+     * infinity. */
+    internal static FaithfulRange RootN((int Mantissa, int Exponent) value, int degree)
+    {
+        if (ExactDecimal.IsNaN(value) || (degree == 0) || (degree == int.MinValue)
+            || (ExactDecimal.IsNegative(value) && ((degree % 2) == 0)))
+        {
+            return Both(ExactDecimal.NAN);
+        }
+        if (degree == 1)
+        {
+            return Both(value);
+        }
+        if (ExactDecimal.IsZero(value))
+        {
+            return Both((degree < 0) ? ExactDecimal.Infinity(false) : ExactDecimal.ZERO);
+        }
+        if (ExactDecimal.IsInfinity(value))
+        {
+            return Both((degree < 0) ? ExactDecimal.ZERO : value);
+        }
+        BigInteger Logarithm = HighPrecision.FromFraction(GetNaturalLogarithm(GetMagnitude(value)),
+            HighPrecision.LN_10);
+        return Signed(AroundPowerOfTen(HighPrecision.FloorDivide(Logarithm, degree)),
+            Math.Sign(value.Mantissa));
+    }
+
+    /* value^power, negative for a negative value to an odd whole power, with the special values
+     * TwoIntDecimalMath documents: 1 for a power of 0 and for the value 1, even with NaN; NaN for NaN, and for
+     * a negative value to a power which is not whole; to an infinite power, 1 for -1, Infinity where the
+     * magnitude grows and 0 where it shrinks; for an infinite value, an infinity to a positive power and 0 to a
+     * negative one; and for zero, 0 to a positive power and Infinity to a negative one. */
+    internal static FaithfulRange Pow((int Mantissa, int Exponent) value, (int Mantissa, int Exponent) power)
+    {
+        (int Mantissa, int Exponent) One = (TwoIntDecimal.MIN_MANTISSA, 0);
+        if (ExactDecimal.IsZero(power) || (value == One))
+        {
+            return Both(One);
+        }
+        if (ExactDecimal.IsNaN(value) || ExactDecimal.IsNaN(power))
+        {
+            return Both(ExactDecimal.NAN);
+        }
+        bool IsPowerPositive = power.Mantissa > 0;
+        if (ExactDecimal.IsInfinity(power))
+        {
+            if (GetMagnitude(value) == One)
+            {
+                return Both(One);
+            }
+            bool IsAboveOne = ExactDecimal.IsInfinity(value) || (value.Exponent > 0)
+                || ((value.Exponent == 0) && (Math.Abs(value.Mantissa) > TwoIntDecimal.MIN_MANTISSA));
+            return Both((IsAboveOne == IsPowerPositive) ? ExactDecimal.Infinity(false) : ExactDecimal.ZERO);
+        }
+
+        bool IsWhole = (power.Exponent >= MANTISSA_EXPONENT) || ((power.Exponent >= 0)
+            && ((Math.Abs(power.Mantissa) % DecimalPowerOfTen(MANTISSA_EXPONENT - power.Exponent)) == 0));
+        bool IsOdd = IsWhole && (power.Exponent <= MANTISSA_EXPONENT)
+            && (((Math.Abs(power.Mantissa) / DecimalPowerOfTen(MANTISSA_EXPONENT - power.Exponent)) % 2) == 1);
+        int Sign = (ExactDecimal.IsNegative(value) && IsOdd) ? -1 : 1;
+        if (ExactDecimal.IsInfinity(value))
+        {
+            return Both(IsPowerPositive ? ExactDecimal.Infinity(Sign < 0) : ExactDecimal.ZERO);
+        }
+        if (ExactDecimal.IsZero(value))
+        {
+            return Both(IsPowerPositive ? ExactDecimal.ZERO : ExactDecimal.Infinity(false));
+        }
+        if (ExactDecimal.IsNegative(value) && !IsWhole)
+        {
+            return Both(ExactDecimal.NAN);
+        }
+
+        /* z = y log10|x|, which past a power of 10^30 is beyond any exponent, |log10|x|| being at least
+         * 4.3 * 10^-10 for any x but 1 and -1, where it is 0. */
+        BigInteger Logarithm = HighPrecision.FromFraction(GetNaturalLogarithm(GetMagnitude(value)),
+            HighPrecision.LN_10);
+        if (Logarithm.IsZero)
+        {
+            return Both(Signed(One, Sign));
+        }
+        if (power.Exponent >= LARGE_POWER_EXPONENT)
+        {
+            bool IsGrowing = (Logarithm.Sign > 0) == IsPowerPositive;
+            return Both(IsGrowing ? Signed(ExactDecimal.Infinity(false), Sign) : ExactDecimal.ZERO);
+        }
+        /* Scaled is below 10^80, so a shift past LARGEST_POWER_SHIFT leaves 0 or -1 of the fixed point's last
+         * place, as that shift does. */
+        BigInteger Scaled = Logarithm * power.Mantissa;
+        int Shift = power.Exponent - MANTISSA_EXPONENT;
+        BigInteger Power = (Shift >= 0) ? (Scaled * BigInteger.Pow(10, Shift))
+            : HighPrecision.FloorDivide(Scaled, BigInteger.Pow(10, Math.Min(-Shift, LARGEST_POWER_SHIFT)));
+        return Signed(AroundPowerOfTen(Power), Sign);
     }
 
     /* 10^power. */
@@ -114,6 +215,30 @@ internal static class FaithfulDecimal
         /* Where both neighbours saturate alike, the distance between them means nothing. */
         BigInteger Below = HighPrecision.FloorDivide(Mantissa, HighPrecision.ONE);
         BigInteger Distance = Mantissa - HighPrecision.FromInteger(Below);
+        (int, int) Lower = Saturate(Below, Whole);
+        (int, int) Upper = Distance.IsZero ? Lower : Saturate(Below + 1, Whole);
+        return new(Lower, Upper, (Lower == Upper) ? 0 : HighPrecision.ToDouble(Distance));
+    }
+
+    /* Ten raised to a power in fixed point, whose result is taken to be a nine digit decimal where it lies
+     * within 10^-EXACT_PLACES of a unit of one, as a root or a power with an exact result comes out of the
+     * fixed point a few units of its last place away. */
+    private static FaithfulRange AroundPowerOfTen(BigInteger power)
+    {
+        BigInteger Whole = HighPrecision.FloorDivide(power, HighPrecision.ONE);
+        BigInteger Mantissa = HighPrecision.Pow10(power - HighPrecision.FromInteger(Whole)) * MANTISSA_SCALE;
+        BigInteger Below = HighPrecision.FloorDivide(Mantissa, HighPrecision.ONE);
+        BigInteger Distance = Mantissa - HighPrecision.FromInteger(Below);
+        BigInteger Closeness = BigInteger.Pow(10, EXACT_PLACES);
+        if ((HighPrecision.ONE - Distance) * Closeness < HighPrecision.ONE)
+        {
+            Below++;
+            Distance = BigInteger.Zero;
+        }
+        else if (Distance * Closeness < HighPrecision.ONE)
+        {
+            Distance = BigInteger.Zero;
+        }
         (int, int) Lower = Saturate(Below, Whole);
         (int, int) Upper = Distance.IsZero ? Lower : Saturate(Below + 1, Whole);
         return new(Lower, Upper, (Lower == Upper) ? 0 : HighPrecision.ToDouble(Distance));
@@ -219,6 +344,14 @@ internal static class FaithfulDecimal
 
     private static (int Mantissa, int Exponent) Signed((int Mantissa, int Exponent) value, int sign) =>
         (sign * value.Mantissa, value.Exponent);
+
+    private static FaithfulRange Signed(FaithfulRange range, int sign) =>
+        new(Signed(range.Lower, sign), Signed(range.Upper, sign), range.LowerDistance);
+
+    private static (int Mantissa, int Exponent) GetMagnitude((int Mantissa, int Exponent) value) =>
+        (Math.Abs(value.Mantissa), value.Exponent);
+
+    private static int DecimalPowerOfTen(int exponent) => (int)BigInteger.Pow(10, exponent);
 
     /* A mantissa of nine digits, or 10^9 for a carry into the next decade, at an exponent which may lie outside
      * the usable range, saturated as the format saturates. */

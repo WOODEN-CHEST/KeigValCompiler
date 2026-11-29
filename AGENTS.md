@@ -87,9 +87,9 @@ fixture, never to make a run pass. `NumberProviderTester` checks the provider
 model against the game's semantics, `DecimalTableTester` the decimal tables'
 constants against values to sixty digits, and `TwoIntDecimalTester` checks
 `TwoIntDecimal`'s operations and `Sqrt` against exact arithmetic, `Cbrt` against
-exact cube roots, and `Exp10`, `Exp` and the logarithms against values to sixty
-digits; of the other functions which approximate, it checks only the sign `Pow`
-gives a negative base.
+exact cube roots, and `RootN`, `Pow`, `Exp10`, `Exp` and the logarithms against
+values to sixty digits; it does not check the trigonometric and hyperbolic
+functions, which approximate too.
 
 ## Rules
 

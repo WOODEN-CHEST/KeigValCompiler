@@ -4,11 +4,11 @@ namespace KeigValCompiler.Semantician;
  *
  * TwoIntDecimal itself holds the number and the operations which are exact or correctly rounded: the
  * four arithmetic operators, the remainder, comparison and the rounding family, each a decimal
- * program. Sqrt here is one too, and rounds correctly. Cbrt, Exp10, Exp and the logarithms are programs
- * as well, each within one unit in the last place and exact where its exact result has nine digits.
- * Everything else here approximates, and is not a program yet: each function is a C# loop over
- * TwoIntDecimal's operators and those programs, which the backend cannot write out as it is. They are
- * to become decimal programs too, one family at a time.
+ * program. Sqrt here is one too, and rounds correctly. Cbrt, NthRoot, Pow, Exp10, Exp and the
+ * logarithms are programs as well, each within one unit in the last place and exact where its exact
+ * result has nine digits. Everything else here approximates, and is not a program yet: each function is
+ * a C# loop over TwoIntDecimal's operators and those programs, which the backend cannot write out as it
+ * is. They are to become decimal programs too, one family at a time.
  *
  * Until then, every algorithm whose accuracy grows with the amount of work it does takes an
  * iteration count, with an overload that uses the default below, chosen to reach the nine digits the
@@ -20,14 +20,12 @@ namespace KeigValCompiler.Semantician;
  *     roughly one digit for every power of ten in |x|. Past 1e9 nothing is left and they return
  *     NaN rather than a number with no correct digits in it. A libm backed by a multi-hundred digit
  *     pi does better; this format cannot hold one.
- *   - Pow reduces through a nine digit logarithm, so a large exponent loses low digits the same
- *     way.
  *
  * And accuracy the algorithms lose, sampled against exact values on 2026-11-28, which gives a floor
  * on the worst case rather than a bound:
  *
- *   - Pow and the hyperbolic functions lose digits through their own arithmetic, although Exp10,
- *     Exp and Log10, which they go through, no longer do.
+ *   - The hyperbolic functions lose digits through their own arithmetic, although Exp, which they
+ *     go through, no longer does.
  *   - Sin, Tan, Asin, Atan, Acos near 1 and Cos near its zeros carry an absolute error of a few
  *     1e-9, from CORDIC, up to about 5e-8 in places. A result near zero loses its digits to it, and
  *     below about 1e-9 even its sign: Sin(1e-12) gives -3.85e-10.
@@ -54,6 +52,11 @@ internal static class TwoIntDecimalMath
     private static readonly TwoIntDecimal THREE = TwoIntDecimal.FromComponents(300_000_000, 0);
     private static readonly TwoIntDecimal DEGREES_TO_RADIANS = TwoIntDecimal.FromComponents(174_532_925, -2);
     private static readonly TwoIntDecimal RADIANS_TO_DEGREES = TwoIntDecimal.FromComponents(572_957_795, 1);
+
+    /* The degrees whose roots are worked out by another operation. */
+    private const int SQUARE_DEGREE = 2;
+    private const int CUBE_DEGREE = 3;
+    private const int RECIPROCAL_DEGREE = -1;
 
     /* Past this the hyperbolic tangent is one to every digit the format has. */
     private static readonly TwoIntDecimal TANH_SATURATION_POINT =
@@ -140,167 +143,22 @@ internal static class TwoIntDecimalMath
      * needs no iterations. */
     internal static TwoIntDecimal Cbrt(TwoIntDecimal dec) => TwoIntDecimalPrograms.CubeRoot(dec);
 
-    /* The logarithm gives a seed good to most of the format's digits and two Newton steps on
-     * x^degree - dec finish it. */
-    internal static TwoIntDecimal NthRoot(TwoIntDecimal dec, int degree)
+    /* Within one unit in the last place, by the program in DecimalPower, which needs no iterations. Degrees 2
+     * and 3 are Sqrt and Cbrt, and -1 the reciprocal, so that a root gives what those give: a program cannot
+     * call another, so the choice is made here, and the backend has to make it the same way. */
+    internal static TwoIntDecimal NthRoot(TwoIntDecimal dec, int degree) => degree switch
     {
-        if (TwoIntDecimal.IsNaN(dec) || (degree == 0))
-        {
-            return TwoIntDecimal.NaN;
-        }
-        if (degree == int.MinValue)
-        {
-            /* Its magnitude has no int to live in, and no value but one survives a root that deep. */
-            return TwoIntDecimal.NaN;
-        }
-        if (degree < 0)
-        {
-            return TwoIntDecimal.One / NthRoot(dec, -degree);
-        }
-        if (degree == 1)
-        {
-            return dec;
-        }
+        SQUARE_DEGREE => Sqrt(dec),
+        CUBE_DEGREE => Cbrt(dec),
+        RECIPROCAL_DEGREE => TwoIntDecimal.One / dec,
+        _ => TwoIntDecimalPrograms.RootN(dec, degree)
+    };
 
-        bool IsDegreeEven = (degree % 2) == 0;
-        if (TwoIntDecimal.Sign(dec) < 0)
-        {
-            if (IsDegreeEven)
-            {
-                return TwoIntDecimal.NaN;
-            }
-            return -NthRoot(-dec, degree);
-        }
-        if (TwoIntDecimal.IsZero(dec) || TwoIntDecimal.IsInfinity(dec))
-        {
-            return dec;
-        }
-        if (degree == 2)
-        {
-            return Sqrt(dec);
-        }
-        if (degree == 3)
-        {
-            return Cbrt(dec);
-        }
-
-        TwoIntDecimal X = Exp10(Log10(dec) / degree);
-        if (!TwoIntDecimal.IsFinite(X) || TwoIntDecimal.IsZero(X))
-        {
-            return X;
-        }
-
-        const int POLISH_STEPS = 2;
-        for (int i = 0; i < POLISH_STEPS; i++)
-        {
-            X = (((degree - 1) * X) + (dec / IntegerPow(X, degree - 1))) / degree;
-        }
-        return X;
-    }
-
-    /* Powers. */
-    internal static TwoIntDecimal Pow(TwoIntDecimal dec, TwoIntDecimal power)
-    {
-        /* These two come before the NaN checks on purpose: IEEE-754 gives anything raised to zero
-         * and one raised to anything the value one, even when the other operand is a NaN. */
-        if (TwoIntDecimal.IsZero(power))
-        {
-            return TwoIntDecimal.One;
-        }
-        if (dec == TwoIntDecimal.One)
-        {
-            return TwoIntDecimal.One;
-        }
-        if (TwoIntDecimal.IsNaN(dec) || TwoIntDecimal.IsNaN(power))
-        {
-            return TwoIntDecimal.NaN;
-        }
-
-        TwoIntDecimal Magnitude = TwoIntDecimal.Abs(dec);
-
-        if (TwoIntDecimal.IsInfinity(power))
-        {
-            if (Magnitude == TwoIntDecimal.One)
-            {
-                return TwoIntDecimal.One;
-            }
-            bool IsGrowing = (Magnitude > TwoIntDecimal.One) == TwoIntDecimal.IsPositiveInfinity(power);
-            return IsGrowing ? TwoIntDecimal.PositiveInfinity : TwoIntDecimal.Zero;
-        }
-
-        bool IsPowerAnInteger = TwoIntDecimal.IsInteger(power);
-        /* Read from the units digit rather than worked out as power % 2, which for a power of a billion or more
-         * would cost a remainder by squaring. */
-        bool IsPowerOdd = TwoIntDecimal.IsOddInteger(power);
-        bool IsResultNegative = (TwoIntDecimal.Sign(dec) < 0) && IsPowerOdd;
-
-        if (TwoIntDecimal.IsInfinity(dec))
-        {
-            if (TwoIntDecimal.Sign(power) > 0)
-            {
-                return IsResultNegative ? TwoIntDecimal.NegativeInfinity : TwoIntDecimal.PositiveInfinity;
-            }
-            return TwoIntDecimal.Zero;
-        }
-        if (TwoIntDecimal.IsZero(dec))
-        {
-            if (TwoIntDecimal.Sign(power) > 0)
-            {
-                return TwoIntDecimal.Zero;
-            }
-            return TwoIntDecimal.PositiveInfinity;
-        }
-        if ((TwoIntDecimal.Sign(dec) < 0) && !IsPowerAnInteger)
-        {
-            /* A negative base raised to a fractional power has no real value. */
-            return TwoIntDecimal.NaN;
-        }
-
-        /* An integer power is worth squaring out: it keeps a negative base, and it rounds once per
-         * bit of the exponent instead of once through a logarithm and back. */
-        if (IsPowerAnInteger && (TwoIntDecimal.Abs(power) < TwoIntDecimal.FromComponents(100_000_000, 9)))
-        {
-            return IntegerPow(dec, (int)power);
-        }
-
-        TwoIntDecimal Result = Exp10(power * Log10(Magnitude));
-        return IsResultNegative ? -Result : Result;
-    }
-
-    /* Exponentiation by squaring. Exact except for one rounding per multiplication, so about one
-     * digit of the format's nine is lost to a power with thirty significant bits. */
-    internal static TwoIntDecimal IntegerPow(TwoIntDecimal dec, int power)
-    {
-        if (power == 0)
-        {
-            return TwoIntDecimal.One;
-        }
-        if (power == int.MinValue)
-        {
-            /* Its magnitude does not fit an int, so it is split into a power that does and one more. */
-            return TwoIntDecimal.One / (IntegerPow(dec, int.MaxValue) * dec);
-        }
-
-        bool IsPowerNegative = power < 0;
-        int Remaining = IsPowerNegative ? -power : power;
-        TwoIntDecimal Result = TwoIntDecimal.One;
-        TwoIntDecimal Base = dec;
-
-        while (Remaining > 0)
-        {
-            if ((Remaining % 2) == 1)
-            {
-                Result = Result * Base;
-            }
-            Remaining /= 2;
-            if (Remaining > 0)
-            {
-                Base = Base * Base;
-            }
-        }
-
-        return IsPowerNegative ? (TwoIntDecimal.One / Result) : Result;
-    }
+    /* Powers. Within one unit in the last place, and exact where the exact result has nine digits, by the
+     * program in DecimalPower, which works y log10|x| out to about 4 * 10^-12 and needs no iterations. A whole
+     * power goes through it too, rather than being squared out, which rounds at every multiplication. */
+    internal static TwoIntDecimal Pow(TwoIntDecimal dec, TwoIntDecimal power) =>
+        TwoIntDecimalPrograms.Pow(dec, power);
 
     /* Within one unit in the last place, by the program in DecimalExponential, which works the power times
      * log10(e) out exactly enough that a large power keeps the digits of its fraction. */

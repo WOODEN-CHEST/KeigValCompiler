@@ -8,9 +8,9 @@ namespace KeigValCompilerTest;
 /* Checks TwoIntDecimal, the specification of the runtime's decimal arithmetic, whose operations run as decimal
  * programs of number providers, against ExactDecimal's exact arithmetic: every operation on random operands and
  * on every pair of special and extreme values, correctly rounded half away from zero where it rounds and exact
- * where it does not, and Exp10, Exp and the logarithms against FaithfulDecimal's values to sixty digits, which
- * they have to lie within 0.75 units of for the exponentials and Log with a base and 0.7 for the other
- * logarithms, and match where they are exact. A program that fails a command or swallows an error makes
+ * where it does not, and Cbrt, RootN, Pow, Exp10, Exp and the logarithms against FaithfulDecimal's values to
+ * sixty digits, which they have to lie within 0.5001 units of for Cbrt, 0.7 for Log10, Log and Log2 and 0.75
+ * for the others, and match where they are exact. A program that fails a command or swallows an error makes
  * TwoIntDecimal throw, which counts as a failure, so every case also checks that. Then the cases the rewrite on
  * providers fixed, the number of commands each program takes, and, as before, the remainder across every
  * difference of exponents the format allows, which values are odd integers, the sign Pow gives a negative
@@ -40,7 +40,11 @@ internal class TwoIntDecimalTester : ICodeTester
     private const int LOGARITHM_SEED = RANDOM_SEED + 2;
     private const int LOGARITHM_WITH_BASE_SEED = RANDOM_SEED + 3;
     private const int NEAR_ONE_PAIR_COUNT = 500;
+    private const int NEAR_ONE_POWER_COUNT = 300;
+    private const int NEAR_ONE_POWER_OFFSET = 20;
     private const int CUBE_ROOT_SEED = RANDOM_SEED + 5;
+    private const int ROOT_SEED = RANDOM_SEED + 6;
+    private const int POWER_SEED = RANDOM_SEED + 7;
 
     /* How far from the exact value, in units of the last digit, ten's and e's powers may lie: the 0.69
      * measured on 300,000 cases of each on 2026-11-28, and a little more, so that a change which loses
@@ -58,6 +62,12 @@ internal class TwoIntDecimalTester : ICodeTester
      * 0.500004, measured on 60,000,000 mantissas on 2026-11-29, and a little more. */
     private const double MAX_CUBE_ROOT_ERROR = 0.5001;
 
+    /* And for RootN: 0.69, Exp10's own, measured on 300,000 cases on 2026-11-29, and a little more. */
+    private const double MAX_ROOT_ERROR = 0.75;
+
+    /* And for Pow: 0.67, measured on 300,000 cases on 2026-11-29, and a little more. */
+    private const double MAX_POWER_ERROR = 0.75;
+
     /* The sixty-fourths an exponential's tables step by, in units of 10^-9, and the mantissas near the end of
      * ten's range, at an exponent of eight, and of e's, at an exponent of nine. */
     private const int POWER_STEPS = DecimalTables.POWER_OF_TEN_STEPS;
@@ -71,6 +81,21 @@ internal class TwoIntDecimalTester : ICodeTester
     private const long DOUBLE_STEP_NUMERATOR = 20_000_000_000;
     private const int LOWEST_POWER_OF_TWO = -12;
     private const int HIGHEST_POWER_OF_TWO = 29;
+    /* A root's degrees: those with an exact root of nine digits run up to 29, as 2^29 does, and from 10^9 on a
+     * degree is split for the long division, so the degrees either side of that and the largest are edges. */
+    private const int HIGHEST_EXACT_ROOT_DEGREE = 29;
+    private const int LARGE_ROOT_DEGREE = 1_000_000_000;
+    private static readonly int[] ROOT_EDGE_DEGREES =
+    {
+        LARGE_ROOT_DEGREE - 1, LARGE_ROOT_DEGREE, LARGE_ROOT_DEGREE + 1, int.MaxValue - 1, int.MaxValue
+    };
+
+    /* A power's z = y log10|x| saturates from 10^9; the second reduction's steps change at u = (c + 0.5) / 1000
+     * for c from -48 to 47. */
+    private static readonly TwoIntDecimal POWER_RANGE = TwoIntDecimal.FromComponents(TwoIntDecimal.MIN_MANTISSA,
+        TwoIntDecimal.MANTISSA_DIGIT_COUNT);
+    private const int FINE_STEP_BOUNDARY_SCALE = 2_000;
+
     private static readonly int[] LOGARITHM_EDGE_MANTISSAS =
     {
         TwoIntDecimal.MIN_MANTISSA, TwoIntDecimal.MIN_MANTISSA + 1, TwoIntDecimal.MAX_MANTISSA,
@@ -321,6 +346,123 @@ internal class TwoIntDecimalTester : ICodeTester
         return TwoIntDecimal.FromComponents(Edge, generator.Next(-2, 3));
     }
 
+    /* Degrees of either sign: small ones, middling and large ones, and the edges. */
+    private static int NextRootDegree(DecimalGenerator generator)
+    {
+        int Magnitude = generator.Next(0, 10) switch
+        {
+            < 5 => generator.Next(1, HIGHEST_EXACT_ROOT_DEGREE + 1),
+            < 7 => generator.Next(HIGHEST_EXACT_ROOT_DEGREE + 1, 1_000_001),
+            7 => generator.Next(1_000_001, LARGE_ROOT_DEGREE),
+            8 => generator.Next(LARGE_ROOT_DEGREE, int.MaxValue),
+            _ => ROOT_EDGE_DEGREES[generator.Next(0, ROOT_EDGE_DEGREES.Length)]
+        };
+        return WithRandomSign(generator, Magnitude);
+    }
+
+    /* A value with an exact root, k^n of at most nine digits times 10^(n j), whose root of degree n is
+     * k * 10^j, and that degree, of either sign. */
+    private static (TwoIntDecimal Value, int Degree) NextExactRoot(DecimalGenerator generator)
+    {
+        int Degree = generator.Next(2, HIGHEST_EXACT_ROOT_DEGREE + 1);
+        int Largest = 2;
+        while (BigInteger.Pow(Largest + 1, Degree) <= TwoIntDecimal.MAX_MANTISSA)
+        {
+            Largest++;
+        }
+        (int Mantissa, int Exponent) = ExactDecimal.RoundToNineDigits(
+            BigInteger.Pow(generator.Next(2, Largest + 1), Degree), Degree * generator.Next(-3, 4));
+        return (TwoIntDecimal.FromComponents(Mantissa, Exponent), WithRandomSign(generator, Degree));
+    }
+
+    /* A value and a power for Pow, weighted towards what breaks it: any value to any power, and to a whole
+     * power, of either sign; values near 1; values either side of the second reduction's steps; and any value,
+     * each of those with a power which takes z = y log10|x| up to near either end of the range; exact results;
+     * and tiny and huge powers. A power aimed at a z comes from Log10 and division, which are the same on every
+     * machine, where Math's are not. */
+    private static (TwoIntDecimal Value, TwoIntDecimal Power) NextPowArgument(DecimalGenerator generator)
+    {
+        int Choice = generator.Next(0, 100);
+        TwoIntDecimal Value = TwoIntDecimal.FromComponents(Math.Abs(generator.NextMantissa()),
+            generator.Next(-5, 6));
+        if (Choice < 15)
+        {
+            return (Value, generator.NextDecimal(false));
+        }
+        if (Choice < 25)
+        {
+            TwoIntDecimal Whole = TwoIntDecimal.FromComponents(
+                WithRandomSign(generator, generator.Next(1, 1_000)), TwoIntDecimal.MANTISSA_EXPONENT);
+            return ((generator.Next(0, 2) == 0) ? Value : -Value, Whole);
+        }
+        if (Choice < 70)
+        {
+            if (Choice < 40)
+            {
+                int Offset = generator.Next(0, 4) switch
+                {
+                    0 => generator.Next(1, 100),
+                    1 => generator.Next(1, 100_000),
+                    2 => generator.Next(1, 10_000_000),
+                    _ => generator.Next(1, 50_000_000)
+                };
+                Value = (generator.Next(0, 2) == 0) ? TwoIntDecimal.FromComponents(TwoIntDecimal.MIN_MANTISSA
+                    + Offset, 0) : TwoIntDecimal.FromComponents(TwoIntDecimal.MANTISSA_LIMIT - Offset, -1);
+            }
+            else if (Choice < 52)
+            {
+                int Step = generator.Next(DecimalTables.FIRST_FINE_STEP, DecimalTables.LAST_FINE_STEP);
+                long Boundary = (TwoIntDecimal.MIN_MANTISSA * (FINE_STEP_BOUNDARY_SCALE + (2L * Step) + 1))
+                    / FINE_STEP_BOUNDARY_SCALE;
+                int Mantissa = (int)Math.Clamp(Boundary + generator.Next(-30, 31), TwoIntDecimal.MIN_MANTISSA,
+                    TwoIntDecimal.MAX_MANTISSA);
+                Value = TwoIntDecimal.FromComponents(Mantissa, 0);
+            }
+            else if (generator.Next(0, 3) == 0)
+            {
+                Value = TwoIntDecimal.FromComponents(Math.Abs(generator.NextMantissa()),
+                    generator.NextExponent());
+            }
+            /* z from 10^-3 up to the end of the range, either way, of a hundredth the time just short of it. */
+            TwoIntDecimal Target = (generator.Next(0, 4) == 0) ? (POWER_RANGE
+                - TwoIntDecimal.FromComponents(Math.Abs(generator.NextMantissa()), generator.Next(-3, 7)))
+                : TwoIntDecimal.FromComponents(Math.Abs(generator.NextMantissa()), generator.Next(-3, 9));
+            TwoIntDecimal Logarithm = TwoIntDecimal.Abs(TwoIntDecimalMath.Log10(Value));
+            if (TwoIntDecimal.IsZero(Logarithm))
+            {
+                return (Value, generator.NextDecimal(false));
+            }
+            TwoIntDecimal Power = Target / Logarithm;
+            return (Value, (generator.Next(0, 2) == 0) ? Power : -Power);
+        }
+        if (Choice < 85)
+        {
+            /* k^n of k from 2 to 9, to a whole power or to the reciprocal of one, or a power of ten to a whole
+             * or half power. */
+            int Degree = generator.Next(2, HIGHEST_EXACT_ROOT_DEGREE + 1);
+            int Root = generator.Next(2, 10);
+            if (generator.Next(0, 3) == 0)
+            {
+                TwoIntDecimal Ten = TwoIntDecimal.FromComponents(TwoIntDecimal.MIN_MANTISSA,
+                    generator.Next(-20, 21));
+                return (Ten, TwoIntDecimal.FromComponents(WithRandomSign(generator, generator.Next(1, 61)) * 5,
+                    TwoIntDecimal.MANTISSA_EXPONENT - 1));
+            }
+            BigInteger Power = BigInteger.Pow(Root, Degree);
+            if ((Power <= TwoIntDecimal.MAX_MANTISSA) && (generator.Next(0, 2) == 0))
+            {
+                (int Mantissa, int Exponent) = ExactDecimal.RoundToNineDigits(Power, 0);
+                return (TwoIntDecimal.FromComponents(Mantissa, Exponent), TwoIntDecimal.One
+                    / TwoIntDecimal.FromComponents(Degree * TwoIntDecimal.MIN_MANTISSA / 10, 0));
+            }
+            TwoIntDecimal Base = TwoIntDecimal.FromComponents(Root * TwoIntDecimal.MIN_MANTISSA, 0);
+            return ((generator.Next(0, 3) == 0) ? -Base : Base, TwoIntDecimal.FromComponents(
+                WithRandomSign(generator, Degree * TwoIntDecimal.MIN_MANTISSA / 10), 1));
+        }
+        int PowerExponent = (generator.Next(0, 2) == 0) ? generator.Next(-40, -8) : generator.Next(10, 40);
+        return (Value, TwoIntDecimal.FromComponents(generator.NextMantissa(), PowerExponent));
+    }
+
     /* Random checks. */
     private static FailedTestResult? CheckRandomSums(DecimalGenerator generator)
     {
@@ -426,6 +568,69 @@ internal class TwoIntDecimalTester : ICodeTester
                 () => TwoIntDecimalMath.Cbrt(Value), FaithfulDecimal.Cbrt(Parts(Value)), MAX_CUBE_ROOT_ERROR);
         }
         return CreateResult("random cube roots, within 0.5001 units in the last place", Mismatches);
+    }
+
+    /* Roots of values as the logarithms take them, and of values with exact roots, either of either sign, by
+     * degrees of either sign, each through the program and through NthRoot, which gives the degrees 2, 3 and -1
+     * to Sqrt, Cbrt and the reciprocal. */
+    private static FailedTestResult? CheckRandomRoots(DecimalGenerator generator)
+    {
+        List<string> Mismatches = new();
+        for (int Index = 0; Index < RANDOM_APPROXIMATION_COUNT; Index++)
+        {
+            TwoIntDecimal Value = NextLogarithmArgument(generator);
+            int Degree = NextRootDegree(generator);
+            if (generator.Next(0, 5) == 0)
+            {
+                (Value, Degree) = NextExactRoot(generator);
+            }
+            if (generator.Next(0, 4) == 0)
+            {
+                Value = -Value;
+            }
+            FaithfulRange Expected = FaithfulDecimal.RootN(Parts(Value), Degree);
+            ExpectFaithful(Mismatches, () => $"the root of degree {Degree} of {Describe(Value)}",
+                () => TwoIntDecimalPrograms.RootN(Value, Degree), Expected, MAX_ROOT_ERROR);
+            ExpectFaithful(Mismatches, () => $"NthRoot({Describe(Value)}, {Degree})",
+                () => TwoIntDecimalMath.NthRoot(Value, Degree), Expected, MAX_ROOT_ERROR);
+        }
+        return CreateResult("random roots, within 0.75 units in the last place", Mismatches);
+    }
+
+    private static FailedTestResult? CheckRandomPowers(DecimalGenerator generator)
+    {
+        List<string> Mismatches = new();
+        for (int Index = 0; Index < RANDOM_APPROXIMATION_COUNT; Index++)
+        {
+            (TwoIntDecimal Value, TwoIntDecimal Power) = NextPowArgument(generator);
+            ExpectFaithful(Mismatches, () => $"{Describe(Value)} to the power of {Describe(Power)}",
+                () => TwoIntDecimalMath.Pow(Value, Power), FaithfulDecimal.Pow(Parts(Value), Parts(Power)),
+                MAX_POWER_ERROR);
+        }
+        return CreateResult("random powers, within 0.75 units in the last place", Mismatches);
+    }
+
+    /* Values within a few units of their last digit of 1, either side, to powers which take z close to either
+     * end of the range: there the logarithm is all its last digits, and its ten digits past the fraction's
+     * twenty-seventh place decide the result's last one, which the random powers rarely reach. */
+    private static FailedTestResult? CheckPowersNearOne(DecimalGenerator generator)
+    {
+        List<string> Mismatches = new();
+        for (int Index = 0; Index < NEAR_ONE_POWER_COUNT; Index++)
+        {
+            int Offset = generator.Next(1, NEAR_ONE_POWER_OFFSET + 1);
+            TwoIntDecimal Value = (generator.Next(0, 2) == 0)
+                ? TwoIntDecimal.FromComponents(TwoIntDecimal.MIN_MANTISSA + Offset, 0)
+                : TwoIntDecimal.FromComponents(TwoIntDecimal.MANTISSA_LIMIT - Offset, -1);
+            TwoIntDecimal Target = POWER_RANGE - TwoIntDecimal.FromComponents(
+                Math.Abs(generator.NextMantissa()), generator.Next(0, 8));
+            TwoIntDecimal Power = Target / TwoIntDecimal.Abs(TwoIntDecimalMath.Log10(Value));
+            Power = (generator.Next(0, 2) == 0) ? Power : -Power;
+            ExpectFaithful(Mismatches, () => $"{Describe(Value)} to the power of {Describe(Power)}",
+                () => TwoIntDecimalMath.Pow(Value, Power), FaithfulDecimal.Pow(Parts(Value), Parts(Power)),
+                MAX_POWER_ERROR);
+        }
+        return CreateResult("powers of values within 20 units of 1, near the ends of the range", Mismatches);
     }
 
     /* Ten and e to a power, within one unit in the last place, and exact at whole powers of ten. */
@@ -655,6 +860,8 @@ internal class TwoIntDecimalTester : ICodeTester
         };
         int[] Powers = { 0, 1, -1, TwoIntDecimal.MAX_EXPONENT, TwoIntDecimal.MIN_EXPONENT, int.MaxValue,
             int.MinValue };
+        int[] Degrees = { 0, 1, -1, 2, -2, 3, -3, 4, 5, -5, LARGE_ROOT_DEGREE, -(LARGE_ROOT_DEGREE + 1),
+            int.MaxValue, int.MinValue };
         List<string> Mismatches = new();
         foreach (TwoIntDecimal Left in Values)
         {
@@ -674,6 +881,9 @@ internal class TwoIntDecimalTester : ICodeTester
                 ExpectFaithful(Mismatches, () => $"the log of {Describe(Left)} in base {Describe(Right)}",
                     () => TwoIntDecimalMath.Log(Left, Right),
                     FaithfulDecimal.LogWithBase(Parts(Left), Parts(Right)), MAX_LOGARITHM_WITH_BASE_ERROR);
+                ExpectFaithful(Mismatches, () => $"{Describe(Left)} to the power of {Describe(Right)}",
+                    () => TwoIntDecimalMath.Pow(Left, Right), FaithfulDecimal.Pow(Parts(Left), Parts(Right)),
+                    MAX_POWER_ERROR);
             }
 
             Expect(Mismatches, () => $"-{Describe(Left)}", () => -Left, ExactDecimal.Negate(Parts(Left)));
@@ -697,6 +907,14 @@ internal class TwoIntDecimalTester : ICodeTester
                 ExactDecimal.Round(Parts(Left), DecimalRoundingMode.Up));
             ExpectInt(Mismatches, () => $"the int of {Describe(Left)}", () => (int)Left,
                 ExactDecimal.ToInt(Parts(Left)));
+            foreach (int Degree in Degrees)
+            {
+                FaithfulRange Root = FaithfulDecimal.RootN(Parts(Left), Degree);
+                ExpectFaithful(Mismatches, () => $"the root of degree {Degree} of {Describe(Left)}",
+                    () => TwoIntDecimalPrograms.RootN(Left, Degree), Root, MAX_ROOT_ERROR);
+                ExpectFaithful(Mismatches, () => $"NthRoot({Describe(Left)}, {Degree})",
+                    () => TwoIntDecimalMath.NthRoot(Left, Degree), Root, MAX_ROOT_ERROR);
+            }
             foreach (int Power in Powers)
             {
                 Expect(Mismatches, () => $"{Describe(Left)} times 10 to the power of {Power}",
@@ -734,6 +952,8 @@ internal class TwoIntDecimalTester : ICodeTester
             (DecimalArithmetic.NegateProgram(A, Result), 2),
             (DecimalSquareRoot.SquareRootProgram(A, Result), 6),
             (DecimalCubeRoot.CubeRootProgram(A, Result), 7),
+            (DecimalPower.RootNProgram(A, B.Mantissa, Result), 25),
+            (DecimalPower.PowProgram(A, B, Result), 38),
             (DecimalConversion.NormalizeProgram(A.Mantissa, A.Exponent, Result), 4),
             (DecimalConversion.FromIntProgram(A.Mantissa, Result), 4),
             (DecimalConversion.ScaleProgram(A, B.Mantissa, Result), 2),
@@ -937,6 +1157,9 @@ internal class TwoIntDecimalTester : ICodeTester
             CheckRandomConversions(Decimals),
             CheckRandomComparisons(Decimals),
             CheckRandomCubeRoots(new DecimalGenerator(CUBE_ROOT_SEED)),
+            CheckRandomRoots(new DecimalGenerator(ROOT_SEED)),
+            CheckRandomPowers(new DecimalGenerator(POWER_SEED)),
+            CheckPowersNearOne(new DecimalGenerator(POWER_SEED + 1)),
             CheckRandomExponentials(new DecimalGenerator(APPROXIMATION_SEED)),
             CheckRandomLogarithms(new DecimalGenerator(LOGARITHM_SEED)),
             CheckRandomLogarithmsWithBase(new DecimalGenerator(LOGARITHM_WITH_BASE_SEED)),
@@ -968,6 +1191,22 @@ internal class TwoIntDecimalTester : ICodeTester
                 () => TwoIntDecimalMath.Cbrt(TwoIntDecimal.Parse("-0.008")), "-0.2"),
             CheckValue("the cube root of 999.999999 is 10",
                 () => TwoIntDecimalMath.Cbrt(TwoIntDecimal.Parse("999.999999")), "10"),
+            /* A root rounded once: the reciprocal of a square root, rounded twice, was five units off. An exact
+             * root is exact, of a negative value too where the degree is odd, and so is a root at either end of
+             * the range, where the degree is split. */
+            CheckValue("the root of degree -2 of 1.00000001 is 0.999999995",
+                () => TwoIntDecimalMath.NthRoot(TwoIntDecimal.Parse("1.00000001"), -2), "0.999999995"),
+            CheckValue("the root of degree 4 of 16 is 2",
+                () => TwoIntDecimalMath.NthRoot(TwoIntDecimal.Parse("16"), 4), "2"),
+            CheckValue("the root of degree 5 of -0.00032 is -0.2",
+                () => TwoIntDecimalMath.NthRoot(TwoIntDecimal.Parse("-0.00032"), 5), "-0.2"),
+            CheckValue("the root of degree -8 of 1e8 is 0.1",
+                () => TwoIntDecimalMath.NthRoot(TwoIntDecimal.Parse("1e8"), -8), "0.1"),
+            CheckValue("the root of degree 999999999 of 1e999999999 is 10",
+                () => TwoIntDecimalMath.NthRoot(TwoIntDecimal.Parse("1e999999999"), 999_999_999), "10"),
+            CheckValue("the root of degree 1000000000 of 1e999999999 is 9.99999998",
+                () => TwoIntDecimalMath.NthRoot(TwoIntDecimal.Parse("1e999999999"), 1_000_000_000),
+                "9.99999998"),
             /* Moving the point first saturated. */
             CheckValue("Round(5.12345678e999999995, 5) keeps the value",
                 () => TwoIntDecimal.Round(TwoIntDecimal.Parse("5.12345678e999999995"), 5),
@@ -1050,6 +1289,23 @@ internal class TwoIntDecimalTester : ICodeTester
             CheckRandomRemainders("random remainders, dividends of the smaller exponent", Generator,
                 -LONG_DIFFERENCE_LIMIT, -1),
             CheckOddIntegers(),
+            /* Squaring out rounded once a multiplication, and the logarithm of nine digits lost one digit of
+             * the result for every power of ten in the power; a power through twenty digits of the logarithm is
+             * exact where its result has nine digits, and keeps every digit to the ends of the range. */
+            CheckPow("2", "10", "1024"),
+            CheckPow("4", "0.5", "2"),
+            CheckPow("2", "-10", "0.0009765625"),
+            CheckPow("-2", "-3", "-0.125"),
+            CheckPow("3.14159265", "1", "3.14159265"),
+            CheckPow("10", "999999999", "1e999999999"),
+            CheckPow("10", "1000000000", "Infinity"),
+            CheckPow("1.23456789", "10", "8.22526259"),
+            CheckPow("1.00000001", "100000000", "2.71828181"),
+            CheckPow("0.999999999", "1e18", "7.57880846e-434294483"),
+            CheckPow("0.5", "1e9", "2.16779797e-301029996"),
+            /* A negative base to an odd power keeps its sign when it overflows through a negative power, which
+             * squaring out lost, as 1 / 0. */
+            CheckPow("-1e-600000000", "-3", "-Infinity"),
             CheckPow("-2", "3", "-8"),
             CheckPow("-2", "4", "16"),
             CheckPow("-1", "999999999", "-1"),

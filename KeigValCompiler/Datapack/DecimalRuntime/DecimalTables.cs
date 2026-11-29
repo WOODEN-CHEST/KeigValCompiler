@@ -5,7 +5,8 @@ namespace KeigValCompiler.Datapack.DecimalRuntime;
 /* The tables the decimal programs look values up in. In game each is a number provider file holding a balanced
  * tree of conditionals over INDEX, which a program assigns before it looks anything up, so that a lookup costs
  * one comparison for each halving of the table. Every table is read at INDEX, which is safe because a command
- * reads its tables at one index, and the next command to read one sets it again. The constants are written out
+ * reads its tables at one index, and the next command to read one sets it again, but for those of a power's
+ * second reduction, which a command reads along with the first's, at FINE_INDEX. The constants are written out
  * here, rather than worked out when the compiler starts, because the last bit Math gives may differ between
  * machines; the test project works every one of them out again to sixty digits, from the definitions given
  * here. */
@@ -107,6 +108,107 @@ internal static class DecimalTables
         402450080f, 0f
     });
 
+    /* A power needs its logarithm to about twenty digits, and takes the next of log10(100 / R): the nine after
+     * LOG10_STEPS[R - 10], log10(100 / R) * 10^18 - LOG10_STEPS[R - 10] * 10^9, to the nearest int, and what
+     * that leaves, times 10^9, to the nearest float. */
+    internal static readonly IntTable LOG10_STEP_MIDDLES = new("log10_step_middles", INDEX, new int[]
+    {
+        0, -158_225_041, -47_624_828, -306_836_769, 321_761_974, -55_681_242, 344_075_219, -378_273_929,
+        -103_306_070, 47_171_038, 336_018_805, 266_080_732, 177_793_764, -17_592_879, 288_393_977, 327_962_390,
+        29_182_036, -158_987_312, -342_219_221, 101_043_913, 280_337_563, 165_727_320, -319_905_976,
+        122_112_522, -42_255_124, -350_275_635, 232_712_735, -66_994_997, 383_189_843, -26_499_207,
+        -327_962_390, 280_264_505, -397_900_463, 420_413_474, -486_187_431, 224_656_321, 318_425_926,
+        64_282_536, -375_587_218, -28_513_661, -336_018_805, -97_936_366, 365_200_840, 399_210_954, 177_031_493,
+        -494_243_846, -6_200_416, 327_508_601, 437_062_717, 357_855_810, -383_643_633, -10_767_034,
+        -498_253_875, -453_581_705, 16_112_829, 357_144_426, 458_131_327, 299_173_566, 293_763_681, 262_744_684,
+        -14_256_831, 280_924_714, -431_268_460, -120_455_901, 269_023_808, -391_700_047, -280_791_352,
+        -172_481_871, 309_519_598, -290_441_428, 8_056_414, 121_350_251, -383_716_690, -376_073_904,
+        -61_881_658, 285_707_267, -243_567_722, 381_381_475, -150_168_626, 355_087_215, -439_324_875,
+        -321_093_600, -345_555_269, 446_064_883, 400_301_340, -288_847_766, -39_568_413, -266_244_852,
+        307_505_143, 402_450_085, 0
+    });
+
+    internal static readonly FloatTable LOG10_STEP_LOW_RESIDUALS = new("log10_step_low_residuals", INDEX,
+        new float[]
+    {
+        0f, 249800030f, 277494300f, -206505150f, 74044850f, -81289010f, 145044420f, 459830100f, 196205300f,
+        463666530f, -213738900f, -7244162f, 36061136f, 132222890f, 63755412f, 427477800f, -420244060f,
+        114916290f, -139694050f, -332846750f, -295027900f, 333295900f, -68694470f, -45227876f, 246091220f,
+        -498477380f, -17533596f, 191549310f, 249927630f, 498466940f, -427477800f, 490588160f, -220983060f,
+        -405088160f, -177677760f, -376316900f, -81516010f, -414219400f, -149983490f, -424432500f, 213738900f,
+        164802200f, 366017060f, 367007700f, -98822610f, 463538900f, -353432930f, 168638620f, 453414340f,
+        -260656380f, 491233200f, 114251490f, 119557010f, -302272060f, -282433380f, 7233737f, -258966770f,
+        -149131630f, 32352316f, -162805010f, 287783740f, -92829430f, -231272500f, -74386904f, -22189584f,
+        132449890f, 36188736f, -462416220f, 284728030f, 5178613.5f, 358783330f, -180111620f, 276849250f,
+        167239650f, -434721950f, -326431000f, 381172960f, 372125340f, -391416640f, 276456640f, 409944200f,
+        81278584f, -295254900f, 38267996f, 372041700f, -322594600f, -363722370f, 215638190f, 361828580f,
+        -340255780f, 0f
+    });
+
+    /* A power's second reduction. The first leaves 1 + u with u = D / 10^10 below 0.048 in size, and c =
+     * round(1000 u), from -48 to 48, picks the multiplier S = s / 10^4 for s = round(10^7 / (1000 + c)), which
+     * takes it to (1 + u) S = 1 + v, exactly, with v below 5.8 * 10^-4 in size, so that log10(1 + u) = log10(1
+     * + v) + log10(10^4 / s). These tables hold log10(10^4 / s) at index c + 48, which FINE_INDEX holds, since
+     * a command reads them along with the first reduction's: to the nearest int in units of 10^-9, the next
+     * nine digits to the nearest int, and what that leaves, in units of 10^-27, to the nearest float. */
+    internal static readonly Register FINE_INDEX = new("t.i2");
+    internal const int FINE_STEP_SCALE = 1_000;
+    internal const int FIRST_FINE_STEP = -48;
+    internal const int LAST_FINE_STEP = 48;
+    internal const int FINE_MULTIPLIER_SCALE = 10_000;
+
+    internal static readonly IntTable LOG10_FINE_STEPS = new("log10_fine_steps", FINE_INDEX, new int[]
+    {
+        -21_354_713, -20_899_673, -20_444_155, -19_988_160, -19_531_685, -19_074_729, -18_617_293, -18_201_022,
+        -17_742_664, -17_283_822, -16_824_494, -16_364_679, -15_904_378, -15_485_498, -15_024_263, -14_562_538,
+        -14_142_362, -13_679_697, -13_216_540, -12_795_058, -12_330_956, -11_866_357, -11_443_562, -10_978_012,
+        -10_554_352, -10_087_847, -9_663_317, -9_238_371, -8_770_450, -8_344_629, -7_875_744, -7_449_044,
+        -7_021_926, -6_551_609, -6_123_606, -5_695_181, -5_223_425, -4_794_110, -4_364_371, -3_934_206,
+        -3_503_615, -3_029_471, -2_597_981, -2_166_062, -1_733_713, -1_300_933, -867_722, -434_077, 0, 434_512,
+        869_459, 1_304_842, 1_740_662, 2_176_919, 2_613_616, 3_050_752, 3_444_550, 3_882_524, 4_320_939,
+        4_759_798, 5_199_101, 5_594_853, 6_035_002, 6_475_597, 6_872_515, 7_313_961, 7_755_856, 8_153_946,
+        8_596_697, 9_039_900, 9_439_170, 9_883_234, 10_283_280, 10_728_208, 11_129_034, 11_574_830, 11_976_438,
+        12_423_105, 12_825_499, 13_273_041, 13_676_223, 14_079_780, 14_528_617, 14_932_967, 15_337_694,
+        15_787_833, 16_193_358, 16_599_262, 17_050_711, 17_457_418, 17_864_505, 18_271_975, 18_679_827,
+        19_133_445, 19_542_108, 19_951_155, 20_360_588
+    });
+
+    internal static readonly IntTable LOG10_FINE_STEP_MIDDLES = new("log10_fine_step_middles", FINE_INDEX,
+        new int[]
+    {
+        -81_422_929, 137_463_703, -366_574_572, 408_714_768, 468_744_566, -177_898_713, 480_558_391,
+        -496_291_296, -161_498_460, 439_982_197, 332_512_012, -456_294_012, 104_446_586, -154_454_910,
+        -324_625_165, -127_610_052, 454_994_166, -291_192_549, 375_559_428, -145_412_564, 419_853_147,
+        472_275_789, -22_074_706, -174_742_203, 459_677_705, 1_475_532, 320_620_587, 31_533_601, 62_247_580,
+        -252_689_240, 232_414_692, -497_748_741, 421_319_326, -86_648_362, -211_854_381, -118_510_357,
+        141_864_016, -388_712_086, -107_751_034, -173_708_371, 257_463_465, 446_381_993, 280_091_408,
+        243_492_324, 190_999_470, -20_418_119, 468_773_088, -479_318_641, 0, -225_982_309, -287_371_109,
+        -311_655_720, -423_698_732, 254_274_545, -397_313_312, -495_381_176, 366_634_712, -137_288_015,
+        488_377_818, 137_184_558, -294_603_879, 310_833_537, -195_118_928, -167_065_600, -105_710_126,
+        -162_127_913, -46_771_467, 355_103_317, 419_959_684, 317_800_711, 5_980_029, -67_904_417, 51_895_306,
+        358_307_005, -64_645_235, -6_303_241, 71_340_282, 273_012_556, -87_541_693, -331_218_517, -50_765_327,
+        -123_567_413, -289_587_708, -150_500_956, -190_106_589, 238_566_148, 21_584_767, -180_538_286,
+        425_501_336, -302_943_366, 196_230_510, -361_616_221, -259_107_322, 417_920_890, -276_100_075,
+        -64_956_754, -222_907_302
+    });
+
+    internal static readonly FloatTable LOG10_FINE_STEP_RESIDUALS = new("log10_fine_step_residuals", FINE_INDEX,
+        new float[]
+    {
+        -122910024f, -270176930f, -230849810f, -367402600f, -473865470f, 119772330f, 491482780f, -467527040f,
+        499686240f, -119226990f, -133761050f, 134188060f, -127388936f, -481972130f, -313386140f, -264129840f,
+        -92328870f, -341332740f, -298758820f, -238440720f, -346894080f, -406749300f, -243275840f, -103332590f,
+        171528400f, -377581600f, -182024930f, -479365900f, 193732980f, -317744960f, -368342460f, 289853980f,
+        470452160f, 59480210f, -38620684f, -225011230f, 126981256f, -311236380f, -22200010f, -291762880f,
+        63158544f, -169325760f, -311962980f, -230420640f, 231972900f, 199173730f, -492842720f, 331078620f, 0f,
+        306465600f, -379643940f, 118628296f, 444733950f, 113717110f, -18784588f, 96831490f, -229151420f,
+        76637840f, 119547430f, -63753196f, 413704200f, 99578260f, -287509760f, 473434980f, -432436450f,
+        220920300f, 299247170f, 10022509f, 336072670f, -307155620f, -493665760f, 19530782f, 87032160f,
+        461286200f, 42249340f, 246737340f, -459983520f, -414054080f, -322936640f, 186231300f, -371531260f,
+        -81925980f, -104410184f, 377515360f, 203823170f, 335648600f, -99227750f, 178800450f, -329666020f,
+        298092640f, -360790300f, 323105020f, -132803200f, 317289900f, -429138940f, 311240130f, -407773150f
+    });
+
     /* ln(100 / R) * 10^8, to the nearest int. */
     internal static readonly IntTable LN_STEPS = new("ln_steps", INDEX, new int[]
     {
@@ -177,7 +279,8 @@ internal static class DecimalTables
     /* Every table, whose files a datapack holds. */
     internal static readonly IReadOnlyList<ProviderTable> ALL = new ProviderTable[]
     {
-        POWERS_OF_TEN, POWER_OF_TEN_RESIDUALS, POWER_OF_TEN_SLOPES, LOG10_STEPS, LOG10_STEP_RESIDUALS, LN_STEPS,
-        LN_STEP_RESIDUALS, LOG2_STEPS, LOG2_STEP_RESIDUALS
+        POWERS_OF_TEN, POWER_OF_TEN_RESIDUALS, POWER_OF_TEN_SLOPES, LOG10_STEPS, LOG10_STEP_RESIDUALS,
+        LOG10_STEP_MIDDLES, LOG10_STEP_LOW_RESIDUALS, LOG10_FINE_STEPS, LOG10_FINE_STEP_MIDDLES,
+        LOG10_FINE_STEP_RESIDUALS, LN_STEPS, LN_STEP_RESIDUALS, LOG2_STEPS, LOG2_STEP_RESIDUALS
     };
 }

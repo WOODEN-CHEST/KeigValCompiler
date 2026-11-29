@@ -45,6 +45,10 @@ internal static class TwoIntDecimalPrograms
     /* The functions which approximate, within one unit in the last place. */
     private static readonly ProviderProgram CUBE_ROOT = DecimalCubeRoot.CubeRootProgram(FIRST.ToOperand(),
         RESULT);
+    private static readonly ProviderProgram ROOT_N = DecimalPower.RootNProgram(FIRST.ToOperand(),
+        Score(INT_OPERAND), RESULT);
+    private static readonly ProviderProgram POW = DecimalPower.PowProgram(FIRST.ToOperand(), SECOND.ToOperand(),
+        RESULT);
     private static readonly ProviderProgram EXP10 = DecimalExponential.Exp10Program(FIRST.ToOperand(), RESULT);
     private static readonly ProviderProgram EXP = DecimalExponential.ExpProgram(FIRST.ToOperand(), RESULT);
     private static readonly ProviderProgram LOG10 = DecimalLogarithm.Log10Program(FIRST.ToOperand(), RESULT);
@@ -124,6 +128,12 @@ internal static class TwoIntDecimalPrograms
 
     /* The functions which approximate. */
     internal static TwoIntDecimal CubeRoot(TwoIntDecimal value) => RunForDecimal(CUBE_ROOT, Bind(value));
+
+    internal static TwoIntDecimal RootN(TwoIntDecimal value, int degree) =>
+        RunForDecimal(ROOT_N, Bind(value, degree));
+
+    internal static TwoIntDecimal Pow(TwoIntDecimal value, TwoIntDecimal power) =>
+        RunForDecimal(POW, Bind(value, power));
 
     internal static TwoIntDecimal Exp10(TwoIntDecimal power) => RunForDecimal(EXP10, Bind(power));
 

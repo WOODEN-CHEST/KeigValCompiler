@@ -72,9 +72,26 @@ internal class DecimalTableTester : ICodeTester
                     DecimalTables.LOGARITHM_FIRST_STEP + Index)), BaseLogarithm) * GetSlopeScale(Base))
                 .ToArray();
             Definitions[Base.Steps] = Index => Logarithms[Index];
-            Definitions[Base.StepResiduals] = Index => SnapToZero((Logarithms[Index]
-                - HighPrecision.FromInteger(HighPrecision.RoundToInteger(Logarithms[Index]))) * LIMB_SCALE);
+            Definitions[Base.StepResiduals] = Index => SnapToZero(GetNextDigits(Logarithms[Index]));
+            if (Base == DecimalLogarithm.BASE_TEN)
+            {
+                Definitions[DecimalTables.LOG10_STEP_MIDDLES] = Index => GetNextDigits(Logarithms[Index]);
+                Definitions[DecimalTables.LOG10_STEP_LOW_RESIDUALS] = Index =>
+                    SnapToZero(GetNextDigits(GetNextDigits(Logarithms[Index])));
+            }
         }
+
+        /* A power's second reduction: log10(10^4 / s) * 10^9 for s = round(10^7 / (1000 + c)), held at index
+         * c + 48. */
+        BigInteger[] FineLogarithms = Enumerable.Range(0, DecimalTables.LOG10_FINE_STEPS.Count)
+            .Select(Index => HighPrecision.FromFraction(HighPrecision.Ln(HighPrecision.FromFraction(
+                DecimalTables.FINE_MULTIPLIER_SCALE, GetFineMultiplier(DecimalTables.FIRST_FINE_STEP + Index))),
+                HighPrecision.LN_10) * LIMB_SCALE)
+            .ToArray();
+        Definitions[DecimalTables.LOG10_FINE_STEPS] = Index => FineLogarithms[Index];
+        Definitions[DecimalTables.LOG10_FINE_STEP_MIDDLES] = Index => GetNextDigits(FineLogarithms[Index]);
+        Definitions[DecimalTables.LOG10_FINE_STEP_RESIDUALS] = Index =>
+            SnapToZero(GetNextDigits(GetNextDigits(FineLogarithms[Index])));
         return Definitions;
     }
 
@@ -82,6 +99,19 @@ internal class DecimalTableTester : ICodeTester
     /* 10^(9 - k), the steps' table's units per unit of the logarithm. */
     private static BigInteger GetSlopeScale(LogarithmBase logBase) =>
         BigInteger.Pow(10, LIMB_DIGITS - logBase.UnitOffset);
+
+    /* What a value in fixed point leaves past its nearest int, times 10^9: the next nine digits, as an entry of
+     * the table after it holds them. */
+    private static BigInteger GetNextDigits(BigInteger value) =>
+        (value - HighPrecision.FromInteger(HighPrecision.RoundToInteger(value))) * LIMB_SCALE;
+
+    /* round(10^7 / (1000 + c)), the multiplier of a power's second reduction. */
+    private static int GetFineMultiplier(int step)
+    {
+        int Divisor = DecimalTables.FINE_STEP_SCALE + step;
+        int Scaled = DecimalTables.FINE_STEP_SCALE * DecimalTables.FINE_MULTIPLIER_SCALE;
+        return (Scaled + (Divisor / 2)) / Divisor;
+    }
 
     private static BigInteger SnapToZero(BigInteger value)
     {
@@ -135,6 +165,45 @@ internal class DecimalTableTester : ICodeTester
         float Expected = HighPrecision.RoundToFloat(exact);
         return (BitConverter.SingleToInt32Bits(actual) == BitConverter.SingleToInt32Bits(Expected)) ? null
             : new(testName, $"is {actual:R}, not {Expected:R}");
+    }
+
+    /* The power's series coefficients, log10(e) / k: for k from 2 to 4 the highest nine of its 27 digits as an
+     * int, for k = 2 the next nine as one too, and what those leave, which for k = 2 is the last nine, as a
+     * float; and from 5 to 7 the coefficient as a float. */
+    private static IEnumerable<FailedTestResult?> CheckPowerCoefficients()
+    {
+        BigInteger Log10OfE = HighPrecision.FromFraction(HighPrecision.ONE, HighPrecision.LN_10);
+        BigInteger GetLimbs(int divisor) => HighPrecision.RoundToInteger(Log10OfE / divisor
+            * BigInteger.Pow(LIMB_SCALE, 3));
+        FailedTestResult? CheckInt(string testName, int actual, BigInteger expected) =>
+            (actual == expected) ? null : new(testName, $"is {actual}, not {expected}");
+        /* What a coefficient leaves past its highest ints, the ints given as one number, in units of the last
+         * of them, times 10^9. */
+        BigInteger GetRest(int divisor, BigInteger kept, int intCount) => (Log10OfE / divisor
+            * BigInteger.Pow(LIMB_SCALE, intCount + 1)) - HighPrecision.FromInteger(kept * LIMB_SCALE);
+
+        BigInteger Half = GetLimbs(2);
+        BigInteger HalfHigh = Half / (LIMB_SCALE * LIMB_SCALE);
+        BigInteger HalfMiddle = Half / LIMB_SCALE % LIMB_SCALE;
+        yield return CheckInt("log10(e) / 2's highest nine digits", DecimalPower.HALF_LOG10_E_HIGH, HalfHigh);
+        yield return CheckInt("log10(e) / 2's next nine digits", DecimalPower.HALF_LOG10_E_MIDDLE, HalfMiddle);
+        yield return CheckFloat("what log10(e) / 2 leaves past eighteen digits", DecimalPower.HALF_LOG10_E_LOW,
+            GetRest(2, (HalfHigh * LIMB_SCALE) + HalfMiddle, 2));
+        (int Divisor, int High, float Remainder)[] Coefficients =
+        {
+            (3, DecimalPower.THIRD_LOG10_E_HIGH, DecimalPower.THIRD_LOG10_E_REST),
+            (4, DecimalPower.QUARTER_LOG10_E_HIGH, DecimalPower.QUARTER_LOG10_E_REST)
+        };
+        foreach ((int Divisor, int High, float Remainder) in Coefficients)
+        {
+            BigInteger ExpectedHigh = GetLimbs(Divisor) / (LIMB_SCALE * LIMB_SCALE);
+            yield return CheckInt($"log10(e) / {Divisor}'s highest nine digits", High, ExpectedHigh);
+            yield return CheckFloat($"what log10(e) / {Divisor} leaves past nine digits", Remainder,
+                GetRest(Divisor, ExpectedHigh, 1));
+        }
+        yield return CheckFloat("log10(e) / 5", DecimalPower.FIFTH_LOG10_E, Log10OfE / 5);
+        yield return CheckFloat("log10(e) / 6", DecimalPower.SIXTH_LOG10_E, Log10OfE / 6);
+        yield return CheckFloat("log10(e) / 7", DecimalPower.SEVENTH_LOG10_E, Log10OfE / 7);
     }
 
     /* log10(e) to 27 digits, as the three ints of nine the exponential holds it in. */
@@ -235,6 +304,7 @@ internal class DecimalTableTester : ICodeTester
             Results.Add(CheckLogarithmConstants(Base, BaseLogarithm));
         }
         Results.Add(CheckSeriesCoefficients());
+        Results.AddRange(CheckPowerCoefficients());
         Results.Add(CheckFloat("the cube root's seed correction", DecimalCubeRoot.SEED_CORRECTION,
             HighPrecision.Pow10(HighPrecision.FromFraction(SEED_CORRECTION_NUMERATOR,
                 SEED_CORRECTION_DENOMINATOR))));
