@@ -548,10 +548,10 @@ Text naming a number out of range does not parse, and `Parse` throws
 `OverflowException` for it; arithmetic is unaffected and still saturates to an
 infinity or zero.
 
-**Every operation of `TwoIntDecimal`, and `Sqrt`, `Exp10` and `Exp`, is a
-decimal program**: a few commands, each one expression tree of Java 26.3's
-number providers, which `/compute` evaluates at once. The other functions which
-approximate are not programs yet; see below. The programs are in
+**Every operation of `TwoIntDecimal`, and `Sqrt`, `Exp10`, `Exp`, `Log10`, `Log`
+and `Log2`, is a decimal program**: a few commands, each one expression tree of
+Java 26.3's number providers, which `/compute` evaluates at once. The other
+functions which approximate are not programs yet; see below. The programs are in
 [`Datapack/DecimalRuntime/`](../KeigValCompiler/Datapack/DecimalRuntime/), written
 in the provider model of
 [`Datapack/NumberProviders/`](../KeigValCompiler/Datapack/NumberProviders/). The
@@ -590,6 +590,7 @@ sixty digits.
 | `Sqrt` | 6 |
 | `Exp10` | 10 |
 | `Exp` | 14 |
+| `Log10`, `Log`, `Log2` | 13, 12, 14 |
 | comparisons, decimal to int | 1 |
 | `Floor`, `Ceiling`, `Truncate`, `Round`, `Round(x, n)` | 3 |
 | int to decimal | 4 |
@@ -599,13 +600,13 @@ Of these only `%` loops. The library takes no iteration counts anywhere.
 
 `TwoIntDecimal` holds the number and the operations which are exact or correctly
 rounded: the four operators, `%`, comparison and the rounding family.
-`TwoIntDecimalMath` holds `Sqrt`, also a correctly rounded program, `Exp10` and
-`Exp`, programs within one unit in the last place, and the other functions which
-approximate: `Cbrt`, `RootN`, `Pow`, the logarithms, the trigonometric and
-hyperbolic functions. Those are not programs yet: they still run loops of
-`TwoIntDecimal`'s operators, and take iteration counts internally, until each
-family is rewritten to cost a fixed few commands and land within one unit in the
-last place.
+`TwoIntDecimalMath` holds `Sqrt`, also a correctly rounded program, `Exp10`,
+`Exp`, `Log10`, `Log` and `Log2`, programs within one unit in the last place, and
+the other functions which approximate: `Cbrt`, `RootN`, `Pow`, `Log` with a base,
+the trigonometric and hyperbolic functions. Those are not programs yet: they still
+run loops of `TwoIntDecimal`'s operators, and take iteration counts internally,
+until each family is rewritten to cost a fixed few commands and land within one
+unit in the last place.
 
 **Accuracy.** `+ - * /` and `Sqrt` are correctly rounded, half away from zero:
 the exact result rounded once. `%`, the rounding family and decimal to int are
@@ -613,14 +614,20 @@ exact, and so is int to decimal, but for an int of ten digits, whose last digit
 rounds half away from zero. `Exp10` and `Exp` are within one unit in the last
 place: each gives one of the two nine-digit values either side of the exact one,
 at most 0.69 units from it on 300,000 sampled powers each, and correctly rounded
-in all but about 1.5% of them. `Exp10` of a whole power is exact. The functions
-which are not programs yet do much worse than their old claim of 1 to 5 units in
-the last place. Sampled against exact values, which gives a floor on the worst
-case rather than a bound:
+in all but about 1.5% of them. `Exp10` of a whole power is exact. `Log10`, `Log`
+and `Log2` are within one unit as well, at most 0.55, 0.58 and 0.63 units off on
+300,000 sampled values each, and correctly rounded in all but 0.1 to 0.3% of them.
+They are exact where the result has nine digits, as `Log10` of a power of ten and
+`Log2` of a power of two are, and a result near zero keeps every digit. The
+functions which are not programs yet do much worse than their old claim of 1 to 5
+units in the last place. Sampled against exact values, which gives a floor on the
+worst case rather than a bound:
 
-- `Log10` is up to 21 units in the last place off. `Pow` with a fractional
-  exponent loses digits to it, and `Sinh`, `Cosh` and `Tanh` to their own
-  arithmetic, although `Exp10` and `Exp`, which they go through, no longer do.
+- `Log` with a base is the quotient of two nine-digit logarithms, up to 8.4 units
+  in the last place off, and more than one unit off in 16% of sampled cases.
+  `Pow` with a fractional exponent loses digits to its own arithmetic, and `Sinh`,
+  `Cosh` and `Tanh` to theirs, although `Exp10`, `Exp` and `Log10`, which they go
+  through, no longer do.
 - `Sin`, `Tan`, `Asin`, `Atan`, `Acos` near 1 and `Cos` near its zeros carry an
   absolute error of a few `1e-9`, up to about `5e-8` in places. A result near
   zero loses its digits to it, and below about `1e-9` even its sign:

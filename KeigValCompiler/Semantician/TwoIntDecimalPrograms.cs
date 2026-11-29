@@ -45,6 +45,9 @@ internal static class TwoIntDecimalPrograms
     /* The functions which approximate, within one unit in the last place. */
     private static readonly ProviderProgram EXP10 = DecimalExponential.Exp10Program(FIRST.ToOperand(), RESULT);
     private static readonly ProviderProgram EXP = DecimalExponential.ExpProgram(FIRST.ToOperand(), RESULT);
+    private static readonly ProviderProgram LOG10 = DecimalLogarithm.Log10Program(FIRST.ToOperand(), RESULT);
+    private static readonly ProviderProgram LOG = DecimalLogarithm.LogProgram(FIRST.ToOperand(), RESULT);
+    private static readonly ProviderProgram LOG2 = DecimalLogarithm.Log2Program(FIRST.ToOperand(), RESULT);
 
     /* Rounding. */
     private static readonly ProviderProgram TRUNCATE = DecimalRounding.RoundProgram(FIRST.ToOperand(),
@@ -119,6 +122,12 @@ internal static class TwoIntDecimalPrograms
     internal static TwoIntDecimal Exp10(TwoIntDecimal power) => RunForDecimal(EXP10, Bind(power));
 
     internal static TwoIntDecimal Exp(TwoIntDecimal power) => RunForDecimal(EXP, Bind(power));
+
+    internal static TwoIntDecimal Log10(TwoIntDecimal value) => RunForDecimal(LOG10, Bind(value));
+
+    internal static TwoIntDecimal Log(TwoIntDecimal value) => RunForDecimal(LOG, Bind(value));
+
+    internal static TwoIntDecimal Log2(TwoIntDecimal value) => RunForDecimal(LOG2, Bind(value));
 
     /* Rounding. */
     internal static TwoIntDecimal Round(TwoIntDecimal value, DecimalRoundingMode mode)

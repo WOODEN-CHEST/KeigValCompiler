@@ -21,8 +21,20 @@ internal class DecimalTableTester : ICodeTester
     private const int MISMATCHES_SHOWN = 5;
     private const int LIMB_DIGITS = TwoIntDecimal.MANTISSA_DIGIT_COUNT;
 
+    /* A residual of an entry whose exact value has nine digits, such as log2(100 / 25) = 2, comes out of the
+     * fixed point a few units of its last place from 0 rather than 0 itself, and is taken to be 0 below this
+     * many places. */
+    private const int EXACT_PLACES = 40;
+
     private static readonly BigInteger MANTISSA_SCALE = TwoIntDecimal.MIN_MANTISSA;
     private static readonly BigInteger LIMB_SCALE = TwoIntDecimal.MANTISSA_LIMIT;
+
+    /* The logarithms' bases, each with ln b. */
+    private static readonly (LogarithmBase Base, BigInteger BaseLogarithm)[] LOGARITHM_BASES =
+    {
+        (DecimalLogarithm.BASE_TEN, HighPrecision.LN_10), (DecimalLogarithm.BASE_E, HighPrecision.ONE),
+        (DecimalLogarithm.BASE_TWO, HighPrecision.LN_2)
+    };
 
 
     // Fields.
@@ -37,7 +49,7 @@ internal class DecimalTableTester : ICodeTester
         BigInteger[] PowersOfTen = Enumerable.Range(0, Steps)
             .Select(Step => HighPrecision.Pow10(HighPrecision.FromFraction(Step, Steps)) * MANTISSA_SCALE)
             .ToArray();
-        return new()
+        Dictionary<ProviderTable, Func<int, BigInteger>> Definitions = new()
         {
             [DecimalTables.POWERS_OF_TEN] = Step => PowersOfTen[Step],
             [DecimalTables.POWER_OF_TEN_RESIDUALS] = Step => PowersOfTen[Step]
@@ -45,6 +57,29 @@ internal class DecimalTableTester : ICodeTester
             [DecimalTables.POWER_OF_TEN_SLOPES] = Step => HighPrecision.Multiply(PowersOfTen[Step],
                 HighPrecision.LN_10) / DecimalTables.SLOPE_DIVISOR
         };
+        foreach ((LogarithmBase Base, BigInteger BaseLogarithm) in LOGARITHM_BASES)
+        {
+            /* log_b(100 / R) for the step R of each entry, in the units of the steps' table. */
+            BigInteger[] Logarithms = Enumerable.Range(0, Base.Steps.Count)
+                .Select(Index => HighPrecision.FromFraction(HighPrecision.Ln(HighPrecision.FromFraction(100,
+                    DecimalTables.LOGARITHM_FIRST_STEP + Index)), BaseLogarithm) * GetSlopeScale(Base))
+                .ToArray();
+            Definitions[Base.Steps] = Index => Logarithms[Index];
+            Definitions[Base.StepResiduals] = Index => SnapToZero((Logarithms[Index]
+                - HighPrecision.FromInteger(HighPrecision.RoundToInteger(Logarithms[Index]))) * LIMB_SCALE);
+        }
+        return Definitions;
+    }
+
+    /* Logarithms. */
+    /* 10^(9 - k), the steps' table's units per unit of the logarithm. */
+    private static BigInteger GetSlopeScale(LogarithmBase logBase) =>
+        BigInteger.Pow(10, LIMB_DIGITS - logBase.UnitOffset);
+
+    private static BigInteger SnapToZero(BigInteger value)
+    {
+        BigInteger Smallest = BigInteger.Pow(10, HighPrecision.DIGITS - EXACT_PLACES);
+        return (BigInteger.Abs(value) < Smallest) ? BigInteger.Zero : value;
     }
 
     /* Checks. */
@@ -113,6 +148,50 @@ internal class DecimalTableTester : ICodeTester
             $"is held as {string.Join(" ", Actual)}, not {string.Join(" ", Expected)}");
     }
 
+    /* A logarithm's slope, log_b(e) 10^(9 - k) = 10^(9 - k) / ln b, as its int part and a tenth of the rest,
+     * and its series' scale, log_b(e) 10^(18 - k). */
+    private static FailedTestResult? CheckLogarithmConstants(LogarithmBase logBase, BigInteger baseLogarithm)
+    {
+        BigInteger Slope = HighPrecision.FromFraction(HighPrecision.ONE, baseLogarithm)
+            * GetSlopeScale(logBase);
+        BigInteger SlopeHigh = HighPrecision.FloorDivide(Slope, HighPrecision.ONE);
+        List<string> Mismatches = new();
+        if (logBase.SlopeHigh != SlopeHigh)
+        {
+            Mismatches.Add($"its slope's int part is {logBase.SlopeHigh}, not {SlopeHigh}");
+        }
+        float SlopeRest = HighPrecision.RoundToFloat(SnapToZero((Slope - HighPrecision.FromInteger(SlopeHigh))
+            / 10));
+        if (BitConverter.SingleToInt32Bits(logBase.SlopeRest) != BitConverter.SingleToInt32Bits(SlopeRest))
+        {
+            Mismatches.Add($"its slope's rest is {logBase.SlopeRest:R}, not {SlopeRest:R}");
+        }
+        float SeriesScale = HighPrecision.RoundToFloat(Slope * LIMB_SCALE);
+        if (BitConverter.SingleToInt32Bits(logBase.SeriesScale) != BitConverter.SingleToInt32Bits(SeriesScale))
+        {
+            Mismatches.Add($"its series' scale is {logBase.SeriesScale:R}, not {SeriesScale:R}");
+        }
+        return CreateResult($"the constants of {logBase.Name}", Mismatches);
+    }
+
+    /* The series' coefficients, 1/3 to 1/8. */
+    private static FailedTestResult? CheckSeriesCoefficients()
+    {
+        List<string> Mismatches = new();
+        for (int Index = 0; Index < DecimalLogarithm.SERIES_COEFFICIENTS.Count; Index++)
+        {
+            int Power = Index + 3;
+            float Expected = HighPrecision.RoundToFloat(HighPrecision.FromFraction(1, Power));
+            if (BitConverter.SingleToInt32Bits(DecimalLogarithm.SERIES_COEFFICIENTS[Index])
+                != BitConverter.SingleToInt32Bits(Expected))
+            {
+                Mismatches.Add($"1/{Power} is {DecimalLogarithm.SERIES_COEFFICIENTS[Index]:R}, "
+                    + $"not {Expected:R}");
+            }
+        }
+        return CreateResult("the logarithms' series coefficients", Mismatches);
+    }
+
     private static FailedTestResult? CreateResult(string testName, List<string> mismatches)
     {
         if (mismatches.Count == 0)
@@ -144,6 +223,11 @@ internal class DecimalTableTester : ICodeTester
             HighPrecision.LN_10 / LIMB_SCALE));
         Results.Add(CheckFloat("ln 10 per unit of 10^-18", DecimalExponential.LN_10_PER_LOW_UNIT,
             HighPrecision.LN_10 / (LIMB_SCALE * LIMB_SCALE)));
+        foreach ((LogarithmBase Base, BigInteger BaseLogarithm) in LOGARITHM_BASES)
+        {
+            Results.Add(CheckLogarithmConstants(Base, BaseLogarithm));
+        }
+        Results.Add(CheckSeriesCoefficients());
         return new(Results.Count, Results.OfType<FailedTestResult>().ToArray());
     }
 }

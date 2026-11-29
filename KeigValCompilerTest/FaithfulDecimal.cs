@@ -17,6 +17,11 @@ internal static class FaithfulDecimal
      * neither neighbour of ten or e raised to it. */
     private const int TINY_EXPONENT = MANTISSA_EXPONENT - HighPrecision.DIGITS + DIGIT_COUNT;
 
+    /* An exact value within 10^-EXACT_PLACES of a unit of a nine digit decimal is taken to be that decimal: a
+     * logarithm whose exact value has nine digits, such as log2(8) = 3, comes out of the fixed point a few
+     * units of its last place away, and no other comes anywhere near that close. */
+    private const int EXACT_PLACES = 30;
+
     private static readonly BigInteger MANTISSA_SCALE = TwoIntDecimal.MIN_MANTISSA;
 
 
@@ -26,6 +31,16 @@ internal static class FaithfulDecimal
 
     /* e^power. */
     internal static FaithfulRange Exp((int Mantissa, int Exponent) power) => PowerOfTen(power, true);
+
+    /* log10(value), ln(value) and log2(value). */
+    internal static FaithfulRange Log10((int Mantissa, int Exponent) value) =>
+        Logarithm(value, HighPrecision.LN_10);
+
+    internal static FaithfulRange Log((int Mantissa, int Exponent) value) =>
+        Logarithm(value, HighPrecision.ONE);
+
+    internal static FaithfulRange Log2((int Mantissa, int Exponent) value) =>
+        Logarithm(value, HighPrecision.LN_2);
 
 
     // Private static methods.
@@ -63,6 +78,58 @@ internal static class FaithfulDecimal
         (int, int) Upper = Distance.IsZero ? Lower : Saturate(Below + 1, Whole);
         return new(Lower, Upper, (Lower == Upper) ? 0 : HighPrecision.ToDouble(Distance));
     }
+
+    /* The logarithm of a value in the base whose natural logarithm is given. NaN and the negative values give
+     * NaN, zero gives -Infinity and Infinity gives Infinity. A result below 0 has its neighbours by magnitude:
+     * Lower is the one nearer zero. */
+    private static FaithfulRange Logarithm((int Mantissa, int Exponent) value, BigInteger baseLogarithm)
+    {
+        if (ExactDecimal.IsNaN(value) || ExactDecimal.IsNegative(value))
+        {
+            return Both(ExactDecimal.NAN);
+        }
+        if (ExactDecimal.IsZero(value))
+        {
+            return Both(ExactDecimal.Infinity(true));
+        }
+        if (ExactDecimal.IsInfinity(value))
+        {
+            return Both(ExactDecimal.Infinity(false));
+        }
+
+        BigInteger Mantissa = value.Mantissa * BigInteger.Pow(10, HighPrecision.DIGITS - MANTISSA_EXPONENT);
+        BigInteger NaturalLogarithm = HighPrecision.Ln(Mantissa) + (value.Exponent * HighPrecision.LN_10);
+        BigInteger Exact = HighPrecision.FromFraction(NaturalLogarithm, baseLogarithm);
+        BigInteger Magnitude = BigInteger.Abs(Exact);
+        if (Magnitude < BigInteger.Pow(10, HighPrecision.DIGITS - EXACT_PLACES))
+        {
+            return Both(ExactDecimal.ZERO);
+        }
+
+        /* Magnitude has Digits digits, so the exact value lies in [10^(Digits - 61), 10^(Digits - 60)). */
+        int Digits = Magnitude.ToString().Length;
+        int Exponent = Digits - HighPrecision.DIGITS - 1;
+        BigInteger Unit = BigInteger.Pow(10, Digits - DIGIT_COUNT);
+        BigInteger Below = BigInteger.DivRem(Magnitude, Unit, out BigInteger Rest);
+        BigInteger Closeness = BigInteger.Pow(10, EXACT_PLACES);
+        if ((Unit - Rest) * Closeness < Unit)
+        {
+            Below++;
+            Rest = BigInteger.Zero;
+        }
+        else if (Rest * Closeness < Unit)
+        {
+            Rest = BigInteger.Zero;
+        }
+
+        int Sign = Exact.Sign;
+        (int, int) Lower = Signed(Saturate(Below, Exponent), Sign);
+        (int, int) Upper = Rest.IsZero ? Lower : Signed(Saturate(Below + 1, Exponent), Sign);
+        return new(Lower, Upper, Rest.IsZero ? 0 : ((double)Rest / (double)Unit));
+    }
+
+    private static (int Mantissa, int Exponent) Signed((int Mantissa, int Exponent) value, int sign) =>
+        (sign * value.Mantissa, value.Exponent);
 
     /* A mantissa of nine digits, or 10^9 for a carry into the next decade, at an exponent which may lie outside
      * the usable range, saturated as the format saturates. */

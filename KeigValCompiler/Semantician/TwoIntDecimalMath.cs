@@ -4,10 +4,11 @@ namespace KeigValCompiler.Semantician;
  *
  * TwoIntDecimal itself holds the number and the operations which are exact or correctly rounded: the
  * four arithmetic operators, the remainder, comparison and the rounding family, each a decimal
- * program. Sqrt here is one too, and rounds correctly. Exp10 and Exp are programs as well, within one
- * unit in the last place and exact at a whole power of ten. Everything else here approximates, and is
- * not a program yet: each function is a C# loop over TwoIntDecimal's operators, which the backend
- * cannot write out as it is. They are to become decimal programs too, one family at a time.
+ * program. Sqrt here is one too, and rounds correctly. Exp10, Exp, Log10, Log and Log2 are programs as
+ * well, each within one unit in the last place and exact where its exact result has nine digits.
+ * Everything else here approximates, and is not a program yet: each function is a C# loop over
+ * TwoIntDecimal's operators and those programs, which the backend cannot write out as it is. They are
+ * to become decimal programs too, one family at a time.
  *
  * Until then, every algorithm whose accuracy grows with the amount of work it does takes an
  * iteration count, with an overload that uses the default below, chosen to reach the nine digits the
@@ -25,9 +26,9 @@ namespace KeigValCompiler.Semantician;
  * And accuracy the algorithms lose, sampled against exact values on 2026-11-28, which gives a floor
  * on the worst case rather than a bound:
  *
- *   - Log10 is up to 21 units in the last place off. Pow, through it, and the hyperbolic functions,
- *     through their own arithmetic, lose digits as well, although Exp10 and Exp, which they go
- *     through, no longer do.
+ *   - Pow and the hyperbolic functions lose digits through their own arithmetic, although Exp10,
+ *     Exp and Log10, which they go through, no longer do. So does Log with a base, the quotient of
+ *     two logarithms of nine digits each.
  *   - Sin, Tan, Asin, Atan, Acos near 1 and Cos near its zeros carry an absolute error of a few
  *     1e-9, from CORDIC, up to about 5e-8 in places. A result near zero loses its digits to it, and
  *     below about 1e-9 even its sign: Sin(1e-12) gives -3.85e-10.
@@ -38,8 +39,8 @@ internal static class TwoIntDecimalMath
 {
     // Internal static fields.
     /* Default iteration counts. Newton's method roughly doubles the number of correct digits per
-     * step, the power and logarithm series add a little under one digit per term, and CORDIC adds
-     * about one bit per step, so nine decimal digits needs about thirty of them. */
+     * step, the hyperbolic sine's series adds more than a digit per term, and CORDIC adds about one
+     * bit per step, so nine decimal digits needs about thirty of them. */
     internal const int DEFAULT_NEWTON_ITERATIONS = 8;
     internal const int DEFAULT_SERIES_ITERATIONS = 24;
     internal const int DEFAULT_CORDIC_ITERATIONS = 32;
@@ -56,10 +57,6 @@ internal static class TwoIntDecimalMath
     /* Constants. */
     private static readonly TwoIntDecimal HALF_PI = TwoIntDecimal.FromComponents(157_079_633, 0);
     private static readonly TwoIntDecimal THREE = TwoIntDecimal.FromComponents(300_000_000, 0);
-    private static readonly TwoIntDecimal LN_10 = TwoIntDecimal.FromComponents(230_258_509, 0);
-    private static readonly TwoIntDecimal LOG10_E = TwoIntDecimal.FromComponents(434_294_482, -1);
-    private static readonly TwoIntDecimal LOG10_2 = TwoIntDecimal.FromComponents(301_029_996, -1);
-    private static readonly TwoIntDecimal SQRT_10 = TwoIntDecimal.FromComponents(316_227_766, 0);
     private static readonly TwoIntDecimal DEGREES_TO_RADIANS = TwoIntDecimal.FromComponents(174_532_925, -2);
     private static readonly TwoIntDecimal RADIANS_TO_DEGREES = TwoIntDecimal.FromComponents(572_957_795, 1);
 
@@ -179,13 +176,9 @@ internal static class TwoIntDecimalMath
         return X;
     }
 
-    internal static TwoIntDecimal NthRoot(TwoIntDecimal dec, int degree) =>
-        NthRoot(dec, degree, DEFAULT_SERIES_ITERATIONS);
-
     /* The logarithm gives a seed good to most of the format's digits and two Newton steps on
-     * x^degree - dec finish it, which is why the iteration count here drives the logarithm rather
-     * than a root iteration of its own. */
-    internal static TwoIntDecimal NthRoot(TwoIntDecimal dec, int degree, int iterations)
+     * x^degree - dec finish it. */
+    internal static TwoIntDecimal NthRoot(TwoIntDecimal dec, int degree)
     {
         if (TwoIntDecimal.IsNaN(dec) || (degree == 0))
         {
@@ -198,7 +191,7 @@ internal static class TwoIntDecimalMath
         }
         if (degree < 0)
         {
-            return TwoIntDecimal.One / NthRoot(dec, -degree, iterations);
+            return TwoIntDecimal.One / NthRoot(dec, -degree);
         }
         if (degree == 1)
         {
@@ -212,7 +205,7 @@ internal static class TwoIntDecimalMath
             {
                 return TwoIntDecimal.NaN;
             }
-            return -NthRoot(-dec, degree, iterations);
+            return -NthRoot(-dec, degree);
         }
         if (TwoIntDecimal.IsZero(dec) || TwoIntDecimal.IsInfinity(dec))
         {
@@ -227,7 +220,7 @@ internal static class TwoIntDecimalMath
             return Cbrt(dec);
         }
 
-        TwoIntDecimal X = Exp10(Log10(dec, iterations) / degree);
+        TwoIntDecimal X = Exp10(Log10(dec) / degree);
         if (!TwoIntDecimal.IsFinite(X) || TwoIntDecimal.IsZero(X))
         {
             return X;
@@ -242,10 +235,7 @@ internal static class TwoIntDecimalMath
     }
 
     /* Powers. */
-    internal static TwoIntDecimal Pow(TwoIntDecimal dec, TwoIntDecimal power) =>
-        Pow(dec, power, DEFAULT_SERIES_ITERATIONS);
-
-    internal static TwoIntDecimal Pow(TwoIntDecimal dec, TwoIntDecimal power, int iterations)
+    internal static TwoIntDecimal Pow(TwoIntDecimal dec, TwoIntDecimal power)
     {
         /* These two come before the NaN checks on purpose: IEEE-754 gives anything raised to zero
          * and one raised to anything the value one, even when the other operand is a NaN. */
@@ -309,7 +299,7 @@ internal static class TwoIntDecimalMath
             return IntegerPow(dec, (int)power);
         }
 
-        TwoIntDecimal Result = Exp10(power * Log10(Magnitude, iterations));
+        TwoIntDecimal Result = Exp10(power * Log10(Magnitude));
         return IsResultNegative ? -Result : Result;
     }
 
@@ -355,55 +345,19 @@ internal static class TwoIntDecimalMath
     /* Within one unit in the last place, and exact for a whole power, by the program in DecimalExponential. */
     internal static TwoIntDecimal Exp10(TwoIntDecimal power) => TwoIntDecimalPrograms.Exp10(power);
 
-    /* Logarithms. */
-    internal static TwoIntDecimal Log10(TwoIntDecimal dec) => Log10(dec, DEFAULT_SERIES_ITERATIONS);
+    /* Logarithms. Each within one unit in the last place, and exact where the exact result has nine
+     * digits, by the programs in DecimalLogarithm. NaN and the negative values give NaN, zero gives
+     * -Infinity and Infinity gives Infinity. */
+    internal static TwoIntDecimal Log10(TwoIntDecimal dec) => TwoIntDecimalPrograms.Log10(dec);
 
-    /* Base ten logarithm. This format stores a base ten exponent, so the whole part of the answer
-     * is read straight off the value and only the mantissa needs a series. */
-    internal static TwoIntDecimal Log10(TwoIntDecimal dec, int iterations)
-    {
-        if (TwoIntDecimal.IsNaN(dec) || (TwoIntDecimal.Sign(dec) < 0))
-        {
-            return TwoIntDecimal.NaN;
-        }
-        if (TwoIntDecimal.IsZero(dec))
-        {
-            return TwoIntDecimal.NegativeInfinity;
-        }
-        if (TwoIntDecimal.IsInfinity(dec))
-        {
-            return TwoIntDecimal.PositiveInfinity;
-        }
+    internal static TwoIntDecimal Log(TwoIntDecimal dec) => TwoIntDecimalPrograms.Log(dec);
 
-        int WholePart = dec.Exponent;
-        TwoIntDecimal Mantissa = TwoIntDecimal.FromComponents(dec.Mantissa, 0);
+    internal static TwoIntDecimal Log2(TwoIntDecimal dec) => TwoIntDecimalPrograms.Log2(dec);
 
-        /* Centring the mantissa on one keeps the series argument below 0.52 instead of 0.82, which
-         * is worth several terms. */
-        if (Mantissa >= SQRT_10)
-        {
-            Mantissa = Mantissa / TwoIntDecimal.Ten;
-            WholePart++;
-        }
-
-        return WholePart + (NaturalLogSeries(Mantissa, iterations) * LOG10_E);
-    }
-
-    internal static TwoIntDecimal Log(TwoIntDecimal dec) => Log(dec, DEFAULT_SERIES_ITERATIONS);
-
-    internal static TwoIntDecimal Log(TwoIntDecimal dec, int iterations) => Log10(dec, iterations) * LN_10;
-
-    internal static TwoIntDecimal Log2(TwoIntDecimal dec) => Log2(dec, DEFAULT_SERIES_ITERATIONS);
-
-    internal static TwoIntDecimal Log2(TwoIntDecimal dec, int iterations) => Log10(dec, iterations) / LOG10_2;
-
+    /* Not a program yet: the quotient of two logarithms, each rounded to nine digits, so not within
+     * one unit. */
     internal static TwoIntDecimal Log(TwoIntDecimal value, TwoIntDecimal numberBase) =>
-        Log(value, numberBase, DEFAULT_SERIES_ITERATIONS);
-
-    internal static TwoIntDecimal Log(TwoIntDecimal value, TwoIntDecimal numberBase, int iterations)
-    {
-        return Log10(value, iterations) / Log10(numberBase, iterations);
-    }
+        Log10(value) / Log10(numberBase);
 
     /* Angles. */
     internal static TwoIntDecimal DegToRad(TwoIntDecimal deg) => deg * DEGREES_TO_RADIANS;
@@ -649,24 +603,6 @@ internal static class TwoIntDecimalMath
     }
 
     /* Series. */
-    /* ln(m) as 2 * atanh((m - 1) / (m + 1)), which converges on the whole interval the caller
-     * reduces its mantissa to and needs no table. */
-    private static TwoIntDecimal NaturalLogSeries(TwoIntDecimal dec, int iterations)
-    {
-        int Steps = Clamp(iterations, MIN_SERIES_ITERATIONS, MAX_SERIES_ITERATIONS);
-        TwoIntDecimal Ratio = (dec - TwoIntDecimal.One) / (dec + TwoIntDecimal.One);
-        TwoIntDecimal RatioSquared = Ratio * Ratio;
-        TwoIntDecimal Term = Ratio;
-        TwoIntDecimal Sum = Ratio;
-
-        for (int i = 1; i <= Steps; i++)
-        {
-            Term = Term * RatioSquared;
-            Sum = Sum + (Term / ((2 * i) + 1));
-        }
-        return Sum + Sum;
-    }
-
     /* sinh(x) for small x, where the difference of two exponentials would cancel. */
     private static TwoIntDecimal SinhSeries(TwoIntDecimal dec, int iterations)
     {

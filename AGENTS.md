@@ -86,9 +86,9 @@ with 1 when anything fails. A header is the contract: change it with the
 fixture, never to make a run pass. `NumberProviderTester` checks the provider
 model against the game's semantics, `DecimalTableTester` the decimal tables'
 constants against values to sixty digits, and `TwoIntDecimalTester` checks
-`TwoIntDecimal`'s operations and `Sqrt` against exact arithmetic, and `Exp10` and
-`Exp` against values to sixty digits; of the other functions which approximate,
-it checks only the sign `Pow` gives a negative base.
+`TwoIntDecimal`'s operations and `Sqrt` against exact arithmetic, and `Exp10`,
+`Exp`, `Log10`, `Log` and `Log2` against values to sixty digits; of the other
+functions which approximate, it checks only the sign `Pow` gives a negative base.
 
 ## Rules
 

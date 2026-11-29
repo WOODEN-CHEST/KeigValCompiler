@@ -22,11 +22,13 @@ internal static class HighPrecision
     /* The largest magnitude Exp takes, past which its series would take more terms than any check needs. */
     private const int MAX_EXP_ARGUMENT = 10;
 
-    /* The two series ln 10 is built from: ln 10 = 6 atanh(1/3) + 2 atanh(1/9), since 10 = 2^3 * 5/4. */
+    /* The two series ln 10 is built from: ln 10 = 6 atanh(1/3) + 2 atanh(1/9), since 10 = 2^3 * 5/4. ln 2 is the
+     * first of them alone: ln 2 = 2 atanh(1/3). */
     private const int LN_10_FIRST_BASE = 3;
     private const int LN_10_FIRST_FACTOR = 6;
     private const int LN_10_SECOND_BASE = 9;
     private const int LN_10_SECOND_FACTOR = 2;
+    private const int LN_2_FACTOR = 2;
 
     /* Binary32: a 24 bit significand with its leading bit implied, and the exponents of the normal floats. */
     private const int FLOAT_FRACTION_BITS = 23;
@@ -45,9 +47,11 @@ internal static class HighPrecision
     private static readonly BigInteger LN_10_WORKING =
         (LN_10_FIRST_FACTOR * AtanhOfReciprocal(LN_10_FIRST_BASE))
         + (LN_10_SECOND_FACTOR * AtanhOfReciprocal(LN_10_SECOND_BASE));
+    private static readonly BigInteger LN_2_WORKING = LN_2_FACTOR * AtanhOfReciprocal(LN_10_FIRST_BASE);
     private static readonly BigInteger UNDECIDABLE_SCALE = BigInteger.Pow(10, UNDECIDABLE_DIGITS);
 
     internal static readonly BigInteger LN_10 = FloorDivide(LN_10_WORKING, GUARD);
+    internal static readonly BigInteger LN_2 = FloorDivide(LN_2_WORKING, GUARD);
 
 
     // Internal static methods.
@@ -74,6 +78,37 @@ internal static class HighPrecision
     /* 10^x for |x| up to MAX_EXP_ARGUMENT / ln 10, as e^(x ln 10). */
     internal static BigInteger Pow10(BigInteger x) =>
         FloorDivide(ExpWorking(FloorDivide(x * LN_10_WORKING, ONE)), GUARD);
+
+    /* ln x for any x above 0. Powers of ten move x into [1, 10) and powers of two then into [1/sqrt(2), sqrt(2)),
+     * where ln z = 2 atanh((z - 1) / (z + 1)), whose ratio is below 0.18, so that each term of the series is
+     * more than thirty times smaller than the one before. */
+    internal static BigInteger Ln(BigInteger x)
+    {
+        if (x.Sign <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(x), "A logarithm takes values above 0.");
+        }
+        BigInteger Working = x * GUARD;
+        int Tens = Working.ToString().Length - WORKING_ONE.ToString().Length;
+        Working = (Tens >= 0) ? (Working / BigInteger.Pow(10, Tens)) : (Working * BigInteger.Pow(10, -Tens));
+        int Twos = 0;
+        while ((Working * Working) >= (2 * WORKING_ONE * WORKING_ONE))
+        {
+            Working /= 2;
+            Twos++;
+        }
+
+        BigInteger Ratio = (Working - WORKING_ONE) * WORKING_ONE / (Working + WORKING_ONE);
+        BigInteger RatioSquared = Ratio * Ratio / WORKING_ONE;
+        BigInteger Power = Ratio;
+        BigInteger Sum = BigInteger.Zero;
+        for (int Denominator = 1; !Power.IsZero; Denominator += 2)
+        {
+            Sum += Power / Denominator;
+            Power = Power * RatioSquared / WORKING_ONE;
+        }
+        return FloorDivide((Tens * LN_10_WORKING) + (Twos * LN_2_WORKING) + (2 * Sum), GUARD);
+    }
 
     /* Rounding. */
     /* The integer nearest to a value. */
