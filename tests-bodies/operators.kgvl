@@ -1,11 +1,11 @@
 /* Operators the resolution stage has to accept, since C# accepts them, chosen as C# chooses them: binary numeric
  * promotion through the library's builtin operators, which stand in for C#'s predefined ones, byte + byte being
- * int + int by the rule that an integer type is a better conversion target than decimal (owner, 2026-11-27); the
+ * int + int by the rule that an integer type is a better conversion target than decimal; the
  * unary operators, shifts, comparisons and bool's operators, "&&" and "||"; string concatenation through String's
  * own operators; the operators C# gives enums and delegates, equality of references and of a Nullable with null;
  * lifted operators on Nullables; user-defined operators of a structure, of a class's base class, and a generic
  * parameter's static ones through its constraint; and constants worked out as C# works them out, a shift's count
- * masked, "-2147483648" an int, a decimal divided by zero an infinity rather than C#'s error (owner, 2026-11-27),
+ * masked, "-2147483648" an int, a decimal divided by zero an infinity rather than C#'s error,
  * and an integer constant converting to decimal when it fits. */
 
 namespace Operators;

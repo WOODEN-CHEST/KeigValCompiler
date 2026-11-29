@@ -1,5 +1,5 @@
 /* Names in function bodies the resolution stage has to accept, since C# accepts them, looked up in the order KGVL
- * decided (2026-10-01): locals and parameters, from the innermost block out; then the function's generic
+ * uses: locals and parameters, from the innermost block out; then the function's generic
  * parameters; then each type around the code, its generic parameters and members, inherited ones included, as C#'s
  * member lookup finds them; then at the code's namespace and each one holding it, the fields, properties, functions
  * and events it holds, with its types and namespaces; last what the imported namespaces hold. Also member access

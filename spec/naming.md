@@ -66,6 +66,24 @@ names to be deterministic.
 
 All functions have generated names, even the load and tick functions.
 
+
+## Object names in code.
+
+Objects in the code which are stored as NBT have "object names". They're called named, but
+they're more like keys for the objects. It's a concept similar to memory addresses, where each object has a unique
+address which identifies it. In this case, each object has a unique name, but the name is constant.
+
+The name is created from 4 32-bit integers joined together. The integer array for the very first object is [0, 0, 0, 1],
+so that an invalid object can use a zero array. The name thus becomes "0001". For each created object, the least significant
+integer increases by one. When it reaches the integer limit and has to increase again, it increases the next integer by 1 and
+sets this one back to 0. This yields ((32 - 1) * 4) AKA 124 bits to use for numbers of the object name.
+
+The object names are also sometimes used outside of just objects, such as for function macro arguments.
+
+
+
 ## Other names.
 
 Fake player score holders will have the name "kgvl".
+
+The NBT storage in use use "{project_namespace}:main".

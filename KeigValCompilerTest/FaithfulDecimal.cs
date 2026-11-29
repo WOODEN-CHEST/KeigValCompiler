@@ -23,6 +23,7 @@ internal static class FaithfulDecimal
     private const int EXACT_PLACES = 30;
 
     private static readonly BigInteger MANTISSA_SCALE = TwoIntDecimal.MIN_MANTISSA;
+    private const int MANTISSA_SCALE_INT = TwoIntDecimal.MIN_MANTISSA;
 
     /* From this exponent a power's result is past every exponent the format has, unless the value is 1. */
     private const int LARGE_POWER_EXPONENT = 30;
@@ -30,6 +31,11 @@ internal static class FaithfulDecimal
 
     /* Below this exponent an angle is under 10^-22, and its sine and tangent are itself. */
     private const int TINY_ANGLE_EXPONENT = -22;
+
+    /* Below this exponent a value is under 10^-30 and its arc sine and arc tangent are within 10^-60 of it,
+     * and so is a quotient's arc tangent, below 10^-24, this many decades below 1 or more. */
+    private const int TINY_ARC_EXPONENT = -30;
+    private const int TINY_QUOTIENT_DECADES = 25;
 
 
     // Internal static methods.
@@ -163,6 +169,87 @@ internal static class FaithfulDecimal
 
     internal static FaithfulRange Tan((int Mantissa, int Exponent) radians) =>
         Trigonometric(radians, false, true);
+
+    /* atan(value), and atan2(y, x), the angle of the point (x, y), with these special values: NaN for a NaN;
+     * pi/2 of y's sign where only y is infinite, 0 where only x is +Infinity and pi of y's sign, +pi for 0,
+     * where it is -Infinity, and pi/4 or 3pi/4 of y's sign where both are infinite; for y = 0, pi where x is
+     * negative and 0 where it is not; and pi/2 of y's sign for x = 0. atan(value) is atan2(value, 1). */
+    internal static FaithfulRange Atan((int Mantissa, int Exponent) value) =>
+        Atan2(value, (MANTISSA_SCALE_INT, 0));
+
+    internal static FaithfulRange Atan2((int Mantissa, int Exponent) y, (int Mantissa, int Exponent) x)
+    {
+        if (ExactDecimal.IsNaN(y) || ExactDecimal.IsNaN(x))
+        {
+            return Both(ExactDecimal.NAN);
+        }
+        int YSign = ExactDecimal.IsNegative(y) ? -1 : 1;
+        if (ExactDecimal.IsInfinity(y))
+        {
+            BigInteger Direction = !ExactDecimal.IsInfinity(x) ? (HighPrecision.PI / 2)
+                : ExactDecimal.IsNegative(x) ? (3 * HighPrecision.PI / 4) : (HighPrecision.PI / 4);
+            return Signed(Around(Direction), YSign);
+        }
+        if (ExactDecimal.IsInfinity(x) || ExactDecimal.IsZero(y))
+        {
+            return ExactDecimal.IsNegative(x) ? Signed(Around(HighPrecision.PI), YSign)
+                : Both(ExactDecimal.ZERO);
+        }
+        if (ExactDecimal.IsZero(x))
+        {
+            return Signed(Around(HighPrecision.PI / 2), YSign);
+        }
+
+        /* The angle is n pi/2 + s atan(t), t being the smaller magnitude over the larger. */
+        (int Mantissa, int Exponent) YMagnitude = GetMagnitude(y);
+        (int Mantissa, int Exponent) XMagnitude = GetMagnitude(x);
+        bool IsSwapped = (YMagnitude.Exponent > XMagnitude.Exponent) || ((YMagnitude.Exponent
+            == XMagnitude.Exponent) && (YMagnitude.Mantissa > XMagnitude.Mantissa));
+        (int Mantissa, int Exponent) Small = IsSwapped ? XMagnitude : YMagnitude;
+        (int Mantissa, int Exponent) Large = IsSwapped ? YMagnitude : XMagnitude;
+        bool IsXNegative = ExactDecimal.IsNegative(x);
+        int Turns = IsSwapped ? 1 : (IsXNegative ? 2 : 0);
+        int TangentSign = (IsSwapped != IsXNegative) ? -1 : 1;
+        long Decades = (long)Large.Exponent - Small.Exponent;
+        if ((Turns == 0) && (Decades >= TINY_QUOTIENT_DECADES))
+        {
+            return Signed(AroundQuotient(Small, Large), YSign);
+        }
+        BigInteger Tangent = (Decades >= TINY_QUOTIENT_DECADES) ? BigInteger.Zero
+            : (Small.Mantissa * BigInteger.Pow(10, HighPrecision.DIGITS + DIGIT_COUNT) / Large.Mantissa)
+                / BigInteger.Pow(10, (int)Decades + DIGIT_COUNT);
+        BigInteger Angle = (Turns * (HighPrecision.PI / 2)) + (TangentSign * HighPrecision.Atan(Tangent));
+        return Signed(Around(Angle), YSign);
+    }
+
+    /* asin(value) and acos(value): NaN for NaN and beyond -1 and 1, and acos(1) is 0; below 10^-30 in size an
+     * arc sine is the value itself. */
+    internal static FaithfulRange Asin((int Mantissa, int Exponent) value)
+    {
+        if (IsOutsideUnit(value))
+        {
+            return Both(ExactDecimal.NAN);
+        }
+        if (ExactDecimal.IsZero(value) || (value.Exponent < TINY_ARC_EXPONENT))
+        {
+            return Both(value);
+        }
+        return Around(HighPrecision.Asin(ToFixedPoint(value)));
+    }
+
+    internal static FaithfulRange Acos((int Mantissa, int Exponent) value)
+    {
+        if (IsOutsideUnit(value))
+        {
+            return Both(ExactDecimal.NAN);
+        }
+        if (value == (MANTISSA_SCALE_INT, 0))
+        {
+            return Both(ExactDecimal.ZERO);
+        }
+        BigInteger Fixed = (value.Exponent < TINY_ARC_EXPONENT) ? BigInteger.Zero : ToFixedPoint(value);
+        return Around(HighPrecision.Acos(Fixed));
+    }
 
     /* 10^power. */
     internal static FaithfulRange Exp10((int Mantissa, int Exponent) power) => PowerOfTen(power, false);
@@ -413,4 +500,27 @@ internal static class FaithfulDecimal
     }
 
     private static FaithfulRange Both((int Mantissa, int Exponent) value) => new(value, value, 0);
+
+    /* The two nine digit decimals either side of a quotient of two magnitudes, or the one it is. */
+    private static FaithfulRange AroundQuotient((int Mantissa, int Exponent) numerator,
+        (int Mantissa, int Exponent) denominator)
+    {
+        int Places = (numerator.Mantissa >= denominator.Mantissa) ? MANTISSA_EXPONENT : DIGIT_COUNT;
+        BigInteger Below = BigInteger.DivRem(numerator.Mantissa * BigInteger.Pow(10, Places),
+            denominator.Mantissa, out BigInteger Rest);
+        BigInteger Exponent = (BigInteger)numerator.Exponent - denominator.Exponent - Places
+            + MANTISSA_EXPONENT;
+        (int, int) Lower = Saturate(Below, Exponent);
+        (int, int) Upper = Rest.IsZero ? Lower : Saturate(Below + 1, Exponent);
+        return new(Lower, Upper, Rest.IsZero ? 0 : ((double)Rest / denominator.Mantissa));
+    }
+
+    /* Whether a value is NaN, an infinity or beyond -1 and 1. */
+    private static bool IsOutsideUnit((int Mantissa, int Exponent) value) => ExactDecimal.IsNaN(value)
+        || ExactDecimal.IsInfinity(value) || (value.Exponent > 0)
+        || ((value.Exponent == 0) && (Math.Abs(value.Mantissa) > MANTISSA_SCALE_INT));
+
+    /* A value from -1 to 1 of an exponent from TINY_ARC_EXPONENT up, in HighPrecision's fixed point. */
+    private static BigInteger ToFixedPoint((int Mantissa, int Exponent) value) =>
+        value.Mantissa * BigInteger.Pow(10, HighPrecision.DIGITS + value.Exponent - MANTISSA_EXPONENT);
 }

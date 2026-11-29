@@ -59,6 +59,14 @@ internal static class TwoIntDecimalPrograms
     private static readonly ProviderProgram SINE = DecimalTrigonometry.SinProgram(FIRST.ToOperand(), RESULT);
     private static readonly ProviderProgram COSINE = DecimalTrigonometry.CosProgram(FIRST.ToOperand(), RESULT);
     private static readonly ProviderProgram TANGENT = DecimalTrigonometry.TanProgram(FIRST.ToOperand(), RESULT);
+    private static readonly ProviderProgram ARC_SINE = DecimalInverseTrigonometry.AsinProgram(FIRST.ToOperand(),
+        RESULT);
+    private static readonly ProviderProgram ARC_COSINE = DecimalInverseTrigonometry.AcosProgram(FIRST.ToOperand(),
+        RESULT);
+    private static readonly ProviderProgram ARC_TANGENT = DecimalInverseTrigonometry.AtanProgram(
+        FIRST.ToOperand(), RESULT);
+    private static readonly ProviderProgram POINT_ARC_TANGENT = DecimalInverseTrigonometry.Atan2Program(
+        FIRST.ToOperand(), SECOND.ToOperand(), RESULT);
 
     /* Rounding. */
     private static readonly ProviderProgram TRUNCATE = DecimalRounding.RoundProgram(FIRST.ToOperand(),
@@ -156,6 +164,15 @@ internal static class TwoIntDecimalPrograms
     internal static TwoIntDecimal Cos(TwoIntDecimal radians) => RunForDecimal(COSINE, Bind(radians));
 
     internal static TwoIntDecimal Tan(TwoIntDecimal radians) => RunForDecimal(TANGENT, Bind(radians));
+
+    internal static TwoIntDecimal Asin(TwoIntDecimal value) => RunForDecimal(ARC_SINE, Bind(value));
+
+    internal static TwoIntDecimal Acos(TwoIntDecimal value) => RunForDecimal(ARC_COSINE, Bind(value));
+
+    internal static TwoIntDecimal Atan(TwoIntDecimal value) => RunForDecimal(ARC_TANGENT, Bind(value));
+
+    internal static TwoIntDecimal Atan2(TwoIntDecimal y, TwoIntDecimal x) =>
+        RunForDecimal(POINT_ARC_TANGENT, Bind(y, x));
 
     /* Rounding. */
     internal static TwoIntDecimal Round(TwoIntDecimal value, DecimalRoundingMode mode)

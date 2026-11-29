@@ -30,9 +30,9 @@ Divergences from C# worth knowing:
   help optimisation, especially where the compiler can simplify the inlined code
   for the arguments at a particular call site, at the cost of datapack size and
   duplicated commands. It is accepted on every kind of function: methods,
-  constructors, operators and accessors (decided 2026-09-29). Nothing acts on it
+  constructors, operators and accessors. Nothing acts on it
   yet, since the backend does not exist.
-- **Access modifiers** are C#'s, `internal` included (added 2026-09-29), with
+- **Access modifiers** are C#'s, `internal` included, with
   the same defaults. The two "assemblies" `internal` separates are the standard
   library and the code being compiled, so the library can keep helpers from
   user code; later, user-made libraries or runtime datapacks could be more.
@@ -42,7 +42,7 @@ Divergences from C# worth knowing:
 - **`params`** marks a variadic final parameter, alongside `ref`, `out` and `in`.
   As in C# before version 13, its type is an array, as in `params int[] values`
   or, the same type spelled out, `params Array<int> values`, and a call giving
-  it no arguments passes an empty array, never null (decided 2026-09-30).
+  it no arguments passes an empty array, never null.
 - **`raw` and `constalloc`** keywords.
 `raw` currently does nothing, but the intended idea is to allow running "raw"
 minecraft commands in the code. As of now, this isn't implemented.
@@ -77,7 +77,7 @@ this file can do
 }
 ```
 - **Code nested more than 512 levels deep is an error** (SF 5), rather than a
-  stack overflow, and the rest of its file is not read (decided 2026-11-27).
+  stack overflow, and the rest of its file is not read.
   Every type, member, statement and value written inside another is one level
   deeper, and so is each link of a chain, such as each `.Next` of
   `a.Next.Next`, each `+ x` of `a + x + x`, each `else if`, each `[]` of an

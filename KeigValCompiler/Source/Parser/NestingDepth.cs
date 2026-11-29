@@ -7,7 +7,7 @@ namespace KeigValCompiler.Source.Parser;
  * ".Next" of "a.Next.Next" or each "+ x" of "a + x + x", which the parser reads in a loop but which nest in what
  * it builds. The stages after the parser walk what it built by recursion, as the parser itself reads it, so each
  * level costs stack in each of them; a file nested deeper than MAX_DEPTH is given up on with one error, rather
- * than any stage running out of stack on it (decided with the owner on 2026-11-27). */
+ * than any stage running out of stack on it. */
 internal sealed class NestingDepth
 {
     // Internal static fields.

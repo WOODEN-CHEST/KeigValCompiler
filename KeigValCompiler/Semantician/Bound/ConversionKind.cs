@@ -17,7 +17,7 @@ internal enum ConversionKind
     ExplicitNumeric,
 
     /* A constant int to a smaller integer type, or a constant long to ulong, whose value fits; and, KGVL's own, an
-     * integer constant to decimal, which holds it exactly (owner, 2026-11-27). */
+     * integer constant to decimal, which holds it exactly. */
     ImplicitConstant,
 
     /* A constant zero to an enum, implicitly; between an enum and a numeric type or another enum, explicitly. */

@@ -87,7 +87,6 @@ internal static class DecimalLogarithm
      * digits is below the thousandth place of the lowest int, the fraction is worked out from D: there the
      * value is within 10^-6 of 1, u is x - 1 exactly, ln(x) = u (1 - u/2 + u^2/3), with the next term below
      * 10^-18 of it, and |u| in the lowest int's units is |D| * 10^7. */
-    private const int FRACTION_SCALE = 1000;
     private const float THOUSANDS = 1000f;
     private const float THOUSANDTH = 0.001f;
     private const int LEAST_SUM_PLACES = 3;
@@ -110,22 +109,18 @@ internal static class DecimalLogarithm
         BuildLogarithm(BASE_TWO, value, result);
 
     /* log_base(value) = ln(value) / ln(base): 31 commands. Each natural logarithm is worked out as for Log, to
-     * twelve digits; their mantissas' quotient comes exactly from DecimalBlocks' long division, and the
-     * remainder and both fractions correct it in float, a term of at most about 10^4 in its last digit's
-     * units, so that the result is within one unit. The special values are what the quotient of the two
-     * logarithms would give, as Divide gives it: NaN for an operand which is NaN or negative, for zero or
-     * Infinity both ways, and for 1 both ways; an infinity where the value is zero or Infinity, or the base 1;
-     * and zero where the base is zero or Infinity, or the value 1. */
+     * twelve digits, and DecimalBlocks.BuildQuotient divides them: their mantissas' quotient comes exactly from
+     * long division, and the remainder and both fractions correct it in float, a term of at most about 10^4 in
+     * thousandths of its last digit, so that the result is within one unit. The special values are what the
+     * quotient of the two logarithms would give, as Divide gives it: NaN for an operand which is NaN or
+     * negative, for zero or Infinity both ways, and for 1 both ways; an infinity where the value is zero or
+     * Infinity, or the base 1; and zero where the base is zero or Infinity, or the value 1. */
     internal static ProviderProgram LogWithBaseProgram(DecimalOperand value, DecimalOperand numberBase,
         DecimalRegisters result)
     {
         ArgumentNullException.ThrowIfNull(value, nameof(value));
         ArgumentNullException.ThrowIfNull(numberBase, nameof(numberBase));
         ArgumentNullException.ThrowIfNull(result, nameof(result));
-        Register Correction = new("t.cq");
-        Register RoundedMagnitude = new("t.mr");
-        Register ResultExponent = new("t.ex");
-
         List<ProgramStep> Steps = new();
         (IntProvider ValueMantissa, IntProvider ValueFraction, IntProvider ValuePlaces) =
             BuildTwelveDigits(value, "x", Steps);
@@ -135,34 +130,12 @@ internal static class DecimalLogarithm
         /* A logarithm of 0 leaves no mantissa, and its quotient is a special result; the guards keep the
          * arithmetic from failing on it. */
         IntProvider Divisor = Max(BaseMantissa, MIN_MANTISSA);
-        LongDivision Division = DivideNineDigits(ValueMantissa, Divisor);
-        Steps.AddRange(Division.Steps);
-        IntProvider Quotient = Division.Quotient;
-
-        /* (Mx + Fx) / (My + Fy) = (Q + R / My)(1 + Fx / Mx) / (1 + Fy / My), whose part past Q is kept in
-         * thousandths of Q's last digit. */
-        FloatProvider RemainderPart = FloatDiv(FromInt(Division.Remainder), FromInt(Divisor));
         FloatProvider ValueShare = FloatDiv(FloatMul(FromInt(ValueFraction), THOUSANDTH),
             FromInt(Max(ValueMantissa, MIN_MANTISSA)));
         FloatProvider BaseShare = FloatDiv(FloatMul(FromInt(BaseFraction), THOUSANDTH), FromInt(Divisor));
-        FloatProvider Past = FloatAdd(RemainderPart, FloatDiv(FloatMul(FloatAdd(FromInt(Quotient),
-            RemainderPart), FloatSub(ValueShare, BaseShare)), FloatAdd(1f, BaseShare)));
-        Steps.Add(Assign(Correction, FromFloat(FloatFloor(FloatAdd(FloatMul(Past, THOUSANDS), HALF)))));
-        IntProvider PastThousandths = Score(Correction);
-
-        /* Rounded at Q's last digit, or a digit up or down where the correction takes the quotient into the
-         * next decade or the one before. */
-        IntProvider Floored = Add(Quotient, FloorDiv(PastThousandths, FRACTION_SCALE));
-        ProviderPredicate IsNextDecade = IsAtLeast(Floored, MANTISSA_LIMIT);
-        ProviderPredicate IsDecadeBefore = IsBelow(Floored, MIN_MANTISSA);
-        Steps.Add(Assign(RoundedMagnitude, If(IsNextDecade, Div(Add(Floored, HALF_DIGIT), 10),
-            If(IsDecadeBefore, Add(Mul(Quotient, 10), FloorDiv(Add(PastThousandths, FRACTION_SCALE / 20),
-                FRACTION_SCALE / 10)), Add(Quotient, FloorDiv(Add(PastThousandths, FRACTION_SCALE / 2),
-                FRACTION_SCALE))))));
-        /* Each logarithm's exponent is its place - 9, so the quotient's is the places' difference, less one
-         * where the value's mantissa is the smaller. */
-        Steps.Add(Assign(ResultExponent, Add(Sub(ValuePlaces, BasePlaces), OneIf(IsNextDecade),
-            Negate(OneIf(IsDecadeBefore)), Negate(OneIf(Not(Division.IsNumeratorLarger))))));
+        /* Each logarithm's exponent is its place - 9, so the quotient's is the places' difference. */
+        (IntProvider Magnitude, IntProvider Exponent) = BuildQuotient(ValueMantissa, ValueShare, Divisor,
+            BaseShare, Sub(ValuePlaces, BasePlaces), "t", Steps);
 
         IntProvider ResultSign = Mul(GetSign(value), GetSign(numberBase));
         Steps.AddRange(Assemble(new[]
@@ -173,7 +146,7 @@ internal static class DecimalLogarithm
             ReturnZero(IsInfinite(numberBase)),
             ReturnInfinity(IsOne(numberBase), ResultSign),
             ReturnZero(IsOne(value))
-        }, ResultSign, Score(RoundedMagnitude), Score(ResultExponent), result));
+        }, ResultSign, Magnitude, Exponent, result));
         return new("log with a base", Steps);
     }
 

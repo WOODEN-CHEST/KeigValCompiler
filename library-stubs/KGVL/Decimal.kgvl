@@ -134,9 +134,8 @@ public builtin readonly struct Decimal : IEquatable<decimal>, IComparable<decima
 
     public static builtin decimal Log10(decimal value);
 
-    /* Trigonometry, in radians. Sin, Cos and Tan are within one unit in the last place for every angle
-     * below 1e9 in size, and give NaN from there on. Asin, Atan and Acos near 1 are off by a few 1e-9,
-     * however small the result. */
+    /* Trigonometry, in radians, each function within one unit in the last place. Sin, Cos and Tan take
+     * every angle below 1e9 in size and give NaN from there on; Asin and Acos give NaN beyond -1 and 1. */
     public static decimal DegreesToRadians(decimal degrees) => degrees * (Pi / 180m);
 
     public static decimal RadiansToDegrees(decimal radians) => radians * (180m / Pi);

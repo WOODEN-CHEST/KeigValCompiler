@@ -4,44 +4,34 @@ namespace KeigValCompiler.Semantician;
  *
  * TwoIntDecimal itself holds the number and the operations which are exact or correctly rounded: the
  * four arithmetic operators, the remainder, comparison and the rounding family, each a decimal
- * program. Sqrt here is one too, and rounds correctly. Cbrt, NthRoot, Pow, Exp10, Exp, the logarithms,
- * Sin, Cos and Tan are programs as well, each within one unit in the last place and exact where its exact
- * result has nine digits. Everything else here approximates, and is not a program yet: each function is
- * a C# loop over TwoIntDecimal's operators and those programs, which the backend cannot write out as it
- * is. They are to become decimal programs too, one family at a time.
+ * program. Sqrt here is one too, and rounds correctly. Cbrt, NthRoot, Pow, Exp10, Exp, the logarithms and
+ * the trigonometric functions and their inverses are programs as well, each within one unit in the last
+ * place and exact where its exact result has nine digits. Everything else here approximates, and is not a
+ * program yet: each function is a C# loop over TwoIntDecimal's operators and those programs, which the
+ * backend cannot write out as it is. They are to become decimal programs too, one family at a time.
  *
  * Until then, every algorithm whose accuracy grows with the amount of work it does takes an
  * iteration count, with an overload that uses the default below, chosen to reach the nine digits the
  * format can hold. The counts are internal: the library takes none.
  *
  * Accuracy the algorithms lose, sampled against exact values, which gives a floor on the worst case
- * rather than a bound:
- *
- *   - The hyperbolic functions lose digits through their own arithmetic, although Exp, which they
- *     go through, no longer does.
- *   - Asin, Atan and Acos near 1 carry an absolute error of a few 1e-9, from CORDIC, up to about 5e-8
- *     in places. A result near zero loses its digits to it.
+ * rather than a bound: the hyperbolic functions lose digits through their own arithmetic, although Exp,
+ * which they go through, no longer does.
  *
  * As in TwoIntDecimal, nothing here throws. Undefined results are NaN and out-of-range results are
  * an infinity or zero. */
 internal static class TwoIntDecimalMath
 {
     // Internal static fields.
-    /* Default iteration counts. The hyperbolic sine's series adds more than a digit per term, and
-     * CORDIC adds about one bit per step, so nine decimal digits needs about thirty of them. */
+    /* The default iteration count. The hyperbolic sine's series adds more than a digit per term. */
     internal const int DEFAULT_SERIES_ITERATIONS = 24;
-    internal const int DEFAULT_CORDIC_ITERATIONS = 32;
 
-    internal const int MIN_CORDIC_ITERATIONS = 2;
-    internal const int MAX_CORDIC_ITERATIONS = 32;
     internal const int MIN_SERIES_ITERATIONS = 1;
     internal const int MAX_SERIES_ITERATIONS = 1_000;
 
 
     // Private static fields.
     /* Constants. */
-    private static readonly TwoIntDecimal HALF_PI = TwoIntDecimal.FromComponents(157_079_633, 0);
-    private static readonly TwoIntDecimal THREE = TwoIntDecimal.FromComponents(300_000_000, 0);
     private static readonly TwoIntDecimal DEGREES_TO_RADIANS = TwoIntDecimal.FromComponents(174_532_925, -2);
     private static readonly TwoIntDecimal RADIANS_TO_DEGREES = TwoIntDecimal.FromComponents(572_957_795, 1);
 
@@ -53,49 +43,6 @@ internal static class TwoIntDecimalMath
     /* Past this the hyperbolic tangent is one to every digit the format has. */
     private static readonly TwoIntDecimal TANH_SATURATION_POINT =
         TwoIntDecimal.FromComponents(120_000_000, 1);
-
-    /* CORDIC tables. CORDIC_ANGLES[i] is atan(2^-i) and CORDIC_SCALES[i] is 2^-i. Both are hardcoded
-     * rather than derived, because deriving 2^-i by repeated halving would round at every step and this
-     * format has no bits to spare. */
-    private static readonly TwoIntDecimal[] CORDIC_ANGLES = new TwoIntDecimal[]
-    {
-        TwoIntDecimal.FromComponents(785398163, -1), TwoIntDecimal.FromComponents(463647609, -1),
-        TwoIntDecimal.FromComponents(244978663, -1), TwoIntDecimal.FromComponents(124354995, -1),
-        TwoIntDecimal.FromComponents(624188100, -2), TwoIntDecimal.FromComponents(312398334, -2),
-        TwoIntDecimal.FromComponents(156237286, -2), TwoIntDecimal.FromComponents(781234106, -3),
-        TwoIntDecimal.FromComponents(390623013, -3), TwoIntDecimal.FromComponents(195312252, -3),
-        TwoIntDecimal.FromComponents(976562190, -4), TwoIntDecimal.FromComponents(488281211, -4),
-        TwoIntDecimal.FromComponents(244140620, -4), TwoIntDecimal.FromComponents(122070312, -4),
-        TwoIntDecimal.FromComponents(610351562, -5), TwoIntDecimal.FromComponents(305175781, -5),
-        TwoIntDecimal.FromComponents(152587891, -5), TwoIntDecimal.FromComponents(762939453, -6),
-        TwoIntDecimal.FromComponents(381469727, -6), TwoIntDecimal.FromComponents(190734863, -6),
-        TwoIntDecimal.FromComponents(953674316, -7), TwoIntDecimal.FromComponents(476837158, -7),
-        TwoIntDecimal.FromComponents(238418579, -7), TwoIntDecimal.FromComponents(119209290, -7),
-        TwoIntDecimal.FromComponents(596046448, -8), TwoIntDecimal.FromComponents(298023224, -8),
-        TwoIntDecimal.FromComponents(149011612, -8), TwoIntDecimal.FromComponents(745058060, -9),
-        TwoIntDecimal.FromComponents(372529030, -9), TwoIntDecimal.FromComponents(186264515, -9),
-        TwoIntDecimal.FromComponents(931322575, -10), TwoIntDecimal.FromComponents(465661287, -10),
-    };
-
-    private static readonly TwoIntDecimal[] CORDIC_SCALES = new TwoIntDecimal[]
-    {
-        TwoIntDecimal.FromComponents(100000000, 0), TwoIntDecimal.FromComponents(500000000, -1),
-        TwoIntDecimal.FromComponents(250000000, -1), TwoIntDecimal.FromComponents(125000000, -1),
-        TwoIntDecimal.FromComponents(625000000, -2), TwoIntDecimal.FromComponents(312500000, -2),
-        TwoIntDecimal.FromComponents(156250000, -2), TwoIntDecimal.FromComponents(781250000, -3),
-        TwoIntDecimal.FromComponents(390625000, -3), TwoIntDecimal.FromComponents(195312500, -3),
-        TwoIntDecimal.FromComponents(976562500, -4), TwoIntDecimal.FromComponents(488281250, -4),
-        TwoIntDecimal.FromComponents(244140625, -4), TwoIntDecimal.FromComponents(122070313, -4),
-        TwoIntDecimal.FromComponents(610351563, -5), TwoIntDecimal.FromComponents(305175781, -5),
-        TwoIntDecimal.FromComponents(152587891, -5), TwoIntDecimal.FromComponents(762939453, -6),
-        TwoIntDecimal.FromComponents(381469727, -6), TwoIntDecimal.FromComponents(190734863, -6),
-        TwoIntDecimal.FromComponents(953674316, -7), TwoIntDecimal.FromComponents(476837158, -7),
-        TwoIntDecimal.FromComponents(238418579, -7), TwoIntDecimal.FromComponents(119209290, -7),
-        TwoIntDecimal.FromComponents(596046448, -8), TwoIntDecimal.FromComponents(298023224, -8),
-        TwoIntDecimal.FromComponents(149011612, -8), TwoIntDecimal.FromComponents(745058060, -9),
-        TwoIntDecimal.FromComponents(372529030, -9), TwoIntDecimal.FromComponents(186264515, -9),
-        TwoIntDecimal.FromComponents(931322575, -10), TwoIntDecimal.FromComponents(465661287, -10),
-    };
 
     // Internal methods.
     /* Roots. */
@@ -160,69 +107,17 @@ internal static class TwoIntDecimalMath
 
     internal static TwoIntDecimal Tan(TwoIntDecimal radians) => TwoIntDecimalPrograms.Tan(radians);
 
-    internal static TwoIntDecimal Asin(TwoIntDecimal dec) => Asin(dec, DEFAULT_CORDIC_ITERATIONS);
+    /* Asin, Acos, Atan and Atan2 are each within one unit in the last place, and exact where the angle is 0,
+     * by the programs in DecimalInverseTrigonometry, which work an arc tangent out from a table of those of the
+     * tenths and a short series and need no iterations, Asin and Acos working sqrt(1 - x^2) out to about
+     * eighteen digits first. NaN gives NaN, and so does a value beyond -1 and 1 for Asin and Acos. */
+    internal static TwoIntDecimal Asin(TwoIntDecimal dec) => TwoIntDecimalPrograms.Asin(dec);
 
-    internal static TwoIntDecimal Asin(TwoIntDecimal dec, int iterations)
-    {
-        if (TwoIntDecimal.IsNaN(dec) || (TwoIntDecimal.Abs(dec) > TwoIntDecimal.One))
-        {
-            return TwoIntDecimal.NaN;
-        }
-        /* Splitting 1 - x^2 into its two factors keeps the subtraction exact right up to the ends
-         * of the domain, where forming the square first would have thrown away most of the digits. */
-        return Atan2(dec, Sqrt(TwoIntDecimal.One - dec) * Sqrt(TwoIntDecimal.One + dec), iterations);
-    }
+    internal static TwoIntDecimal Acos(TwoIntDecimal dec) => TwoIntDecimalPrograms.Acos(dec);
 
-    internal static TwoIntDecimal Acos(TwoIntDecimal dec) => Acos(dec, DEFAULT_CORDIC_ITERATIONS);
+    internal static TwoIntDecimal Atan(TwoIntDecimal dec) => TwoIntDecimalPrograms.Atan(dec);
 
-    internal static TwoIntDecimal Acos(TwoIntDecimal dec, int iterations)
-    {
-        if (TwoIntDecimal.IsNaN(dec) || (TwoIntDecimal.Abs(dec) > TwoIntDecimal.One))
-        {
-            return TwoIntDecimal.NaN;
-        }
-        /* The half angle form, for the same reason as in Asin. */
-        return TwoIntDecimal.Two * Atan2(Sqrt(TwoIntDecimal.One - dec), Sqrt(TwoIntDecimal.One + dec),
-            iterations);
-    }
-
-    internal static TwoIntDecimal Atan(TwoIntDecimal dec) => Atan(dec, DEFAULT_CORDIC_ITERATIONS);
-
-    internal static TwoIntDecimal Atan(TwoIntDecimal dec, int iterations) =>
-        Atan2(dec, TwoIntDecimal.One, iterations);
-
-    internal static TwoIntDecimal Atan2(TwoIntDecimal y, TwoIntDecimal x) =>
-        Atan2(y, x, DEFAULT_CORDIC_ITERATIONS);
-
-    internal static TwoIntDecimal Atan2(TwoIntDecimal y, TwoIntDecimal x, int iterations)
-    {
-        if (TwoIntDecimal.IsNaN(y) || TwoIntDecimal.IsNaN(x))
-        {
-            return TwoIntDecimal.NaN;
-        }
-
-        if (TwoIntDecimal.IsInfinity(y) || TwoIntDecimal.IsInfinity(x))
-        {
-            return GetInfiniteAtan2(y, x);
-        }
-        if (TwoIntDecimal.IsZero(y))
-        {
-            /* Without a negative zero the half turn below can only be reached from a negative x. */
-            return TwoIntDecimal.Sign(x) < 0 ? TwoIntDecimal.Pi : TwoIntDecimal.Zero;
-        }
-        if (TwoIntDecimal.IsZero(x))
-        {
-            return TwoIntDecimal.Sign(y) < 0 ? -HALF_PI : HALF_PI;
-        }
-
-        if (TwoIntDecimal.Sign(x) > 0)
-        {
-            return VectorCircular(x, y, iterations);
-        }
-
-        TwoIntDecimal HalfTurn = TwoIntDecimal.Sign(y) < 0 ? -TwoIntDecimal.Pi : TwoIntDecimal.Pi;
-        return HalfTurn - VectorCircular(-x, y, iterations);
-    }
+    internal static TwoIntDecimal Atan2(TwoIntDecimal y, TwoIntDecimal x) => TwoIntDecimalPrograms.Atan2(y, x);
 
     /* Hyperbolic functions. */
     internal static TwoIntDecimal Sinh(TwoIntDecimal dec) => Sinh(dec, DEFAULT_SERIES_ITERATIONS);
@@ -319,59 +214,5 @@ internal static class TwoIntDecimalMath
             Sum = Sum + Term;
         }
         return Sum;
-    }
-
-    /* CORDIC. */
-    /* Circular CORDIC in vectoring mode: turns the vector onto the x axis and reads the angle it
-     * travelled, which is atan(y / x). Only the ratio matters, so no scaling is needed, but x has to
-     * be positive -- Atan2 folds the other half turns in itself. */
-    private static TwoIntDecimal VectorCircular(TwoIntDecimal x, TwoIntDecimal y, int iterations)
-    {
-        int Steps = Clamp(iterations, MIN_CORDIC_ITERATIONS, MAX_CORDIC_ITERATIONS);
-        TwoIntDecimal X = x;
-        TwoIntDecimal Y = y;
-        TwoIntDecimal Z = TwoIntDecimal.Zero;
-
-        for (int i = 0; i < Steps; i++)
-        {
-            TwoIntDecimal ScaledX = X * CORDIC_SCALES[i];
-            TwoIntDecimal ScaledY = Y * CORDIC_SCALES[i];
-
-            if (TwoIntDecimal.Sign(Y) < 0)
-            {
-                X = X - ScaledY;
-                Y = Y + ScaledX;
-                Z = Z - CORDIC_ANGLES[i];
-            }
-            else
-            {
-                X = X + ScaledY;
-                Y = Y - ScaledX;
-                Z = Z + CORDIC_ANGLES[i];
-            }
-        }
-
-        return Z;
-    }
-
-    /* The eight directions an infinite argument can point in. */
-    private static TwoIntDecimal GetInfiniteAtan2(TwoIntDecimal y, TwoIntDecimal x)
-    {
-        TwoIntDecimal QuarterPi = HALF_PI * TwoIntDecimal.Half;
-
-        if (TwoIntDecimal.IsInfinity(y) && TwoIntDecimal.IsInfinity(x))
-        {
-            TwoIntDecimal Angle = TwoIntDecimal.Sign(x) > 0 ? QuarterPi : (QuarterPi * THREE);
-            return TwoIntDecimal.Sign(y) < 0 ? -Angle : Angle;
-        }
-        if (TwoIntDecimal.IsInfinity(y))
-        {
-            return TwoIntDecimal.Sign(y) < 0 ? -HALF_PI : HALF_PI;
-        }
-        if (TwoIntDecimal.Sign(x) > 0)
-        {
-            return TwoIntDecimal.Zero;
-        }
-        return TwoIntDecimal.Sign(y) < 0 ? -TwoIntDecimal.Pi : TwoIntDecimal.Pi;
     }
 }

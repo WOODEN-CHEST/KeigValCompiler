@@ -14,7 +14,7 @@ namespace KeigValCompiler.Semantician.Binding;
  * nullable conversions lifted from numeric ones, references, boxing, enums, constants, the literal null and
  * "default", generic parameters, and user-defined conversions with their most specific operator, which follow
  * Roslyn where it differs from the specification, a generic parameter's constraints' static interface operators
- * included. KGVL has no array covariance, since T[] is the generic class Array<T> (decided 2026-10-01), and no
+ * included. KGVL has no array covariance, since T[] is the generic class Array<T>, and no
  * variance on generic parameters.
  *
  * A conversion involving the error type is never asked for: whoever asks has reported what made it. */
@@ -124,7 +124,7 @@ internal sealed class ConversionClassifier
 
     /* Whether a constant of one type has an implicit conversion to another when its value fits: an int to a
      * smaller integer type, or to uint or ulong, or a long to ulong, and, KGVL's own, an int, uint, long or ulong
-     * to decimal (owner, 2026-11-27). As in C#, a constant which does not fit is reported as not fitting, rather
+     * to decimal. As in C#, a constant which does not fit is reported as not fitting, rather
      * than as needing a cast, when its type and the target are such a pair. */
     internal bool IsConstantConvertible(SemanticType source, SemanticType target)
     {
@@ -257,7 +257,7 @@ internal sealed class ConversionClassifier
         {
             return Conversion.None;
         }
-        /* An integer constant converts to decimal when the decimal holds it exactly (owner, 2026-11-27); those of
+        /* An integer constant converts to decimal when the decimal holds it exactly; those of
          * the integer types which convert to decimal implicitly anyway never get here. */
         if (NumericTypes.IsInteger(source) && NumericTypes.IsLibraryType(target, LibraryTypes.Decimal))
         {

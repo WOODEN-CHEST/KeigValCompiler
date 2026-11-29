@@ -61,7 +61,7 @@ internal static class NumericTypes
 
     /* The decimal holding an integer exactly, which one does when the integer has at most nine significant
      * digits, its trailing zeros going into the exponent, as 1000000000000 does; false when it has more. An
-     * integer constant converts implicitly to decimal only then (owner, 2026-11-27). Compiler side only. */
+     * integer constant converts implicitly to decimal only then. Compiler side only. */
     internal static bool TryGetExactDecimal(Int128 value, out TwoIntDecimal dec)
     {
         Int128 Digits = Int128.Abs(value);

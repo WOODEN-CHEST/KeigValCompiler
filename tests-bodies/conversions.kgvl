@@ -2,13 +2,13 @@
  * given where another is needed: the identity; the numeric conversions the standard library declares as implicit,
  * which differ from C#'s only in that int, uint, long and ulong convert to decimal explicitly; a constant int to a
  * smaller integer type when it fits, and a constant long to ulong; KGVL's own, an integer constant to decimal when
- * the decimal holds it exactly (owner, 2026-11-27); a zero, a decimal one included, to an enum; null
+ * the decimal holds it exactly; a zero, a decimal one included, to an enum; null
  * to a reference type, a Nullable or a generic parameter known to be a reference type; "default" to anything; a
  * value into a Nullable, and one Nullable to another, as the value types convert; a class to its base classes, its
  * interfaces and object, an interface to those it derives from; boxing a structure, an enum or a Nullable to object
  * or an interface; a generic parameter to its constraints; and user-defined conversions, with a standard conversion
  * before or after the operator, lifted to Nullables, and declared "static abstract" by an interface a generic
- * parameter is constrained to. KGVL has no array covariance (decided 2026-10-01): an array converts to object and
+ * parameter is constrained to. KGVL has no array covariance: an array converts to object and
  * to the interfaces Array<T> implements. */
 
 using KGVL.Collections.Generic;

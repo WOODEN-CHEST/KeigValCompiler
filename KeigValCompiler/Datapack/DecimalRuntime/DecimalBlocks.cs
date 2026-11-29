@@ -47,6 +47,12 @@ internal static class DecimalBlocks
     /* Where ProductBySmall splits its large operand. */
     private const int SMALL_PRODUCT_SPLIT = 100_000;
 
+    /* BuildQuotient corrects a quotient in thousandths of its last digit, and rounds it half up. */
+    private const int CORRECTION_SCALE = 1000;
+    private const float CORRECTION_UNITS = 1000f;
+    private const float HALF = 0.5f;
+    private const int HALF_DIGIT = 5;
+
 
     // Internal static methods.
     /* Special values. */
@@ -129,23 +135,20 @@ internal static class DecimalBlocks
         IntProvider Right1 = GetLimb(right, 1);
         IntProvider Right2 = GetLimb(right, 2);
 
-        IntProvider Column0 = Mul(Left0, Right0);
-        IntProvider Column1 = Add(Mul(Left0, Right1), Mul(Left1, Right0));
-        IntProvider Column2 = Add(Mul(Left0, Right2), Mul(Left1, Right1), Mul(Left2, Right0));
-        IntProvider Column3 = Add(Mul(Left1, Right2), Mul(Left2, Right1));
-        IntProvider Column4 = Mul(Left2, Right2);
+        return FromColumns(Mul(Left0, Right0), Add(Mul(Left0, Right1), Mul(Left1, Right0)),
+            Add(Mul(Left0, Right2), Mul(Left1, Right1), Mul(Left2, Right0)),
+            Add(Mul(Left1, Right2), Mul(Left2, Right1)), Mul(Left2, Right2));
+    }
 
-        /* The columns with the carries of those below them added. */
-        IntProvider Carried1 = Add(Column1, Div(Column0, LIMB));
-        IntProvider Carried2 = Add(Column2, Div(Carried1, LIMB));
-        IntProvider High = Add(Mul(Column4, LIMB), Column3, Div(Carried2, LIMB));
-        IntProvider Guard = Mod(Carried2, LIMB);
-        /* The low nine digits straight from the columns, each first cut to what lies below 10^9: their sum stays
-         * below 2.001 * 10^9, inside int, and a tree read from the carried columns would hold Column0 three times
-         * and Column1 twice. */
-        IntProvider Low = Mod(Add(Column0, Mul(Mod(Column1, TWO_LIMBS), LIMB), Mul(Mod(Column2, LIMB), TWO_LIMBS)),
-            MANTISSA_LIMIT);
-        return new(High, Low, Guard);
+    /* The exact square of a magnitude below 2^30, as Product gives it, from six partial products where Product
+     * takes nine, each cross product of two limbs counted twice. */
+    internal static LimbProduct Square(IntProvider value)
+    {
+        IntProvider Limb0 = GetLimb(value, 0);
+        IntProvider Limb1 = GetLimb(value, 1);
+        IntProvider Limb2 = GetLimb(value, 2);
+        return FromColumns(Mul(Limb0, Limb0), Mul(2, Limb0, Limb1), Add(Mul(2, Limb0, Limb2), Mul(Limb1, Limb1)),
+            Mul(2, Limb1, Limb2), Mul(Limb2, Limb2));
     }
 
     /* The exact product of a magnitude below 10^9 and one below 10^5 / 10, the first split at 10^5: as
@@ -259,6 +262,98 @@ internal static class DecimalBlocks
         return new(Steps, Q1, Q2, IsRemainderOver, If(IsRemainderOver, Sub(R2, divisor), R2), IsNumeratorLarger);
     }
 
+    /* The steps which divide (Mn + Fn) by (Md + Fd), two values each given as a mantissa of nine digits and its
+     * share, Fn / Mn and Fd / Md, below 10^-8, Fn and Fd being what lies below the mantissa's last digit; and the
+     * quotient's magnitude, rounded half up, and its exponent, the one given being that of a quotient whose
+     * numerator's mantissa is the larger and which stays in its decade. Seven commands, BuildCorrectedQuotient's
+     * and BuildRoundedQuotient's, the registers named after the prefix given. */
+    internal static (IntProvider Magnitude, IntProvider Exponent) BuildQuotient(IntProvider numerator,
+        FloatProvider numeratorShare, IntProvider divisor, FloatProvider divisorShare, IntProvider exponent,
+        string prefix, List<ProgramStep> steps)
+    {
+        ArgumentNullException.ThrowIfNull(numeratorShare, nameof(numeratorShare));
+        ArgumentNullException.ThrowIfNull(divisorShare, nameof(divisorShare));
+        CorrectedQuotient Quotient = BuildCorrectedQuotient(numerator, numeratorShare, divisor, divisorShare,
+            prefix, steps);
+        return BuildRoundedQuotient(Quotient, exponent, prefix, steps);
+    }
+
+    /* The steps which divide the mantissas by DivideNineDigits and correct what it leaves, R, in float, in
+     * thousandths of the quotient Q's last digit, kept in a register:
+     *     (Mn + Fn) / (Md + Fd) = (Q + R / Md)(1 + Fn / Mn) / (1 + Fd / Md),
+     * the correction staying within about 11 units; and the quotient and its correction. Five commands. */
+    internal static CorrectedQuotient BuildCorrectedQuotient(IntProvider numerator, FloatProvider numeratorShare,
+        IntProvider divisor, FloatProvider divisorShare, string prefix, List<ProgramStep> steps)
+    {
+        ArgumentNullException.ThrowIfNull(steps, nameof(steps));
+        LongDivision Division = DivideNineDigits(numerator, divisor, prefix);
+        steps.AddRange(Division.Steps);
+        return BuildCorrection(Division, divisor, numeratorShare, divisorShare, null, null, prefix, steps);
+    }
+
+    /* The step which corrects a long division's quotient, as BuildCorrectedQuotient describes, and the quotient
+     * and its correction. A share may be null where it is 0; with no numerator's share, 1 / (1 + Fd / Md), within
+     * 10^-8 of 1, is left out. Where relativeCorrection r is given, the quotient is taken times 1 + r as well
+     * where correctionCondition holds, for an r small enough that the correction stays inside int. */
+    internal static CorrectedQuotient BuildCorrection(LongDivision division, IntProvider divisor,
+        FloatProvider? numeratorShare, FloatProvider? divisorShare, FloatProvider? relativeCorrection,
+        ProviderPredicate? correctionCondition, string prefix, List<ProgramStep> steps)
+    {
+        ArgumentNullException.ThrowIfNull(division, nameof(division));
+        ArgumentNullException.ThrowIfNull(divisor, nameof(divisor));
+        ArgumentNullException.ThrowIfNull(prefix, nameof(prefix));
+        ArgumentNullException.ThrowIfNull(steps, nameof(steps));
+        Register Correction = new(prefix + ".cq");
+        IntProvider Quotient = division.Quotient;
+        FloatProvider RemainderPart = FloatDiv(FromInt(division.Remainder), FromInt(divisor));
+        FloatProvider Past = RemainderPart;
+        if (numeratorShare != null)
+        {
+            Past = FloatAdd(RemainderPart, FloatDiv(FloatMul(FloatAdd(FromInt(Quotient), RemainderPart),
+                (divisorShare == null) ? numeratorShare : FloatSub(numeratorShare, divisorShare)),
+                FloatAdd(1f, divisorShare ?? 0f)));
+        }
+        else if (divisorShare != null)
+        {
+            Past = FloatSub(RemainderPart, FloatMul(FloatAdd(FromInt(Quotient), RemainderPart), divisorShare));
+        }
+        if (relativeCorrection != null)
+        {
+            FloatProvider Corrected = FloatAdd(FloatMul(Past, FloatAdd(1f, relativeCorrection)),
+                FloatMul(FromInt(Quotient), relativeCorrection));
+            Past = (correctionCondition == null) ? Corrected : FloatIf(correctionCondition, Corrected, Past);
+        }
+        steps.Add(Assign(Correction, FromFloat(FloatFloor(FloatAdd(FloatMul(Past, CORRECTION_UNITS), HALF)))));
+        return new(Quotient, Score(Correction), division.IsNumeratorLarger);
+    }
+
+    /* The two steps which round a corrected quotient at its last digit, half up, or at the digit before or after
+     * it where the correction takes it into the next decade or the one before, and its magnitude and exponent,
+     * the one given being that of a quotient whose numerator's mantissa is the larger and which stays in its
+     * decade. */
+    internal static (IntProvider Magnitude, IntProvider Exponent) BuildRoundedQuotient(CorrectedQuotient quotient,
+        IntProvider exponent, string prefix, List<ProgramStep> steps)
+    {
+        ArgumentNullException.ThrowIfNull(quotient, nameof(quotient));
+        ArgumentNullException.ThrowIfNull(exponent, nameof(exponent));
+        ArgumentNullException.ThrowIfNull(prefix, nameof(prefix));
+        ArgumentNullException.ThrowIfNull(steps, nameof(steps));
+        Register RoundedMagnitude = new(prefix + ".mr");
+        Register ResultExponent = new(prefix + ".ex");
+        IntProvider Quotient = quotient.Quotient;
+        IntProvider PastThousandths = quotient.Thousandths;
+        IntProvider Floored = Add(Quotient, FloorDiv(PastThousandths, CORRECTION_SCALE));
+        ProviderPredicate IsNextDecade = IsAtLeast(Floored, MANTISSA_LIMIT);
+        ProviderPredicate IsDecadeBefore = IsBelow(Floored, MIN_MANTISSA);
+        steps.Add(Assign(RoundedMagnitude, If(IsNextDecade, Div(Add(Floored, HALF_DIGIT), 10),
+            If(IsDecadeBefore, Add(Mul(Quotient, 10), FloorDiv(Add(PastThousandths, CORRECTION_SCALE / 20),
+                CORRECTION_SCALE / 10)), Add(Quotient, FloorDiv(Add(PastThousandths, CORRECTION_SCALE / 2),
+                CORRECTION_SCALE))))));
+        steps.Add(Assign(ResultExponent, Add(exponent, OneIf(IsNextDecade), Negate(OneIf(IsDecadeBefore)),
+            Negate(OneIf(Not(quotient.IsNumeratorLarger))))));
+        return (Score(RoundedMagnitude), Score(ResultExponent));
+    }
+
     /* A remainder in [0, 2 * divisor), brought below the divisor. */
     internal static IntProvider ReduceOnce(IntProvider remainder, IntProvider divisor) =>
         If(IsAtLeast(remainder, divisor), Sub(remainder, divisor), remainder);
@@ -308,6 +403,24 @@ internal static class DecimalBlocks
 
 
     // Private static methods.
+    /* A product of two magnitudes below 2^30 from the five columns of its limbs' partial products, from 10^0 to
+     * 10^12, each below 2^31. */
+    private static LimbProduct FromColumns(IntProvider column0, IntProvider column1, IntProvider column2,
+        IntProvider column3, IntProvider column4)
+    {
+        /* The columns with the carries of those below them added. */
+        IntProvider Carried1 = Add(column1, Div(column0, LIMB));
+        IntProvider Carried2 = Add(column2, Div(Carried1, LIMB));
+        IntProvider High = Add(Mul(column4, LIMB), column3, Div(Carried2, LIMB));
+        IntProvider Guard = Mod(Carried2, LIMB);
+        /* The low nine digits straight from the columns, each first cut to what lies below 10^9: their sum stays
+         * below 2.001 * 10^9, inside int, and a tree read from the carried columns would hold column 0 three
+         * times and column 1 twice. */
+        IntProvider Low = Mod(Add(column0, Mul(Mod(column1, TWO_LIMBS), LIMB), Mul(Mod(column2, LIMB), TWO_LIMBS)),
+            MANTISSA_LIMIT);
+        return new(High, Low, Guard);
+    }
+
     /* The limb of three digits at the index given, 0 being the lowest, of a magnitude below 2^30. */
     private static IntProvider GetLimb(IntProvider value, int index)
     {

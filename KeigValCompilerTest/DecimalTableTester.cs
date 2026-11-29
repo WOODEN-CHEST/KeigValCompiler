@@ -105,6 +105,12 @@ internal class DecimalTableTester : ICodeTester
         Definitions[DecimalTables.COSINES] = Index => HighPrecision.Cos(GetAngle(Index)) * LIMB_SCALE;
         Definitions[DecimalTables.COSINE_LOWS] = Index =>
             GetNextDigits(HighPrecision.Cos(GetAngle(Index)) * LIMB_SCALE);
+
+        /* atan(j / 10), times 10^9. */
+        BigInteger GetArcTangent(int index) =>
+            HighPrecision.Atan(HighPrecision.FromFraction(index, DecimalTables.ARCTANGENT_STEPS)) * LIMB_SCALE;
+        Definitions[DecimalTables.ARCTANGENTS] = GetArcTangent;
+        Definitions[DecimalTables.ARCTANGENT_LOWS] = Index => GetNextDigits(GetArcTangent(Index));
         return Definitions;
     }
 
@@ -220,8 +226,9 @@ internal class DecimalTableTester : ICodeTester
     }
 
     /* pi/2's 27 digits after the point, as three ints of nine, and what they leave, in units of the last of
-     * them; 2/pi's first nine and its next four, rounded; and the trigonometric series' coefficients, those of
-     * cos h - 1 and sin h - h, times 10^-9. */
+     * them; pi's whole part and 18 digits after the point, which the inverse functions hold as two ints; 2/pi's
+     * first nine digits and its next four, rounded; and the trigonometric series' coefficients after h^2, those
+     * of cos h - 1 and sin h - h, times 10^-9. */
     private static IEnumerable<FailedTestResult?> CheckTrigonometricConstants()
     {
         FailedTestResult? CheckInt(string testName, int actual, BigInteger expected) =>
@@ -238,6 +245,14 @@ internal class DecimalTableTester : ICodeTester
         yield return CheckFloat("what pi/2's 27 digits after the point leave", DecimalTrigonometry.HALF_PI_REST,
             HalfPiScaled - HighPrecision.FromInteger(HalfPiDigits));
 
+        BigInteger PiDigits = HighPrecision.PI * LIMB_SCALE * LIMB_SCALE / HighPrecision.ONE;
+        yield return CheckInt("pi's whole part", DecimalInverseTrigonometry.PI_WHOLE,
+            PiDigits / (LIMB_SCALE * LIMB_SCALE));
+        yield return CheckInt("pi's first nine digits after the point", DecimalInverseTrigonometry.PI_FIRST,
+            PiDigits / LIMB_SCALE % LIMB_SCALE);
+        yield return CheckInt("pi's next nine digits", DecimalInverseTrigonometry.PI_SECOND,
+            PiDigits % LIMB_SCALE);
+
         BigInteger TwoOverPiScaled = HighPrecision.FromFraction(2 * HighPrecision.ONE, HighPrecision.PI)
             * LIMB_SCALE;
         BigInteger TwoOverPiFirst = TwoOverPiScaled / HighPrecision.ONE;
@@ -249,11 +264,11 @@ internal class DecimalTableTester : ICodeTester
 
         (string Name, float Actual, int Numerator, int Denominator)[] Coefficients =
         {
-            ("cos h's coefficient of h^2", DecimalTrigonometry.COSINE_SECOND, -1, 2),
             ("sin h's coefficient of h^3", DecimalTrigonometry.SINE_THIRD, -1, 6),
             ("cos h's coefficient of h^4", DecimalTrigonometry.COSINE_FOURTH, 1, 24),
             ("sin h's coefficient of h^5", DecimalTrigonometry.SINE_FIFTH, 1, 120),
-            ("cos h's coefficient of h^6", DecimalTrigonometry.COSINE_SIXTH, -1, 720)
+            ("cos h's coefficient of h^6", DecimalTrigonometry.COSINE_SIXTH, -1, 720),
+            ("sin h's coefficient of h^7", DecimalTrigonometry.SINE_SEVENTH, -1, 5040)
         };
         foreach ((string Name, float Actual, int Numerator, int Denominator) in Coefficients)
         {

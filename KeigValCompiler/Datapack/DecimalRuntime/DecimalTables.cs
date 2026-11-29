@@ -279,33 +279,46 @@ internal static class DecimalTables
     /* The trigonometric functions: sin and cos at whole numbers of TRIGONOMETRY_STEP, in units of 10^-9, from 0
      * to the last step a reduced angle of at most pi/4 rounds to, each to eighteen digits as the nearest int in
      * units of 10^-9 and what that rounds off, to the nearest int in units of 10^-18. */
-    internal const int TRIGONOMETRY_STEP = 92_500_000;
+    internal const int TRIGONOMETRY_STEP = 143_000_000;
 
     internal static readonly IntTable SINES = new("sines", INDEX, new int[]
     {
-        0, 92_368_148, 183_946_534, 273_952_149, 361_615_432, 446_186_849, 526_943_300, 603_194_307, 674_287_912
+        0, 142_513_130, 282_116_972, 415_961_628, 541_314_770, 655_617_417
     });
 
     internal static readonly IntTable SINE_LOWS = new("sine_lows", INDEX, new int[]
     {
-        0, -433_405_020, -471_958_792, -139_867_404, -35_038_022, -461_247_434, 203_301_357, 106_268_244,
-        -371_854_933
+        0, 233_359_474, 209_293_889, 395_646_320, 298_021_656, -302_859_724
     });
 
     internal static readonly IntTable COSINES = new("cosines", INDEX, new int[]
     {
-        1_000_000_000, 995_724_925, 982_936_251, 961_743_323, 932_327_346, 894_939_828, 849_900_440,
-        797_594_275, 738_468_559
+        1_000_000_000, 989_792_912, 959_380_015, 909_382_166, 840_820_028, 755_093_241
     });
 
     internal static readonly IntTable COSINE_LOWS = new("cosine_lows", INDEX, new int[]
     {
-        0, -477_611_772, -369_768_532, 415_824_785, -393_965_577, 251_629_595, 269_831_502, 226_815_399,
-        -270_412_090
+        0, -471_992_783, 422_179_044, -75_001_094, -17_079_001, 211_552_847
     });
 
     internal static readonly TrigonometricTables TRIGONOMETRY = new(TRIGONOMETRY_STEP, SINES, SINE_LOWS,
         COSINES, COSINE_LOWS);
+
+    /* The arc tangents: atan(j / 10) for j from 0 to 10, each to eighteen digits as the nearest int in units of
+     * 10^-9 and what that rounds off, to the nearest int in units of 10^-18. */
+    internal const int ARCTANGENT_STEPS = 10;
+
+    internal static readonly IntTable ARCTANGENTS = new("arctangents", INDEX, new int[]
+    {
+        0, 99_668_652, 197_395_560, 291_456_794, 380_506_377, 463_647_609, 540_419_500, 610_725_964,
+        674_740_942, 732_815_102, 785_398_163
+    });
+
+    internal static readonly IntTable ARCTANGENT_LOWS = new("arctangent_lows", INDEX, new int[]
+    {
+        0, 491_162_027, -150_119_242, 477_867_092, 112_364_886, 806_116, 270_584_155, 389_208_617, 223_552_663,
+        -213_493_408, 397_448_310
+    });
 
     /* Every table, whose files a datapack holds. */
     internal static readonly IReadOnlyList<ProviderTable> ALL = new ProviderTable[]
@@ -313,6 +326,6 @@ internal static class DecimalTables
         POWERS_OF_TEN, POWER_OF_TEN_RESIDUALS, POWER_OF_TEN_SLOPES, LOG10_STEPS, LOG10_STEP_RESIDUALS,
         LOG10_STEP_MIDDLES, LOG10_STEP_LOW_RESIDUALS, LOG10_FINE_STEPS, LOG10_FINE_STEP_MIDDLES,
         LOG10_FINE_STEP_RESIDUALS, LN_STEPS, LN_STEP_RESIDUALS, LOG2_STEPS, LOG2_STEP_RESIDUALS, SINES,
-        SINE_LOWS, COSINES, COSINE_LOWS
+        SINE_LOWS, COSINES, COSINE_LOWS, ARCTANGENTS, ARCTANGENT_LOWS
     };
 }

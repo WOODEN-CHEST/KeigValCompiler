@@ -66,10 +66,13 @@ concepts or Minecraft concepts. Details are available in the spec files themselv
 ### Integers.
 Integers up to and 32-bits are either scoreboards or NBT integers, but with limits enforced.
 
+Divisions use number providers with the compute command, because regular scoreboard division rounds down, while
+number provider division rounds towards 0 like normal.
+
 
 
 ### Booleans.
-
+Either NBT bytes or scoreboards.
 
 
 
@@ -83,13 +86,24 @@ Integers up to and 32-bits are either scoreboards or NBT integers, but with limi
 
 
 ### Decimals.
+Decimals
 
 
 ### Floats.
-
+Floats are saved as 32-bit floats in NBT, and math is done with them using number providers and the compute command.
 
 
 ### Objects.
+
+
+
+### Recursion.
+Recursion, if required, created local scoreboards by using macros to create unique scoreboard
+names for each iteration. It deletes the scoreboards after the recursive function ends.
+
+NBT data may also be created for the recursive functions and deleted afterwards.
+
+
 
 
 ## Project structure.
@@ -102,3 +116,20 @@ They may be nested in directories too.
 
 When compiling, the datapack gets outputted into its own directory, which is placed under the project's `build` directory.
 The `build` directory may be changed to any other directory by modifying the project's config file.
+
+
+
+
+## Compiler flow.
+
+The compiler runs in 4 stages.
+
+1: Parsing. The source code is parsed and turned into unverified and potentially invalid
+object representation.
+
+2: Validating: The parsed object representation of the code is validated and verified,
+any errors are raised.
+
+3: Static analysis: The code's use is analyzed, call sites counted, flow analyzed, etc.
+
+4: Generation: The compiler generates the datapack from the resulting code.

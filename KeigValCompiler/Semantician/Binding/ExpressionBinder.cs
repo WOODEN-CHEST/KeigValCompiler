@@ -393,7 +393,7 @@ internal sealed class ExpressionBinder
     /* "(T)value", converted as C# casts it: by its implicit conversion when it has one, otherwise by an explicit
      * one, either of which may be user-defined. A cast which no conversion makes is reported as C# reports it,
      * and so is a constant cast to a numeric type or an enum it does not fit, since a constant out of its target's
-     * range is an error, casts included, there being no "unchecked" (owner, 2026-10-01). */
+     * range is an error, casts included, there being no "unchecked". */
     private BoundExpression BindCast(CastStatement syntax)
     {
         SemanticType Target = _body.ReadType(syntax.TargetCastType, syntax);
@@ -734,7 +734,7 @@ internal sealed class ExpressionBinder
             ConstantValue.FromBoolean(kind == OverloadableOperator.Equals));
     }
 
-    /* "left && right" and "left || right", on bools only, as KGVL has no "operator true" (decided 2026-09-20), the
+    /* "left && right" and "left || right", on bools only, as KGVL has no "operator true", the
      * right operand run only when the left one does not decide; a constant when both operands are. */
     private BoundExpression BindLogical(BinaryOperatorStatement syntax)
     {

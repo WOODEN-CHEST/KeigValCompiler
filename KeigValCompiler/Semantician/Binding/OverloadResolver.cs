@@ -6,8 +6,8 @@ namespace KeigValCompiler.Semantician.Binding;
 
 /* C#'s overload resolution (§12.6.4) among candidates whose parameter types are known, each argument passed by
  * value: the applicable candidates are those every argument converts to implicitly, and the best is the one better
- * than every other, by C#'s better function member and better conversion rules, with one rule of KGVL's added (owner,
- * 2026-11-27): an integer type is a better conversion target than decimal, since int does not convert to decimal
+ * than every other, by C#'s better function member and better conversion rules, with one rule of KGVL's added:
+ * an integer type is a better conversion target than decimal, since int does not convert to decimal
  * implicitly, which C#'s own rules count on to prefer int + int for byte + byte. Operators use it as it is; calls,
  * with their generic, params and named forms, are to extend it. */
 internal sealed class OverloadResolver

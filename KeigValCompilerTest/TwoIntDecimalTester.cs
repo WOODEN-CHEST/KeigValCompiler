@@ -8,14 +8,15 @@ namespace KeigValCompilerTest;
 /* Checks TwoIntDecimal, the specification of the runtime's decimal arithmetic, whose operations run as decimal
  * programs of number providers, against ExactDecimal's exact arithmetic: every operation on random operands and
  * on every pair of special and extreme values, correctly rounded half away from zero where it rounds and exact
- * where it does not, and Cbrt, RootN, Pow, Exp10, Exp, the logarithms, Sin, Cos and Tan against
- * FaithfulDecimal's values to sixty digits, which they have to lie within 0.5001 units of for Cbrt, 0.7 for
- * Log10, Log and Log2, 0.8 for Sin, Cos and Tan and 0.75 for the others, and match where they are exact. A
- * program that fails a command or swallows an error makes TwoIntDecimal throw, which counts as a failure, so
- * every case also checks that. Then the cases the rewrite on providers fixed, the number of commands each
- * program takes, and, as before, the remainder across every difference of exponents the format allows, which
- * values are odd integers, the sign Pow gives a negative base, and that multiplying by a power of ten saturates
- * however far out of range it goes. Random operands come from a fixed seed, so that a failure repeats. */
+ * where it does not, and Cbrt, RootN, Pow, Exp10, Exp, the logarithms and the trigonometric functions and
+ * their inverses against FaithfulDecimal's values to sixty digits, which they have to lie within 0.5001 units
+ * of for Cbrt, 0.7 for Log10, Log, Log2 and the inverses and 0.75 for the others, and match where they are
+ * exact. A program that fails a command or swallows an error makes TwoIntDecimal throw, which counts as a
+ * failure, so every case also checks that.
+ * Then the cases the rewrite on providers fixed, the number of commands each program takes, and, as before, the
+ * remainder across every difference of exponents the format allows, which values are odd integers, the sign Pow
+ * gives a negative base, and that multiplying by a power of ten saturates however far out of range it goes.
+ * Random operands come from a fixed seed, so that a failure repeats. */
 internal class TwoIntDecimalTester : ICodeTester
 {
     // Static fields.
@@ -46,31 +47,36 @@ internal class TwoIntDecimalTester : ICodeTester
     private const int ROOT_SEED = RANDOM_SEED + 6;
     private const int POWER_SEED = RANDOM_SEED + 7;
     private const int TRIGONOMETRY_SEED = RANDOM_SEED + 9;
+    private const int ARC_SEED = RANDOM_SEED + 10;
 
     /* How far from the exact value, in units of the last digit, ten's and e's powers may lie: the 0.69
-     * measured on 300,000 cases of each on 2026-11-28, and a little more, so that a change which loses
+     * measured on 300,000 cases of each, and a little more, so that a change which loses
      * accuracy fails here even while it stays within one unit. */
     private const double MAX_EXPONENTIAL_ERROR = 0.75;
 
     /* The same for the logarithms: 0.55 for log10, 0.58 for ln and 0.63 for log2, measured on 300,000 cases
-     * each on 2026-11-29, and a little more. */
+     * each, and a little more. */
     private const double MAX_LOGARITHM_ERROR = 0.7;
 
-    /* And for Log with a base: 0.67, measured on 300,000 pairs on 2026-11-29, and a little more. */
+    /* And for Log with a base: 0.67, measured on 300,000 pairs, and a little more. */
     private const double MAX_LOGARITHM_WITH_BASE_ERROR = 0.75;
 
     /* And for Cbrt, which rounds correctly but where the root lies within a few millionths of halfway:
-     * 0.500004, measured on 60,000,000 mantissas on 2026-11-29, and a little more. */
+     * 0.500004, measured on 60,000,000 mantissas, and a little more. */
     private const double MAX_CUBE_ROOT_ERROR = 0.5001;
 
-    /* And for RootN: 0.69, Exp10's own, measured on 300,000 cases on 2026-11-29, and a little more. */
+    /* And for RootN: 0.69, Exp10's own, measured on 300,000 cases, and a little more. */
     private const double MAX_ROOT_ERROR = 0.75;
 
-    /* And for Pow: 0.67, measured on 300,000 cases on 2026-11-29, and a little more. */
+    /* And for Pow: 0.67, measured on 300,000 cases, and a little more. */
     private const double MAX_POWER_ERROR = 0.75;
 
-    /* And for Sin, Cos and Tan: 0.72, 0.75 and 0.74, measured on 1,000,000 cases each, and a little more. */
-    private const double MAX_TRIGONOMETRIC_ERROR = 0.8;
+    /* And for Sin, Cos and Tan: 0.64, 0.65 and 0.67, measured on 1,000,000 cases each, and a little more. */
+    private const double MAX_TRIGONOMETRIC_ERROR = 0.75;
+
+    /* And for Atan, Atan2, Asin and Acos: 0.62, 0.60, 0.61 and 0.58, measured on 1,000,000 cases each, and a
+     * little more. */
+    private const double MAX_ARC_ERROR = 0.7;
 
     /* An angle's quarter turns, at most those of the largest angle below 10^9, and those of the two whose
      * reduced angles lie nearest 0: 534,483,448, the nearest for its quarter turns, and 65,740,890.9, the
@@ -78,6 +84,12 @@ internal class TwoIntDecimalTester : ICodeTester
     private const int MOST_QUARTER_TURNS = 636_619_772;
     private static readonly int[] WORST_QUARTER_TURNS = { 340_262_731, 41_851_951 };
     private const int QUARTER_PI_UNITS = 785_398_163;
+
+    /* A tenth in units of 10^-9, the step of the arc tangents' table; how far below 1 a ratio near it lies, at
+     * most, in the same units; and sqrt(1/2) in them. */
+    private const int TENTH_UNITS = 100_000_000;
+    private const int NEAR_ONE_UNITS = 10_000;
+    private const int HALF_ROOT_TWO_UNITS = 707_106_781;
 
     /* The sixty-fourths an exponential's tables step by, in units of 10^-9, and the mantissas near the end of
      * ten's range, at an exponent of eight, and of e's, at an exponent of nine. */
@@ -517,6 +529,98 @@ internal class TwoIntDecimalTester : ICodeTester
         return TwoIntDecimal.FromComponents(Sign * Math.Abs(generator.NextMantissa()), Exponent);
     }
 
+    /* Ratios weighted towards what breaks an arc tangent: either side of halfway between two of the table's
+     * tenths, where u is largest, and of a tenth, where the step changes; just below 1; tiny and huge; and any
+     * ratio near 1 in size. */
+    private static TwoIntDecimal NextArcRatio(DecimalGenerator generator)
+    {
+        int Choice = generator.Next(0, 100);
+        int Sign = (generator.Next(0, 2) == 0) ? 1 : -1;
+        if (Choice < 35)
+        {
+            int Units = (Choice < 25)
+                ? (generator.Next(0, DecimalTables.ARCTANGENT_STEPS) * TENTH_UNITS) + (TENTH_UNITS / 2)
+                : generator.Next(1, DecimalTables.ARCTANGENT_STEPS + 1) * TENTH_UNITS;
+            return TwoIntDecimal.FromComponents(Sign * (Units + generator.Next(-2_000, 2_001)), -1);
+        }
+        if (Choice < 45)
+        {
+            return TwoIntDecimal.FromComponents(Sign * (TwoIntDecimal.MANTISSA_LIMIT
+                - generator.Next(1, NEAR_ONE_UNITS)), -1);
+        }
+        int Exponent = Choice switch
+        {
+            < 55 => generator.Next(-12, -3),
+            < 65 => generator.Next(2, 30),
+            _ => generator.Next(-3, 3)
+        };
+        return TwoIntDecimal.FromComponents(Sign * Math.Abs(generator.NextMantissa()), Exponent);
+    }
+
+    /* Points for Atan2: a ratio as NextArcRatio weights them, or its reciprocal, times any x of either sign; y
+     * equal to x or opposite; and both of any decades, now and then far apart. */
+    private static (TwoIntDecimal Y, TwoIntDecimal X) NextArcPoint(DecimalGenerator generator)
+    {
+        TwoIntDecimal X = TwoIntDecimal.FromComponents(generator.NextMantissa(), generator.Next(-20, 21));
+        int Choice = generator.Next(0, 100);
+        if (Choice < 60)
+        {
+            TwoIntDecimal Ratio = NextArcRatio(generator);
+            return (((generator.Next(0, 2) == 0) ? (TwoIntDecimal.One / Ratio) : Ratio) * X, X);
+        }
+        if (Choice < 70)
+        {
+            return ((generator.Next(0, 2) == 0) ? X : -X, X);
+        }
+        int Exponent = (Choice < 80) ? (X.Exponent + generator.Next(-60, 61)) : generator.Next(-20, 21);
+        return (TwoIntDecimal.FromComponents(generator.NextMantissa(), Exponent), X);
+    }
+
+    /* Values for Asin and Acos: any of the decade below 1, just below 1 in size, of any decade below that; near
+     * the sines and cosines of the angles whose tangents are the table's tenths and halfway between them, where
+     * u is 0 or largest, and near sqrt(1/2), where the operands swap; and now and then -1, 0, 1 or a value past
+     * them. */
+    private static TwoIntDecimal NextArcSine(DecimalGenerator generator)
+    {
+        int Choice = generator.Next(0, 100);
+        int Sign = (generator.Next(0, 2) == 0) ? 1 : -1;
+        if (Choice < 15)
+        {
+            return TwoIntDecimal.FromComponents(Sign * Math.Abs(generator.NextMantissa()), -1);
+        }
+        if (Choice < 30)
+        {
+            int Below = generator.Next(1,
+                (int)Math.Pow(10, generator.Next(1, TwoIntDecimal.MANTISSA_DIGIT_COUNT)));
+            return TwoIntDecimal.FromComponents(Sign * (TwoIntDecimal.MANTISSA_LIMIT - Below), -1);
+        }
+        if (Choice < 40)
+        {
+            return TwoIntDecimal.FromComponents(Sign * Math.Abs(generator.NextMantissa()),
+                generator.Next(-12, -1));
+        }
+        if (Choice < 70)
+        {
+            double Tangent = generator.Next(0, (2 * DecimalTables.ARCTANGENT_STEPS) + 1)
+                / (2.0 * DecimalTables.ARCTANGENT_STEPS);
+            double Value = ((generator.Next(0, 2) == 0) ? Tangent : 1) / Math.Sqrt(1 + (Tangent * Tangent));
+            int Units = (int)Math.Round(Value * TwoIntDecimal.MANTISSA_LIMIT) + generator.Next(-500, 501);
+            return TwoIntDecimal.FromComponents(Sign * Units, -1);
+        }
+        if (Choice < 75)
+        {
+            return TwoIntDecimal.FromComponents(Sign * (HALF_ROOT_TWO_UNITS + generator.Next(-1_000, 1_001)),
+                -1);
+        }
+        if (Choice < 78)
+        {
+            TwoIntDecimal[] Edges = { TwoIntDecimal.One, -TwoIntDecimal.One, TwoIntDecimal.Zero,
+                TwoIntDecimal.FromComponents(100_000_001, 0), TwoIntDecimal.FromComponents(-150_000_000, 0) };
+            return Edges[generator.Next(0, Edges.Length)];
+        }
+        return TwoIntDecimal.FromComponents(Sign * Math.Abs(generator.NextMantissa()), generator.Next(-5, 0));
+    }
+
     /* Random checks. */
     private static FailedTestResult? CheckRandomSums(DecimalGenerator generator)
     {
@@ -780,8 +884,32 @@ internal class TwoIntDecimalTester : ICodeTester
             ExpectFaithful(Mismatches, () => $"the tangent of {Describe(Angle)}",
                 () => TwoIntDecimalMath.Tan(Angle), FaithfulDecimal.Tan(Parts(Angle)), MAX_TRIGONOMETRIC_ERROR);
         }
-        return CreateResult("random sines, cosines and tangents, within 0.8 units in the last place",
+        return CreateResult("random sines, cosines and tangents, within 0.75 units in the last place",
             Mismatches);
+    }
+
+    /* Arc tangents of ratios and their reciprocals, angles of points, arc sines and arc cosines, as
+     * NextArcRatio, NextArcPoint and NextArcSine weight them, within one unit in the last place. */
+    private static FailedTestResult? CheckRandomArcs(DecimalGenerator generator)
+    {
+        List<string> Mismatches = new();
+        for (int Index = 0; Index < RANDOM_APPROXIMATION_COUNT; Index++)
+        {
+            TwoIntDecimal Ratio = NextArcRatio(generator);
+            TwoIntDecimal Tangent = (generator.Next(0, 3) == 0) ? (TwoIntDecimal.One / Ratio) : Ratio;
+            ExpectFaithful(Mismatches, () => $"the arc tangent of {Describe(Tangent)}",
+                () => TwoIntDecimalMath.Atan(Tangent), FaithfulDecimal.Atan(Parts(Tangent)), MAX_ARC_ERROR);
+            (TwoIntDecimal Y, TwoIntDecimal X) = NextArcPoint(generator);
+            ExpectFaithful(Mismatches, () => $"the angle of the point ({Describe(X)}, {Describe(Y)})",
+                () => TwoIntDecimalMath.Atan2(Y, X), FaithfulDecimal.Atan2(Parts(Y), Parts(X)), MAX_ARC_ERROR);
+            TwoIntDecimal Sine = NextArcSine(generator);
+            ExpectFaithful(Mismatches, () => $"the arc sine of {Describe(Sine)}",
+                () => TwoIntDecimalMath.Asin(Sine), FaithfulDecimal.Asin(Parts(Sine)), MAX_ARC_ERROR);
+            ExpectFaithful(Mismatches, () => $"the arc cosine of {Describe(Sine)}",
+                () => TwoIntDecimalMath.Acos(Sine), FaithfulDecimal.Acos(Parts(Sine)), MAX_ARC_ERROR);
+        }
+        return CreateResult(
+            "random arc tangents, arc sines and arc cosines, within 0.7 units in the last place", Mismatches);
     }
 
     /* Values with a few digits after the point, exact halves and whole numbers give or take one unit, among
@@ -956,6 +1084,10 @@ internal class TwoIntDecimalTester : ICodeTester
                 ExpectFaithful(Mismatches, () => $"{Describe(Left)} to the power of {Describe(Right)}",
                     () => TwoIntDecimalMath.Pow(Left, Right), FaithfulDecimal.Pow(Parts(Left), Parts(Right)),
                     MAX_POWER_ERROR);
+                ExpectFaithful(Mismatches,
+                    () => $"the angle of the point ({Describe(Right)}, {Describe(Left)})",
+                    () => TwoIntDecimalMath.Atan2(Left, Right),
+                    FaithfulDecimal.Atan2(Parts(Left), Parts(Right)), MAX_ARC_ERROR);
             }
 
             Expect(Mismatches, () => $"-{Describe(Left)}", () => -Left, ExactDecimal.Negate(Parts(Left)));
@@ -979,6 +1111,12 @@ internal class TwoIntDecimalTester : ICodeTester
                 () => TwoIntDecimalMath.Cos(Left), FaithfulDecimal.Cos(Parts(Left)), MAX_TRIGONOMETRIC_ERROR);
             ExpectFaithful(Mismatches, () => $"the tangent of {Describe(Left)}",
                 () => TwoIntDecimalMath.Tan(Left), FaithfulDecimal.Tan(Parts(Left)), MAX_TRIGONOMETRIC_ERROR);
+            ExpectFaithful(Mismatches, () => $"the arc tangent of {Describe(Left)}",
+                () => TwoIntDecimalMath.Atan(Left), FaithfulDecimal.Atan(Parts(Left)), MAX_ARC_ERROR);
+            ExpectFaithful(Mismatches, () => $"the arc sine of {Describe(Left)}",
+                () => TwoIntDecimalMath.Asin(Left), FaithfulDecimal.Asin(Parts(Left)), MAX_ARC_ERROR);
+            ExpectFaithful(Mismatches, () => $"the arc cosine of {Describe(Left)}",
+                () => TwoIntDecimalMath.Acos(Left), FaithfulDecimal.Acos(Parts(Left)), MAX_ARC_ERROR);
             Expect(Mismatches, () => $"Floor({Describe(Left)})", () => TwoIntDecimal.Floor(Left),
                 ExactDecimal.Round(Parts(Left), DecimalRoundingMode.Down));
             Expect(Mismatches, () => $"Ceil({Describe(Left)})", () => TwoIntDecimal.Ceil(Left),
@@ -1046,9 +1184,13 @@ internal class TwoIntDecimalTester : ICodeTester
             (DecimalLogarithm.LogProgram(A, Result), 12),
             (DecimalLogarithm.Log2Program(A, Result), 14),
             (DecimalLogarithm.LogWithBaseProgram(A, B, Result), 31),
-            (DecimalTrigonometry.SinProgram(A, Result), 17),
-            (DecimalTrigonometry.CosProgram(A, Result), 17),
-            (DecimalTrigonometry.TanProgram(A, Result), 28)
+            (DecimalTrigonometry.SinProgram(A, Result), 18),
+            (DecimalTrigonometry.CosProgram(A, Result), 18),
+            (DecimalTrigonometry.TanProgram(A, Result), 29),
+            (DecimalInverseTrigonometry.AtanProgram(A, Result), 21),
+            (DecimalInverseTrigonometry.Atan2Program(A, B, Result), 21),
+            (DecimalInverseTrigonometry.AsinProgram(A, Result), 30),
+            (DecimalInverseTrigonometry.AcosProgram(A, Result), 30)
         };
         List<string> Mismatches = new();
         foreach ((ProviderProgram Program, int CommandCount) in Programs)
@@ -1179,6 +1321,16 @@ internal class TwoIntDecimalTester : ICodeTester
         Func<TwoIntDecimal, TwoIntDecimal> operation, string radians, string expected) =>
         CheckValue($"{function}({radians})", () => operation(TwoIntDecimal.Parse(radians)), expected);
 
+    /* An arc tangent, arc sine or arc cosine, with the value and the result expected written as text. */
+    private static FailedTestResult? CheckArc(string function, Func<TwoIntDecimal, TwoIntDecimal> operation,
+        string value, string expected) =>
+        CheckValue($"{function}({value})", () => operation(TwoIntDecimal.Parse(value)), expected);
+
+    /* The angle of a point, with y, x and the result expected written as text. */
+    private static FailedTestResult? CheckAtan2(string y, string x, string expected) =>
+        CheckValue($"Atan2({y}, {x})", () => TwoIntDecimalMath.Atan2(TwoIntDecimal.Parse(y),
+            TwoIntDecimal.Parse(x)), expected);
+
     /* Ten to a power, with the power and the result expected written as text. */
     private static FailedTestResult? CheckExp10(string power, string expected)
     {
@@ -1260,10 +1412,11 @@ internal class TwoIntDecimalTester : ICodeTester
             CheckRandomLogarithmsWithBase(new DecimalGenerator(LOGARITHM_WITH_BASE_SEED)),
             CheckLogarithmsWithBaseNearOne(new DecimalGenerator(LOGARITHM_WITH_BASE_SEED + 1)),
             CheckRandomTrigonometry(new DecimalGenerator(TRIGONOMETRY_SEED)),
+            CheckRandomArcs(new DecimalGenerator(ARC_SEED)),
             CheckSpecialValues(),
             CheckProgramSizes(),
             /* Cancellation one exponent apart, which can drop up to nine decades below the larger operand. The
-             * random sums missed it until 2026-11-28, so these pin it as well. */
+             * random sums can miss it, so these pin it as well. */
             CheckValue("1 - 0.999999999 is 1e-9",
                 () => TwoIntDecimal.Parse("1") - TwoIntDecimal.Parse("0.999999999"), "1e-9"),
             CheckValue("1.00000001 - 0.999999999 is 1.1e-8",
@@ -1438,13 +1591,54 @@ internal class TwoIntDecimalTester : ICodeTester
             CheckTrigonometric("Sin", TwoIntDecimalMath.Sin, "1e9", "NaN"),
             CheckTrigonometric("Tan", TwoIntDecimalMath.Tan, "-1e9", "NaN"),
             /* Terms below a few tenths of a unit, which the random angles rarely see: each of these turns where
-             * the series' h^6 term, B's low digits by h, or the sine's lowest int in a quotient is left out.
-             * The last two lie 0.02 and 0.03 units from halfway, and their reduced angles, 3.2e-9 and 2.3e-9,
-             * are kept exactly. */
-            CheckTrigonometric("Sin", TwoIntDecimalMath.Sin, "-148810.175", "0.707401638"),
-            CheckTrigonometric("Sin", TwoIntDecimalMath.Sin, "-0.0462891294", "-0.0462726007"),
+             * the series' h^6 term, A h1^2/2's smallest partial product, A by h1 h2, or the sine's lowest int in
+             * a quotient is left out. The last two lie 0.02 and 0.03 units from halfway, and their reduced
+             * angles, 3.2e-9 and 2.3e-9, are kept exactly. */
+            CheckTrigonometric("Sin", TwoIntDecimalMath.Sin, "0.0716198662", "0.071558654"),
+            CheckTrigonometric("Sin", TwoIntDecimalMath.Sin, "37597685.6", "-0.0756712236"),
+            CheckTrigonometric("Sin", TwoIntDecimalMath.Sin, "14978868.8", "0.0718488847"),
             CheckTrigonometric("Tan", TwoIntDecimalMath.Tan, "1.57079633", "-312002417"),
-            CheckTrigonometric("Tan", TwoIntDecimalMath.Tan, "9690.24254", "-438066975")
+            CheckTrigonometric("Tan", TwoIntDecimalMath.Tan, "9690.24254", "-438066975"),
+            /* The special values, each the nearest decimal: pi/2, pi/4 and 3pi/4 at the infinities, pi at 0 for
+             * a negative x, and an arc tangent or arc sine its own value below 10^-5, and wherever a quotient
+             * lies far enough below 1, which keeps every digit. */
+            CheckArc("Atan", TwoIntDecimalMath.Atan, "-Infinity", "-1.57079633"),
+            CheckArc("Atan", TwoIntDecimalMath.Atan, "1", "0.785398163"),
+            CheckArc("Atan", TwoIntDecimalMath.Atan, "1e-12", "1e-12"),
+            CheckAtan2("Infinity", "Infinity", "0.785398163"),
+            CheckAtan2("-Infinity", "-Infinity", "-2.35619449"),
+            CheckAtan2("Infinity", "-3", "1.57079633"),
+            CheckAtan2("2", "-Infinity", "3.14159265"),
+            CheckAtan2("0", "-1", "3.14159265"),
+            CheckAtan2("0", "0", "0"),
+            CheckAtan2("-5", "0", "-1.57079633"),
+            CheckAtan2("1", "-1", "2.35619449"),
+            CheckAtan2("1e-30", "3", "3.33333333e-31"),
+            CheckAtan2("-3e-20", "4e20", "-7.5e-41"),
+            CheckAtan2("-1e-30", "-1", "-3.14159265"),
+            CheckArc("Asin", TwoIntDecimalMath.Asin, "-1", "-1.57079633"),
+            CheckArc("Asin", TwoIntDecimalMath.Asin, "0.5", "0.523598776"),
+            CheckArc("Asin", TwoIntDecimalMath.Asin, "1e-12", "1e-12"),
+            CheckArc("Asin", TwoIntDecimalMath.Asin, "1.00000001", "NaN"),
+            CheckArc("Acos", TwoIntDecimalMath.Acos, "-1", "3.14159265"),
+            CheckArc("Acos", TwoIntDecimalMath.Acos, "1", "0"),
+            CheckArc("Acos", TwoIntDecimalMath.Acos, "-0.5", "2.0943951"),
+            CheckArc("Acos", TwoIntDecimalMath.Acos, "1e-12", "1.57079633"),
+            CheckArc("Acos", TwoIntDecimalMath.Acos, "-1.5", "NaN"),
+            /* Near 1 an arc cosine is about sqrt(2 (1 - x)), and all its digits come from the root of 1 - x^2
+             * and that root's share. */
+            CheckArc("Acos", TwoIntDecimalMath.Acos, "0.99999999", "1.41421356e-4"),
+            CheckArc("Acos", TwoIntDecimalMath.Acos, "0.9999999", "4.47213599e-4"),
+            CheckArc("Asin", TwoIntDecimalMath.Asin, "0.9999999", "1.57034911"),
+            CheckArc("Acos", TwoIntDecimalMath.Acos, "-0.99999999", "3.14145123"),
+            /* A result from 1 on rounds at its tenth digit, which is 5 in atan(13) = 1.494024435525..., and in
+             * 2.214297435588..., the angle of the point (-3, 4) and the arc cosine of -0.6. And a term of a few
+             * hundredths of a unit, which the random values rarely see: Asin(0.0673032518), 0.026 units from
+             * halfway, turns where the cosine's share leaves out the factor 1 - t_j u. */
+            CheckArc("Atan", TwoIntDecimalMath.Atan, "13", "1.49402444"),
+            CheckAtan2("4", "-3", "2.21429744"),
+            CheckArc("Acos", TwoIntDecimalMath.Acos, "-0.6", "2.21429744"),
+            CheckArc("Asin", TwoIntDecimalMath.Asin, "0.0673032518", "0.0673541666")
         };
         return new(Results.Length, Results.OfType<FailedTestResult>().ToArray());
     }

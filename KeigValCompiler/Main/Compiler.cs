@@ -24,7 +24,7 @@ public static class Compiler
     // Private static fields.
     /* The stack the stages run on, whatever a system gives its main thread, which can be as little as 1 MB.
      * Every stage walks the parse tree by recursion; nesting is limited to 512 levels, which cost the parser up
-     * to about 2 MB in a Debug build (measured on 2026-11-27), and this leaves room for each later stage. */
+     * to about 2 MB in a Debug build, and this leaves room for each later stage. */
     private const int COMPILER_STACK_SIZE = 64 * 1024 * 1024;
 
 

@@ -14,6 +14,9 @@ internal static class HighPrecision
     internal const int DIGITS = 60;
     private const int GUARD_DIGITS = 10;
 
+    /* atan's series is summed for arguments below 1 / ATAN_SERIES_LIMIT. */
+    private const int ATAN_SERIES_LIMIT = 10;
+
     /* How close to halfway a value may come before rounding it is refused: 10^-UNDECIDABLE_DIGITS of the
      * unit it is rounded to, far beyond the error of any value here, and far closer than any value a check
      * rounds. */
@@ -129,6 +132,16 @@ internal static class HighPrecision
 
     internal static BigInteger Cos(BigInteger x) => FloorDivide(SinCosWorking(x * GUARD, true), GUARD);
 
+    /* atan x for any x, asin x and acos x for x from -1 to 1. Past 1, atan x is pi/2 - atan(1/x); up to it, the
+     * angle is halved by atan x = 2 atan(x / (1 + sqrt(1 + x^2))) until x is below 0.1, after which its series
+     * gains more than two digits a term. asin x is atan(x / sqrt(1 - x^2)), and acos x is pi/2 - asin x. */
+    internal static BigInteger Atan(BigInteger x) => FloorDivide(AtanWorking(x * GUARD), GUARD);
+
+    internal static BigInteger Asin(BigInteger x) => FloorDivide(AsinWorking(x * GUARD), GUARD);
+
+    internal static BigInteger Acos(BigInteger x) =>
+        FloorDivide(HALF_PI_WORKING - AsinWorking(x * GUARD), GUARD);
+
     /* Rounding. */
     /* The integer nearest to a value. */
     internal static BigInteger RoundToInteger(BigInteger value)
@@ -219,6 +232,70 @@ internal static class HighPrecision
 
 
     // Private static methods.
+    /* atan x for x in working precision, as Atan describes. */
+    private static BigInteger AtanWorking(BigInteger x)
+    {
+        if (x.Sign < 0)
+        {
+            return -AtanWorking(-x);
+        }
+        if (x > WORKING_ONE)
+        {
+            return HALF_PI_WORKING - AtanWorking(WORKING_ONE * WORKING_ONE / x);
+        }
+        int Halvings = 0;
+        while ((x * ATAN_SERIES_LIMIT) > WORKING_ONE)
+        {
+            BigInteger Root = SquareRootWorking(WORKING_ONE + (x * x / WORKING_ONE));
+            x = x * WORKING_ONE / (WORKING_ONE + Root);
+            Halvings++;
+        }
+        BigInteger Square = x * x / WORKING_ONE;
+        BigInteger Power = x;
+        BigInteger Sum = BigInteger.Zero;
+        for (int Denominator = 1; !Power.IsZero; Denominator += 2)
+        {
+            Sum += (((Denominator / 2) % 2) == 0) ? (Power / Denominator) : -(Power / Denominator);
+            Power = Power * Square / WORKING_ONE;
+        }
+        return Sum << Halvings;
+    }
+
+    /* asin x for x from -1 to 1 in working precision. */
+    private static BigInteger AsinWorking(BigInteger x)
+    {
+        if (BigInteger.Abs(x) >= WORKING_ONE)
+        {
+            return (x.Sign < 0) ? -HALF_PI_WORKING : HALF_PI_WORKING;
+        }
+        BigInteger Cosine = SquareRootWorking(WORKING_ONE - (x * x / WORKING_ONE));
+        return AtanWorking(x * WORKING_ONE / Cosine);
+    }
+
+    /* The square root of a value above 0 in working precision, by Newton's method on integers. */
+    private static BigInteger SquareRootWorking(BigInteger value)
+    {
+        BigInteger Scaled = value * WORKING_ONE;
+        BigInteger Root = (BigInteger)Math.Sqrt((double)Scaled);
+        while (true)
+        {
+            BigInteger Next = (Root + (Scaled / Root)) / 2;
+            if (BigInteger.Abs(Next - Root) <= BigInteger.One)
+            {
+                while ((Next * Next) > Scaled)
+                {
+                    Next--;
+                }
+                while (((Next + 1) * (Next + 1)) <= Scaled)
+                {
+                    Next++;
+                }
+                return Next;
+            }
+            Root = Next;
+        }
+    }
+
     /* e^x for x and the result in working precision, DIGITS + GUARD_DIGITS places. */
     private static BigInteger ExpWorking(BigInteger x)
     {

@@ -60,7 +60,7 @@ internal static class ConstantFolder
      * between them and enums, whose values are ints, the value is converted as the runtime converts it: an integer
      * or a char kept as it is, a decimal truncated towards zero, and an integer made a decimal rounded to its nine
      * digits. A value which does not fit its target is no constant, and isOutOfRange says so, for the caller to
-     * report, since a constant out of its target's range is an error, casts included (owner, 2026-10-01). Null
+     * report, since a constant out of its target's range is an error, casts included. Null
      * stays a constant through an explicit reference conversion, as in C#; every other conversion keeps a constant
      * only where an implicit one would. */
     internal static ConstantValue? FoldExplicitConversion(ConstantValue? value, Conversion conversion,
@@ -112,7 +112,7 @@ internal static class ConstantFolder
      * library's builtin operators, its string concatenation and inequality (WellKnownMember), or one the language
      * gives enums, never a lifted one, on constant operands already converted to what it takes. An integer result
      * outside its type, or an integer divided by zero, is an error, as in C#, and gives no constant; decimals are
-     * worked out as the runtime works them out, with no error (owner, 2026-11-27). */
+     * worked out as the runtime works them out, with no error. */
     internal static ConstantValue? FoldOperator(OperatorCandidate candidate, IReadOnlyList<ConstantValue?> operands,
         out ConstantFoldError error)
     {

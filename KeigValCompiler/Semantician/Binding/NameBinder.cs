@@ -8,7 +8,7 @@ using KeigValCompiler.Semantician.Types;
 
 namespace KeigValCompiler.Semantician.Binding;
 
-/* Binds the names in a body, as KGVL looks them up (decided 2026-10-01). A name on its own is looked for among
+/* Binds the names in a body, as KGVL looks them up. A name on its own is looked for among
  * the locals and parameters, from the innermost block out; then among the function's generic parameters; then
  * in each type around the code, from the innermost out, among its generic parameters and the members it has,
  * inherited ones included, as C#'s member lookup finds them; then, at the code's namespace and each one holding

@@ -9,7 +9,7 @@ namespace KeigValCompilerTest;
  * failing provider as 0, how floats round, how programs run and refuse broken ones, how tables are looked up,
  * the exact text of providers, commands and table files, and where the files go. Two of the commands are the
  * ones the research report quotes. The providers and table files among the expected texts were decoded by the
- * game's own codec, run in a plain JVM, on 2026-11-28, the lookups resolved against a registry of the table
+ * game's own codec, run in a plain JVM, the lookups resolved against a registry of the table
  * files, and the commands' arguments were first read by the game's own grammar for them, which reads a bare
  * number or identifier as a reference to a file. The file paths follow the game's own data, which keeps int
  * and float providers in those directories. */
