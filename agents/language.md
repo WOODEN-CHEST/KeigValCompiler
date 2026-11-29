@@ -548,7 +548,7 @@ Text naming a number out of range does not parse, and `Parse` throws
 `OverflowException` for it; arithmetic is unaffected and still saturates to an
 infinity or zero.
 
-**Every operation of `TwoIntDecimal`, and `Sqrt`, `Exp10`, `Exp` and the
+**Every operation of `TwoIntDecimal`, and `Sqrt`, `Cbrt`, `Exp10`, `Exp` and the
 logarithms, is a decimal program**: a few commands, each one expression tree of
 Java 26.3's number providers, which `/compute` evaluates at once. The other
 functions which approximate are not programs yet; see below. The programs are in
@@ -588,6 +588,7 @@ sixty digits.
 | `+`, `-`, `/` | 7 |
 | `*` | 5 |
 | `Sqrt` | 6 |
+| `Cbrt` | 7 |
 | `Exp10` | 10 |
 | `Exp` | 14 |
 | `Log10`, `Log`, `Log2` | 13, 12, 14 |
@@ -601,9 +602,9 @@ Of these only `%` loops. The library takes no iteration counts anywhere.
 
 `TwoIntDecimal` holds the number and the operations which are exact or correctly
 rounded: the four operators, `%`, comparison and the rounding family.
-`TwoIntDecimalMath` holds `Sqrt`, also a correctly rounded program, `Exp10`,
-`Exp` and the logarithms, programs within one unit in the last place, and the
-other functions which approximate: `Cbrt`, `RootN`, `Pow`, the trigonometric and
+`TwoIntDecimalMath` holds `Sqrt`, also a correctly rounded program, `Cbrt`,
+`Exp10`, `Exp` and the logarithms, programs within one unit in the last place,
+and the other functions which approximate: `RootN`, `Pow`, the trigonometric and
 hyperbolic functions. Those are not programs yet: they still run loops of
 `TwoIntDecimal`'s operators, and take iteration counts internally, until each
 family is rewritten to cost a fixed few commands and land within one unit in the
@@ -612,8 +613,12 @@ last place.
 **Accuracy.** `+ - * /` and `Sqrt` are correctly rounded, half away from zero:
 the exact result rounded once. `%`, the rounding family and decimal to int are
 exact, and so is int to decimal, but for an int of ten digits, whose last digit
-rounds half away from zero. `Exp10` and `Exp` are within one unit in the last
-place: each gives one of the two nine-digit values either side of the exact one,
+rounds half away from zero. `Cbrt` is within one unit in the last place and
+exact for every cube, and correctly rounded but where the root lies within a few
+millionths of halfway between two results, where about one value in two million
+rounds the other way, none more than 0.500004 units off on 60,000,000 sampled
+mantissas. `Exp10` and `Exp` are within one unit in the last place: each gives
+one of the two nine-digit values either side of the exact one,
 at most 0.69 units from it on 300,000 sampled powers each, and correctly rounded
 in all but about 1.5% of them. `Exp10` of a whole power is exact. `Log10`, `Log`
 and `Log2` are within one unit as well, at most 0.55, 0.58 and 0.63 units off on
@@ -628,9 +633,15 @@ are not programs yet do much worse than their old claim of 1 to 5 units in the
 last place. Sampled against exact values, which gives a floor on the worst case
 rather than a bound:
 
-- `Pow` with a fractional exponent loses digits to its own arithmetic, and `Sinh`,
-  `Cosh` and `Tanh` to theirs, although `Exp10`, `Exp` and `Log10`, which they go
-  through, no longer do.
+- `Pow` loses digits to its own arithmetic, the more the larger the power: a
+  whole power rounds at every multiplication of its squaring, which doubles the
+  error of each square before it, and any other goes through a 9-digit
+  logarithm. Sampled on 2026-11-29, whole powers from 2 to 10 are a unit or
+  more off in a quarter of cases, by up to 28 units, powers up to a thousand,
+  whole or not, in most, by up to 2,578, and from a power of about `1e6` every
+  digit can be lost. `Sinh`,
+  `Cosh` and `Tanh` lose digits to their own arithmetic, although `Exp10`, `Exp`
+  and `Log10`, which they go through, no longer do.
 - `Sin`, `Tan`, `Asin`, `Atan`, `Acos` near 1 and `Cos` near its zeros carry an
   absolute error of a few `1e-9`, up to about `5e-8` in places. A result near
   zero loses its digits to it, and below about `1e-9` even its sign:
@@ -639,9 +650,6 @@ rather than a bound:
 - Trigonometry reduces its argument against a 9-digit `π/2`, losing about one
   digit per power of ten in `|x|`; past `1e9` it returns NaN rather than a number
   with no correct digits in it.
-- `Pow` with a fractional exponent goes through a 9-digit logarithm, so a large
-  result eats the low digits of the fraction — about `1e-7` relative for results
-  near `1e30`.
 
 **`%` is exact**, as C#'s is, with the sign of the dividend. Two values are whole
 numbers of the smaller one's unit, so their remainder always fits nine digits: it

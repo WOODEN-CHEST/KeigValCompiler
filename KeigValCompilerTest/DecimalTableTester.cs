@@ -29,6 +29,13 @@ internal class DecimalTableTester : ICodeTester
     private static readonly BigInteger MANTISSA_SCALE = TwoIntDecimal.MIN_MANTISSA;
     private static readonly BigInteger LIMB_SCALE = TwoIntDecimal.MANTISSA_LIMIT;
 
+    /* The cube roots of 10^16 and 10^17 are 10^5 times those of 10 and 100, since HighPrecision's exponential
+     * takes arguments up to 10 only; the cube root's seed correction is 10^(17/24576). */
+    private static readonly BigInteger CUBE_ROOT_SHIFT = 100_000;
+    private static readonly BigInteger CUBE_ROOT_OF_E18 = 1_000_000;
+    private const int SEED_CORRECTION_NUMERATOR = 17;
+    private const int SEED_CORRECTION_DENOMINATOR = 24_576;
+
     /* The logarithms' bases, each with ln b. */
     private static readonly (LogarithmBase Base, BigInteger BaseLogarithm)[] LOGARITHM_BASES =
     {
@@ -228,6 +235,15 @@ internal class DecimalTableTester : ICodeTester
             Results.Add(CheckLogarithmConstants(Base, BaseLogarithm));
         }
         Results.Add(CheckSeriesCoefficients());
+        Results.Add(CheckFloat("the cube root's seed correction", DecimalCubeRoot.SEED_CORRECTION,
+            HighPrecision.Pow10(HighPrecision.FromFraction(SEED_CORRECTION_NUMERATOR,
+                SEED_CORRECTION_DENOMINATOR))));
+        Results.Add(CheckFloat("the cube root of 10^16", DecimalCubeRoot.CUBE_ROOT_OF_E16,
+            CUBE_ROOT_SHIFT * HighPrecision.Pow10(HighPrecision.FromFraction(1, 3))));
+        Results.Add(CheckFloat("the cube root of 10^17", DecimalCubeRoot.CUBE_ROOT_OF_E17,
+            CUBE_ROOT_SHIFT * HighPrecision.Pow10(HighPrecision.FromFraction(2, 3))));
+        Results.Add(CheckFloat("the cube root of 10^18", DecimalCubeRoot.CUBE_ROOT_OF_E18,
+            HighPrecision.FromInteger(CUBE_ROOT_OF_E18)));
         return new(Results.Count, Results.OfType<FailedTestResult>().ToArray());
     }
 }

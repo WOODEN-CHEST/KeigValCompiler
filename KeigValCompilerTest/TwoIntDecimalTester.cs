@@ -40,6 +40,7 @@ internal class TwoIntDecimalTester : ICodeTester
     private const int LOGARITHM_SEED = RANDOM_SEED + 2;
     private const int LOGARITHM_WITH_BASE_SEED = RANDOM_SEED + 3;
     private const int NEAR_ONE_PAIR_COUNT = 500;
+    private const int CUBE_ROOT_SEED = RANDOM_SEED + 5;
 
     /* How far from the exact value, in units of the last digit, ten's and e's powers may lie: the 0.69
      * measured on 300,000 cases of each on 2026-11-28, and a little more, so that a change which loses
@@ -52,6 +53,10 @@ internal class TwoIntDecimalTester : ICodeTester
 
     /* And for Log with a base: 0.67, measured on 300,000 pairs on 2026-11-29, and a little more. */
     private const double MAX_LOGARITHM_WITH_BASE_ERROR = 0.75;
+
+    /* And for Cbrt, which rounds correctly but where the root lies within a few millionths of halfway:
+     * 0.500004, measured on 60,000,000 mantissas on 2026-11-29, and a little more. */
+    private const double MAX_CUBE_ROOT_ERROR = 0.5001;
 
     /* The sixty-fourths an exponential's tables step by, in units of 10^-9, and the mantissas near the end of
      * ten's range, at an exponent of eight, and of e's, at an exponent of nine. */
@@ -394,6 +399,35 @@ internal class TwoIntDecimalTester : ICodeTester
         return CreateResult("random square roots, correctly rounded", Mismatches);
     }
 
+    /* Cubes of numbers of one to three digits and the integers either side of them, of either sign, and
+     * mantissas at the top of the range, whose roots may round up to the next decade, among random values. */
+    private static FailedTestResult? CheckRandomCubeRoots(DecimalGenerator generator)
+    {
+        List<string> Mismatches = new();
+        for (int Index = 0; Index < RANDOM_APPROXIMATION_COUNT; Index++)
+        {
+            TwoIntDecimal Value = generator.NextDecimal();
+            int Choice = generator.Next(0, 20);
+            if (Choice < 4)
+            {
+                long Root = generator.Next(1, 1_000);
+                TwoIntDecimal Cube = TwoIntDecimal.FromComponents(
+                    (int)((Root * Root * Root) + generator.Next(-1, 2)), TwoIntDecimal.MANTISSA_EXPONENT);
+                int Sign = (generator.Next(0, 2) == 0) ? 1 : -1;
+                Value = TwoIntDecimal.FromComponents(Sign * Cube.Mantissa,
+                    Cube.Exponent + (3 * generator.Next(-5, 6)));
+            }
+            else if (Choice < 5)
+            {
+                Value = TwoIntDecimal.FromComponents(TwoIntDecimal.MAX_MANTISSA - generator.Next(0, 3),
+                    (3 * generator.Next(-5, 6)) + 2);
+            }
+            ExpectFaithful(Mismatches, () => $"the cube root of {Describe(Value)}",
+                () => TwoIntDecimalMath.Cbrt(Value), FaithfulDecimal.Cbrt(Parts(Value)), MAX_CUBE_ROOT_ERROR);
+        }
+        return CreateResult("random cube roots, within 0.5001 units in the last place", Mismatches);
+    }
+
     /* Ten and e to a power, within one unit in the last place, and exact at whole powers of ten. */
     private static FailedTestResult? CheckRandomExponentials(DecimalGenerator generator)
     {
@@ -645,6 +679,8 @@ internal class TwoIntDecimalTester : ICodeTester
             Expect(Mismatches, () => $"-{Describe(Left)}", () => -Left, ExactDecimal.Negate(Parts(Left)));
             Expect(Mismatches, () => $"the square root of {Describe(Left)}", () => TwoIntDecimalMath.Sqrt(Left),
                 ExactDecimal.SquareRoot(Parts(Left)));
+            ExpectFaithful(Mismatches, () => $"the cube root of {Describe(Left)}",
+                () => TwoIntDecimalMath.Cbrt(Left), FaithfulDecimal.Cbrt(Parts(Left)), MAX_CUBE_ROOT_ERROR);
             ExpectFaithful(Mismatches, () => $"10 to the power of {Describe(Left)}",
                 () => TwoIntDecimalMath.Exp10(Left), FaithfulDecimal.Exp10(Parts(Left)), MAX_EXPONENTIAL_ERROR);
             ExpectFaithful(Mismatches, () => $"e to the power of {Describe(Left)}",
@@ -697,6 +733,7 @@ internal class TwoIntDecimalTester : ICodeTester
             (DecimalArithmetic.DivideProgram(A, B, Result), 7),
             (DecimalArithmetic.NegateProgram(A, Result), 2),
             (DecimalSquareRoot.SquareRootProgram(A, Result), 6),
+            (DecimalCubeRoot.CubeRootProgram(A, Result), 7),
             (DecimalConversion.NormalizeProgram(A.Mantissa, A.Exponent, Result), 4),
             (DecimalConversion.FromIntProgram(A.Mantissa, Result), 4),
             (DecimalConversion.ScaleProgram(A, B.Mantissa, Result), 2),
@@ -899,6 +936,7 @@ internal class TwoIntDecimalTester : ICodeTester
             CheckRandomRoundingToDecimals(Decimals),
             CheckRandomConversions(Decimals),
             CheckRandomComparisons(Decimals),
+            CheckRandomCubeRoots(new DecimalGenerator(CUBE_ROOT_SEED)),
             CheckRandomExponentials(new DecimalGenerator(APPROXIMATION_SEED)),
             CheckRandomLogarithms(new DecimalGenerator(LOGARITHM_SEED)),
             CheckRandomLogarithmsWithBase(new DecimalGenerator(LOGARITHM_WITH_BASE_SEED)),
@@ -922,6 +960,14 @@ internal class TwoIntDecimalTester : ICodeTester
             /* Eight Newton steps settled a unit off. */
             CheckValue("the square root of 29.7365547 is 5.45312339",
                 () => TwoIntDecimalMath.Sqrt(TwoIntDecimal.Parse("29.7365547")), "5.45312339"),
+            /* And on a cube, three units off, as on 100 of 3,996 cubes of numbers of one to three digits. A
+             * negative value has a negative root, and a root just below a power of ten rounds up to it. */
+            CheckValue("the cube root of 166.375 is 5.5",
+                () => TwoIntDecimalMath.Cbrt(TwoIntDecimal.Parse("166.375")), "5.5"),
+            CheckValue("the cube root of -0.008 is -0.2",
+                () => TwoIntDecimalMath.Cbrt(TwoIntDecimal.Parse("-0.008")), "-0.2"),
+            CheckValue("the cube root of 999.999999 is 10",
+                () => TwoIntDecimalMath.Cbrt(TwoIntDecimal.Parse("999.999999")), "10"),
             /* Moving the point first saturated. */
             CheckValue("Round(5.12345678e999999995, 5) keeps the value",
                 () => TwoIntDecimal.Round(TwoIntDecimal.Parse("5.12345678e999999995"), 5),

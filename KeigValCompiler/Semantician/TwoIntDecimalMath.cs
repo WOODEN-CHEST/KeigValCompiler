@@ -4,8 +4,8 @@ namespace KeigValCompiler.Semantician;
  *
  * TwoIntDecimal itself holds the number and the operations which are exact or correctly rounded: the
  * four arithmetic operators, the remainder, comparison and the rounding family, each a decimal
- * program. Sqrt here is one too, and rounds correctly. Exp10, Exp and the logarithms are programs as
- * well, each within one unit in the last place and exact where its exact result has nine digits.
+ * program. Sqrt here is one too, and rounds correctly. Cbrt, Exp10, Exp and the logarithms are programs
+ * as well, each within one unit in the last place and exact where its exact result has nine digits.
  * Everything else here approximates, and is not a program yet: each function is a C# loop over
  * TwoIntDecimal's operators and those programs, which the backend cannot write out as it is. They are
  * to become decimal programs too, one family at a time.
@@ -37,10 +37,8 @@ namespace KeigValCompiler.Semantician;
 internal static class TwoIntDecimalMath
 {
     // Internal static fields.
-    /* Default iteration counts. Newton's method roughly doubles the number of correct digits per
-     * step, the hyperbolic sine's series adds more than a digit per term, and CORDIC adds about one
-     * bit per step, so nine decimal digits needs about thirty of them. */
-    internal const int DEFAULT_NEWTON_ITERATIONS = 8;
+    /* Default iteration counts. The hyperbolic sine's series adds more than a digit per term, and
+     * CORDIC adds about one bit per step, so nine decimal digits needs about thirty of them. */
     internal const int DEFAULT_SERIES_ITERATIONS = 24;
     internal const int DEFAULT_CORDIC_ITERATIONS = 32;
 
@@ -48,8 +46,6 @@ internal static class TwoIntDecimalMath
     internal const int MAX_CORDIC_ITERATIONS = 32;
     internal const int MIN_SERIES_ITERATIONS = 1;
     internal const int MAX_SERIES_ITERATIONS = 1_000;
-    internal const int MIN_NEWTON_ITERATIONS = 1;
-    internal const int MAX_NEWTON_ITERATIONS = 1_000;
 
 
     // Private static fields.
@@ -67,11 +63,6 @@ internal static class TwoIntDecimalMath
      * nine digit pi/2, so the trigonometric functions refuse it. */
     private static readonly TwoIntDecimal TRIGONOMETRY_ARGUMENT_LIMIT =
         TwoIntDecimal.FromComponents(100_000_000, 9);
-
-    /* Cube root seeds, one per residue of the exponent. Taking the geometric middle of the interval
-     * each residue covers keeps the initial relative error under a factor of two, which is four Newton
-     * steps away from the full nine digits. */
-    private static readonly int[] CUBE_ROOT_SEEDS = new int[] { 146_779_927, 316_227_766, 681_292_069 };
 
     /* CORDIC tables. CORDIC_ANGLES[i] is atan(2^-i), CORDIC_SCALES[i] is 2^-i, and
      * CORDIC_INVERSE_GAINS[n - 1] is the reciprocal of the gain that n rotations introduce, so that
@@ -145,35 +136,9 @@ internal static class TwoIntDecimalMath
      * iterations. */
     internal static TwoIntDecimal Sqrt(TwoIntDecimal dec) => TwoIntDecimalPrograms.SquareRoot(dec);
 
-    internal static TwoIntDecimal Cbrt(TwoIntDecimal dec) => Cbrt(dec, DEFAULT_NEWTON_ITERATIONS);
-
-    /* Newton's method on x^3 - dec, seeded from a third of the exponent. */
-    internal static TwoIntDecimal Cbrt(TwoIntDecimal dec, int iterations)
-    {
-        if (TwoIntDecimal.IsNaN(dec))
-        {
-            return TwoIntDecimal.NaN;
-        }
-        if (TwoIntDecimal.IsZero(dec) || TwoIntDecimal.IsInfinity(dec))
-        {
-            return dec;
-        }
-        if (TwoIntDecimal.Sign(dec) < 0)
-        {
-            return -Cbrt(-dec, iterations);
-        }
-
-        int Steps = Clamp(iterations, MIN_NEWTON_ITERATIONS, MAX_NEWTON_ITERATIONS);
-        int ThirdExponent = FloorDivide(dec.Exponent, 3);
-        int ExponentResidue = dec.Exponent - (ThirdExponent * 3);
-        TwoIntDecimal X = TwoIntDecimal.FromComponents(CUBE_ROOT_SEEDS[ExponentResidue], ThirdExponent);
-
-        for (int i = 0; i < Steps; i++)
-        {
-            X = ((X + X) + (dec / (X * X))) / THREE;
-        }
-        return X;
-    }
+    /* Within one unit in the last place, and exact for every cube, by the program in DecimalCubeRoot, which
+     * needs no iterations. */
+    internal static TwoIntDecimal Cbrt(TwoIntDecimal dec) => TwoIntDecimalPrograms.CubeRoot(dec);
 
     /* The logarithm gives a seed good to most of the format's digits and two Newton steps on
      * x^degree - dec finish it. */
@@ -578,8 +543,7 @@ internal static class TwoIntDecimalMath
 
 
     // Private methods.
-    /* Primitives, matching the ones in TwoIntDecimal: floor division and a clamp, on non-negative
-     * divisors only, so that C# and a scoreboard agree. */
+    /* Primitives: a clamp, matching the one in TwoIntDecimal. */
     private static int Clamp(int value, int min, int max)
     {
         if (value < min)
@@ -591,15 +555,6 @@ internal static class TwoIntDecimalMath
             return max;
         }
         return value;
-    }
-
-    private static int FloorDivide(int value, int divisor)
-    {
-        if (value >= 0)
-        {
-            return value / divisor;
-        }
-        return -((divisor - 1 - value) / divisor);
     }
 
     /* Series. */

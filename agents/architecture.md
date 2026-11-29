@@ -598,18 +598,19 @@ types, static classes used as types, and accessibility.
 `NumberProviderTester` checks each provider node against the game's semantics
 and the exact text it writes. `DecimalTableTester` works every constant the
 decimal tables hold out again to sixty digits. `TwoIntDecimalTester` checks
-`TwoIntDecimal`'s operations and `Sqrt` against exact arithmetic, and `Exp10`,
-`Exp` and the logarithms against values to sixty digits, on random operands and
-on every pair of special values, and the number of commands each program takes;
-of the other functions which approximate, it checks only the sign `Pow` gives a
-negative base.
+`TwoIntDecimal`'s operations and `Sqrt` against exact arithmetic, `Cbrt` against
+exact cube roots, and `Exp10`, `Exp` and the logarithms against values to sixty
+digits, on random operands and on every pair of special values, and the number
+of commands each program takes; of the other functions which approximate, it
+checks only the sign `Pow` gives a negative base.
 
 ### Smaller known gaps
-- `TwoIntDecimalMath`'s functions, `Sqrt`, `Exp10`, `Exp` and the logarithms
-  apart, are not decimal programs yet, and lose digits, as `language.md` details:
-  the trigonometric functions carry an absolute error of a few `1e-9`, which takes
-  every digit, sign included, of a result near zero, and `Pow` with a fractional
-  exponent loses two or three to its logarithm.
+- `TwoIntDecimalMath`'s functions, `Sqrt`, `Cbrt`, `Exp10`, `Exp` and the
+  logarithms apart, are not decimal programs yet, and lose digits, as
+  `language.md` details: the trigonometric functions carry an absolute error of
+  a few `1e-9`, which takes every digit, sign included, of a result near zero,
+  and `Pow` loses more the larger its power, whole or not, up to all of them
+  from a power of about `1e6`.
 - No pattern matching beyond a bare `is SomeType`, by design.
 - `raw` and `constalloc` remain reserved with no meaning.
 - Parser gaps, each detailed in [`parser-gaps.md`](parser-gaps.md): an event's

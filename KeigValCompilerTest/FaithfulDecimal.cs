@@ -26,6 +26,29 @@ internal static class FaithfulDecimal
 
 
     // Internal static methods.
+    /* The cube root, of the sign of the value. With the exponent split into three times a third q and a rest r,
+     * it is the root of the integer N = |m| * 10^(16 + r), whose lower neighbour is floor(cbrt(N)), at q. */
+    internal static FaithfulRange Cbrt((int Mantissa, int Exponent) value)
+    {
+        if (ExactDecimal.IsNaN(value) || ExactDecimal.IsZero(value) || ExactDecimal.IsInfinity(value))
+        {
+            return Both(value);
+        }
+        int Third = (int)Math.Floor(value.Exponent / 3.0);
+        int ExponentRest = value.Exponent - (3 * Third);
+        BigInteger Radicand = Math.Abs(value.Mantissa)
+            * BigInteger.Pow(10, (2 * MANTISSA_EXPONENT) + ExponentRest);
+        BigInteger Below = GetFloorCubeRoot(Radicand);
+        BigInteger Closeness = BigInteger.Pow(10, EXACT_PLACES);
+        BigInteger Fraction = GetFloorCubeRoot(Radicand * BigInteger.Pow(Closeness, 3)) - (Below * Closeness);
+
+        int Sign = Math.Sign(value.Mantissa);
+        (int, int) Lower = Signed(Saturate(Below, Third), Sign);
+        bool IsCube = (Below * Below * Below) == Radicand;
+        (int, int) Upper = IsCube ? Lower : Signed(Saturate(Below + 1, Third), Sign);
+        return new(Lower, Upper, IsCube ? 0 : ((double)Fraction / (double)Closeness));
+    }
+
     /* 10^power. */
     internal static FaithfulRange Exp10((int Mantissa, int Exponent) power) => PowerOfTen(power, false);
 
@@ -172,6 +195,26 @@ internal static class FaithfulDecimal
         (int, int) Lower = Signed(Saturate(Below, Exponent), Sign);
         (int, int) Upper = Rest.IsZero ? Lower : Signed(Saturate(Below + 1, Exponent), Sign);
         return new(Lower, Upper, Rest.IsZero ? 0 : ((double)Rest / (double)Unit));
+    }
+
+    /* floor(cbrt(value)) for a value of 0 or more, by Newton's method in integers from above, which falls
+     * until it reaches the root. */
+    private static BigInteger GetFloorCubeRoot(BigInteger value)
+    {
+        if (value.IsZero)
+        {
+            return BigInteger.Zero;
+        }
+        BigInteger Root = BigInteger.One << (int)((value.GetBitLength() + 2) / 3);
+        while (true)
+        {
+            BigInteger Next = ((2 * Root) + (value / (Root * Root))) / 3;
+            if (Next >= Root)
+            {
+                return Root;
+            }
+            Root = Next;
+        }
     }
 
     private static (int Mantissa, int Exponent) Signed((int Mantissa, int Exponent) value, int sign) =>
