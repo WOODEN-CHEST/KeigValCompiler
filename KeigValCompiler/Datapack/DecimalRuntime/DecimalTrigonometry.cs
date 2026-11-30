@@ -48,6 +48,13 @@ internal static class DecimalTrigonometry
     internal const float COSINE_SIXTH = -1.3888889E-12f;
     internal const float SINE_SEVENTH = -1.984127E-13f;
 
+    /* And those of sinh h - h and cosh h - 1, for DecimalHyperbolic, all of them positive. */
+    internal const float HYPERBOLIC_THIRD = 1.6666667E-10f;
+    internal const float HYPERBOLIC_FOURTH = 4.1666667E-11f;
+    internal const float HYPERBOLIC_FIFTH = 8.333333E-12f;
+    internal const float HYPERBOLIC_SIXTH = 1.3888889E-12f;
+    internal const float HYPERBOLIC_SEVENTH = 1.984127E-13f;
+
     /* The angles worked out, from 10^-5 to below 10^9: below 10^-5 an angle is its own sine and its own
      * tangent, and its cosine is 1, to the nearest decimal of nine digits, the next terms being below 0.04 of a
      * unit. */
@@ -81,6 +88,8 @@ internal static class DecimalTrigonometry
     private const int MIDDLES_LOW_SCALE = 1_000;
     private const float NEGATIVE_LOWERS_SCALE = -0.01f;
     private const float NEGATIVE_PER_LOW_UNIT = -1E-18f;
+    private const float LOWERS_SCALE = 0.01f;
+    private const float PER_LOW_UNIT = 1E-18f;
 
     /* The core's float part is kept as one int in units of 10^-13, split into the sum's units by ten thousands;
      * a sine at 0 steps of h below 2 * 10^-3, whose float part is below 1.4 * 10^-9, keeps it in units of
@@ -137,7 +146,7 @@ internal static class DecimalTrigonometry
         IntProvider[] Sum = BuildCore(Score(First), If(IsSineLike, Lookup(tables.SineLows),
             Lookup(tables.CosineLows)), Score(Second), If(IsSineLike, Lookup(tables.CosineLows),
             Negate(Lookup(tables.SineLows))), Remainder, HalfSquare, AllOf(IsSineLike, IsEqual(TableSteps, 0)),
-            "s", Steps);
+            false, "s", Steps);
         (IntProvider Rounded, IntProvider Exponent) = BuildRounding(Sum, Steps);
 
         /* Negative in the second half turn, for a negative r where it is a sine, and for Sin of a negative
@@ -179,9 +188,9 @@ internal static class DecimalTrigonometry
         Steps.Add(Assign(Sine, Lookup(tables.Sines)));
         Steps.Add(Assign(Cosine, Lookup(tables.Cosines)));
         IntProvider[] SineSum = BuildCore(Score(Sine), Lookup(tables.SineLows), Score(Cosine),
-            Lookup(tables.CosineLows), Remainder, HalfSquare, IsEqual(TableSteps, 0), "s", Steps);
+            Lookup(tables.CosineLows), Remainder, HalfSquare, IsEqual(TableSteps, 0), false, "s", Steps);
         IntProvider[] CosineSum = BuildCore(Score(Cosine), Lookup(tables.CosineLows), Negate(Score(Sine)),
-            Negate(Lookup(tables.SineLows)), Remainder, HalfSquare, null, "c", Steps);
+            Negate(Lookup(tables.SineLows)), Remainder, HalfSquare, null, false, "c", Steps);
 
         /* Each as its first nine digits and what is left in units of the last of them: sin|r| by its digit
          * count, and cos|r|, at least 0.7, as its first int, or as 10^8 with a digit more where that is 10^9,
@@ -220,6 +229,202 @@ internal static class DecimalTrigonometry
             ReturnValue(IsNearZero, value)
         }, ResultSign, Rounded, Exponent, result));
         return new("tan", Steps);
+    }
+
+
+    /* The steps which keep h, given as three ints, of 10^-9, 10^-18 and 10^-27, the first of h's sign and the
+     * others never negative; and h, its first two ints read from where they are kept, and h1^2/2, of h's first
+     * int alone, to the nearest 10^-11. h's first two are kept, since the products read each limb of the first
+     * three times and the series reads both several times more, the second only where isSecondKept does not
+     * say that it is a cheap read of a register already. The registers are s.h1, s.h2 and s.hh. */
+    internal static (IntProvider[] Remainder, IntProvider HalfSquare) BuildRemainder(IntProvider first,
+        IntProvider second, IntProvider third, bool isSecondKept, List<ProgramStep> steps)
+    {
+        ArgumentNullException.ThrowIfNull(first, nameof(first));
+        ArgumentNullException.ThrowIfNull(second, nameof(second));
+        ArgumentNullException.ThrowIfNull(third, nameof(third));
+        ArgumentNullException.ThrowIfNull(steps, nameof(steps));
+        Register First = new("s.h1");
+        Register Second = new("s.h2");
+        Register HalfSquare = new("s.hh");
+        steps.Add(Assign(First, first));
+        if (!isSecondKept)
+        {
+            steps.Add(Assign(Second, second));
+        }
+        IntProvider Magnitude = Abs(Score(First));
+        IntProvider Upper = Div(Magnitude, SQUARE_SPLIT);
+        IntProvider Lower = Mod(Magnitude, SQUARE_SPLIT);
+        IntProvider Cross = Mul(Upper, Lower);
+        steps.Add(Assign(HalfSquare, Add(Mul(Upper, Upper, UPPER_SQUARE_SCALE), Div(Cross, CROSS_DIVISOR),
+            FromFloat(FloatFloor(FloatAdd(FloatMul(FromInt(Mod(Cross, CROSS_DIVISOR)), CROSS_REST_SCALE),
+            FloatMul(FromInt(Lower), FromInt(Lower), LOWER_SQUARE_SCALE), HALF))))));
+        return (new IntProvider[] { Score(First), isSecondKept ? second : Score(Second), third },
+            Score(HalfSquare));
+    }
+
+    /* The steps which sum A cos h + B sin h, or A cosh h + B sinh h where isHyperbolic holds, A and B each
+     * given as its int in units of 10^-9, A's from 0 and B's from -10^9, each up to 1.08 * 10^9, below the 2^30
+     * Product takes, and its digits below that, in units of 10^-18, from -5 * 10^8 up to 10^9, and h and h1^2/2
+     * as BuildRemainder gives them; and the sum, as an int in units of 10^-9 which may reach 1.1 * 10^9, and
+     * two ints of nine digits after it, of 10^-18 and 10^-27. Where isTiny holds, A is 0 and B is 1, and B h is
+     * then h itself, all three of its ints; it is null for a sum which never is. The registers are named after
+     * the prefix given. */
+    internal static IntProvider[] BuildCore(IntProvider aHigh, IntProvider aLow, IntProvider bHigh,
+        IntProvider bLow, IntProvider[] remainder, IntProvider halfSquare, ProviderPredicate? isTiny,
+        bool isHyperbolic, string prefix, List<ProgramStep> steps)
+    {
+        ArgumentNullException.ThrowIfNull(aHigh, nameof(aHigh));
+        ArgumentNullException.ThrowIfNull(aLow, nameof(aLow));
+        ArgumentNullException.ThrowIfNull(bHigh, nameof(bHigh));
+        ArgumentNullException.ThrowIfNull(bLow, nameof(bLow));
+        ArgumentNullException.ThrowIfNull(remainder, nameof(remainder));
+        ArgumentNullException.ThrowIfNull(halfSquare, nameof(halfSquare));
+        ArgumentNullException.ThrowIfNull(prefix, nameof(prefix));
+        ArgumentNullException.ThrowIfNull(steps, nameof(steps));
+        Register Rest = new(prefix + ".g");
+        Register SecondSum = new(prefix + ".2");
+        Register FirstSum = new(prefix + ".1");
+        IntProvider H1 = remainder[0];
+        IntProvider H2 = remainder[1];
+
+        /* The exact parts: B by h's nine digits from 10^-9 down, and A by h1^2/2 but for its smallest partial
+         * product, whose parts from 10^-9 and from 10^-18 up go to the ints they fall in. */
+        LimbProduct Linear = Product(Abs(bHigh), Abs(H1));
+        IntProvider LinearSign = Mul(Sign(bHigh), Sign(H1));
+        IntProvider AUpper = Div(aHigh, SQUARE_SPLIT);
+        IntProvider ALower = Mod(aHigh, SQUARE_SPLIT);
+        IntProvider SquareUpper = Div(halfSquare, SQUARE_SPLIT);
+        IntProvider SquareLower = Mod(halfSquare, SQUARE_SPLIT);
+        IntProvider Uppers = Mul(AUpper, SquareUpper);
+        IntProvider Middles = Add(Mul(AUpper, SquareLower), Mul(ALower, SquareUpper));
+        IntProvider LeadingHigh = Add(Div(Uppers, UPPERS_PER_UNIT), Div(Middles, MIDDLES_PER_UNIT));
+        IntProvider LeadingLow = Mul(Mod(Uppers, UPPERS_PER_UNIT), UPPERS_LOW_SCALE);
+
+        /* The rest, in units of 10^-18: B h's part below 10^-9; A h1^2/2's parts below 10^-18 in ints; B by h's
+         * digits from 10^-18 down, but where they are summed exactly; B's low digits by h; A by h1 h2, the rest
+         * of h^2/2 from 10^-27 up; and the series after A h^2/2, of h in units of 10^-9, U, and in units of 1,
+         * H, and of A's and B's ints, the units being in the coefficients. A's low digits by h^2/2, below
+         * 2 * 10^-12, are left out. */
+        FloatProvider U = FloatAdd(FromInt(H1), FloatMul(FromInt(H2), PER_UNIT));
+        FloatProvider H = FloatMul(U, PER_UNIT);
+        FloatProvider A = FromInt(aHigh);
+        FloatProvider B = FromInt(bHigh);
+        FloatProvider Series = isHyperbolic
+            ? FloatMul(U, U, H, FloatAdd(FloatMul(B, HYPERBOLIC_THIRD), FloatMul(H, FloatAdd(FloatMul(A,
+                HYPERBOLIC_FOURTH), FloatMul(H, FloatAdd(FloatMul(B, HYPERBOLIC_FIFTH), FloatMul(H, FloatAdd(
+                FloatMul(A, HYPERBOLIC_SIXTH), FloatMul(H, B, HYPERBOLIC_SEVENTH)))))))))
+            : FloatMul(U, U, H, FloatAdd(FloatMul(B, SINE_THIRD), FloatMul(H, FloatAdd(FloatMul(A,
+                COSINE_FOURTH), FloatMul(H, FloatAdd(FloatMul(B, SINE_FIFTH), FloatMul(H, FloatAdd(
+                FloatMul(A, COSINE_SIXTH), FloatMul(H, B, SINE_SEVENTH)))))))));
+        FloatProvider ByLowDigits = FloatMul(B, FromInt(H2), PER_UNIT);
+        IntProvider MiddlesLow = Mul(Mod(Middles, MIDDLES_PER_UNIT), MIDDLES_LOW_SCALE);
+        FloatProvider RestValue = FloatAdd(FromInt(Mul(LinearSign, Linear.Low)),
+            FromInt(isHyperbolic ? MiddlesLow : Negate(MiddlesLow)),
+            FloatMul(FromInt(ALower), FromInt(SquareLower),
+                isHyperbolic ? LOWERS_SCALE : NEGATIVE_LOWERS_SCALE),
+            (isTiny == null) ? ByLowDigits : FloatIf(isTiny, 0f, ByLowDigits), FloatMul(FromInt(bLow), H),
+            FloatMul(A, FromInt(H1), FromInt(H2), isHyperbolic ? PER_LOW_UNIT : NEGATIVE_PER_LOW_UNIT), Series);
+
+        /* The rest as one int, of 10^-13, or of 10^-18 where it is a small h's own, split into the sums. */
+        ProviderPredicate? IsFine = (isTiny == null) ? null : AllOf(isTiny, IsBelow(H1, FINE_REST_LIMIT));
+        IntProvider Coarse = FromFloat(FloatFloor(FloatAdd(FloatMul(RestValue, COARSE_PER_LOW), HALF)));
+        steps.Add(Assign(Rest, (IsFine == null) ? Coarse
+            : If(IsFine, FromFloat(FloatFloor(FloatAdd(RestValue, HALF))), Coarse)));
+        IntProvider RestUnits = Score(Rest);
+        IntProvider CoarseHigh = FloorDiv(RestUnits, COARSE_PER_UNIT);
+        IntProvider CoarseLow = Mul(FloorMod(RestUnits, COARSE_PER_UNIT), COARSE_LOW_SCALE);
+        IntProvider RestHigh = (IsFine == null) ? CoarseHigh
+            : If(IsFine, FloorDiv(RestUnits, MANTISSA_LIMIT), CoarseHigh);
+        IntProvider RestLow = (IsFine == null) ? CoarseLow
+            : If(IsFine, FloorMod(RestUnits, MANTISSA_LIMIT), CoarseLow);
+
+        /* A hyperbolic sum adds A h1^2/2 rather than taking it away, so its low part goes in less a unit of the
+         * high int, which keeps the low sum inside int. */
+        IntProvider SecondTerms = Add(aLow, RestLow,
+            isHyperbolic ? Sub(LeadingLow, MANTISSA_LIMIT) : Negate(LeadingLow));
+        steps.Add(Assign(SecondSum, (isTiny == null) ? SecondTerms : Add(SecondTerms, If(isTiny, H2, 0))));
+        steps.Add(Assign(FirstSum, Add(aHigh, Mul(LinearSign, Linear.High),
+            isHyperbolic ? Add(LeadingHigh, 1) : Negate(LeadingHigh), RestHigh,
+            FloorDiv(Score(SecondSum), MANTISSA_LIMIT))));
+        return new IntProvider[]
+        {
+            Score(FirstSum), FloorMod(Score(SecondSum), MANTISSA_LIMIT),
+            (isTiny == null) ? 0 : If(isTiny, remainder[2], 0)
+        };
+    }
+
+    /* The step which counts the digits of a sum of an int in units of 10^-9, which may reach 10^9, and two
+     * after it, as one value in units of 10^-27, into the register given, which is read and returned. */
+    internal static IntProvider BuildDigitCount(IntProvider[] sum, Register digitCount, List<ProgramStep> steps)
+    {
+        ArgumentNullException.ThrowIfNull(sum, nameof(sum));
+        ArgumentNullException.ThrowIfNull(digitCount, nameof(digitCount));
+        ArgumentNullException.ThrowIfNull(steps, nameof(steps));
+        steps.Add(Assign(digitCount, If(IsAtLeast(sum[0], 1),
+            ByDigits(sum[0], Digits => TWO_INTS_OF_DIGITS + Digits), If(IsAtLeast(sum[1], 1),
+            ByDigits(sum[1], Digits => MANTISSA_DIGIT_COUNT + Digits), ByDigits(sum[2], Digits => Digits)))));
+        return Score(digitCount);
+    }
+
+    /* The steps which round such a sum to nine digits, half up, and the rounded magnitude and its exponent,
+     * which the sum's digit count gives. The sum is at least 3.6 * 10^-10, so its first digit is in one of the
+     * first two ints. The registers are s.p and s.mr. */
+    internal static (IntProvider Rounded, IntProvider Exponent) BuildRounding(IntProvider[] sum,
+        List<ProgramStep> steps)
+    {
+        ArgumentNullException.ThrowIfNull(sum, nameof(sum));
+        ArgumentNullException.ThrowIfNull(steps, nameof(steps));
+        Register DigitCount = new("s.p");
+        Register RoundedMagnitude = new("s.mr");
+        IntProvider First = sum[0];
+        IntProvider Second = sum[1];
+        IntProvider Third = sum[2];
+        IntProvider Digits = BuildDigitCount(sum, DigitCount, steps);
+
+        /* Nine digits from the int the first is in and the one after it, rounded by the tenth. */
+        IntProvider FirstPlaces = Sub(Digits, TWO_INTS_OF_DIGITS);
+        IntProvider SecondPlaces = Sub(Digits, MANTISSA_DIGIT_COUNT);
+        IntProvider FromFirst = If(IsAbove(FirstPlaces, MANTISSA_DIGIT_COUNT),
+            Add(Div(First, 10), OneIf(IsAtLeast(Mod(First, 10), HALF_DIGIT))),
+            Add(Mul(First, Pow(10, Sub(MANTISSA_DIGIT_COUNT, FirstPlaces))), Div(Second, Pow(10, FirstPlaces)),
+                OneIf(IsAtLeast(Mod(Second, Pow(10, FirstPlaces)),
+                    Mul(HALF_DIGIT, Pow(10, Sub(FirstPlaces, 1)))))));
+        IntProvider FromSecond = Add(Mul(Second, Pow(10, Sub(MANTISSA_DIGIT_COUNT, SecondPlaces))),
+            Div(Third, Pow(10, SecondPlaces)),
+            OneIf(IsAtLeast(Mod(Third, Pow(10, SecondPlaces)),
+                Mul(HALF_DIGIT, Pow(10, Sub(SecondPlaces, 1))))));
+        steps.Add(Assign(RoundedMagnitude, If(IsAbove(Digits, TWO_INTS_OF_DIGITS), FromFirst,
+            If(IsAbove(Digits, MANTISSA_DIGIT_COUNT), FromSecond, Mul(Third, Pow(10,
+                Sub(MANTISSA_DIGIT_COUNT, Max(Digits, 1))))))));
+        return (Score(RoundedMagnitude), Sub(Digits, FIXED_POINT_EXPONENT_OFFSET));
+    }
+
+    /* Such a sum of the digit count given, D, as its first nine digits m and what is left of it in units of the
+     * last of them, f, from 0 up to 1, so that it is (m + f) 10^(D - 9) in units of 10^-27. */
+    internal static (IntProvider Mantissa, FloatProvider Fraction) GetLeadingDigits(IntProvider[] sum,
+        IntProvider digits)
+    {
+        ArgumentNullException.ThrowIfNull(sum, nameof(sum));
+        ArgumentNullException.ThrowIfNull(digits, nameof(digits));
+        IntProvider First = sum[0];
+        IntProvider Second = sum[1];
+        IntProvider Third = sum[2];
+        IntProvider FirstPlaces = Sub(digits, TWO_INTS_OF_DIGITS);
+        IntProvider SecondPlaces = Sub(digits, MANTISSA_DIGIT_COUNT);
+        ProviderPredicate IsInFirst = IsAbove(digits, TWO_INTS_OF_DIGITS);
+        ProviderPredicate IsInSecond = IsAbove(digits, MANTISSA_DIGIT_COUNT);
+        IntProvider Mantissa = If(IsInFirst,
+            Add(Mul(First, Pow(10, Sub(MANTISSA_DIGIT_COUNT, FirstPlaces))), Div(Second, Pow(10, FirstPlaces))),
+            If(IsInSecond, Add(Mul(Second, Pow(10, Sub(MANTISSA_DIGIT_COUNT, SecondPlaces))),
+                Div(Third, Pow(10, SecondPlaces))),
+                Mul(Third, Pow(10, Sub(MANTISSA_DIGIT_COUNT, Max(digits, 1))))));
+        FloatProvider Fraction = FloatIf(IsInFirst,
+            FloatDiv(FloatAdd(FromInt(Mod(Second, Pow(10, FirstPlaces))), FloatMul(FromInt(Third), PER_UNIT)),
+                FromInt(Pow(10, FirstPlaces))),
+            FloatIf(IsInSecond, FloatDiv(FromInt(Mod(Third, Pow(10, SecondPlaces))),
+                FromInt(Pow(10, SecondPlaces))), 0f));
+        return (Mantissa, Fraction);
     }
 
 
@@ -307,163 +512,14 @@ internal static class DecimalTrigonometry
     }
 
     /* The steps which split |r| into j whole steps of the tables, assigned to their index, and h, at most half
-     * a step in size; and j, h as three ints, of 10^-9, 10^-18 and 10^-27, the first of h's sign and the others
-     * never negative, and h1^2/2, of h's first int alone, to the nearest 10^-11. h's first two are kept, since
-     * the products read each limb of the first three times and the series reads both several times more. */
+     * a step in size; and j, and h and h1^2/2 as BuildRemainder gives them. */
     private static (IntProvider TableSteps, IntProvider[] Remainder, IntProvider HalfSquare) BuildTableSteps(
         TrigonometricTables tables, IntProvider[] magnitude, List<ProgramStep> steps)
     {
-        Register First = new("s.h1");
-        Register Second = new("s.h2");
-        Register HalfSquare = new("s.hh");
         steps.Add(Assign(tables.Sines.Index, Div(Add(magnitude[0], tables.Step / 2), tables.Step)));
         IntProvider TableSteps = Score(tables.Sines.Index);
-        steps.Add(Assign(First, Sub(magnitude[0], Mul(TableSteps, tables.Step))));
-        steps.Add(Assign(Second, magnitude[1]));
-        IntProvider Magnitude = Abs(Score(First));
-        IntProvider Upper = Div(Magnitude, SQUARE_SPLIT);
-        IntProvider Lower = Mod(Magnitude, SQUARE_SPLIT);
-        IntProvider Cross = Mul(Upper, Lower);
-        steps.Add(Assign(HalfSquare, Add(Mul(Upper, Upper, UPPER_SQUARE_SCALE), Div(Cross, CROSS_DIVISOR),
-            FromFloat(FloatFloor(FloatAdd(FloatMul(FromInt(Mod(Cross, CROSS_DIVISOR)), CROSS_REST_SCALE),
-            FloatMul(FromInt(Lower), FromInt(Lower), LOWER_SQUARE_SCALE), HALF))))));
-        return (TableSteps, new IntProvider[] { Score(First), Score(Second), magnitude[2] }, Score(HalfSquare));
-    }
-
-    /* The steps which sum A cos h + B sin h, A and B each given as its int in units of 10^-9 and its digits
-     * below that, in units of 10^-18, and h and h1^2/2 as BuildTableSteps gives them; and the sum, as an int in
-     * units of 10^-9 which may reach 10^9, and two ints of nine digits after it, of 10^-18 and 10^-27. Where
-     * isTiny holds, A is 0 and B is 1, and B h is then h itself, all three of its ints; it is null for a sum
-     * which never is. The registers are named after the prefix given. */
-    private static IntProvider[] BuildCore(IntProvider aHigh, IntProvider aLow, IntProvider bHigh,
-        IntProvider bLow, IntProvider[] remainder, IntProvider halfSquare, ProviderPredicate? isTiny,
-        string prefix, List<ProgramStep> steps)
-    {
-        Register Rest = new(prefix + ".g");
-        Register SecondSum = new(prefix + ".2");
-        Register FirstSum = new(prefix + ".1");
-        IntProvider H1 = remainder[0];
-        IntProvider H2 = remainder[1];
-
-        /* The exact parts: B by h's nine digits from 10^-9 down, and A by h1^2/2 but for its smallest partial
-         * product, whose parts from 10^-9 and from 10^-18 up go to the ints they fall in. */
-        LimbProduct Linear = Product(Abs(bHigh), Abs(H1));
-        IntProvider LinearSign = Mul(Sign(bHigh), Sign(H1));
-        IntProvider AUpper = Div(aHigh, SQUARE_SPLIT);
-        IntProvider ALower = Mod(aHigh, SQUARE_SPLIT);
-        IntProvider SquareUpper = Div(halfSquare, SQUARE_SPLIT);
-        IntProvider SquareLower = Mod(halfSquare, SQUARE_SPLIT);
-        IntProvider Uppers = Mul(AUpper, SquareUpper);
-        IntProvider Middles = Add(Mul(AUpper, SquareLower), Mul(ALower, SquareUpper));
-        IntProvider LeadingHigh = Add(Div(Uppers, UPPERS_PER_UNIT), Div(Middles, MIDDLES_PER_UNIT));
-        IntProvider LeadingLow = Mul(Mod(Uppers, UPPERS_PER_UNIT), UPPERS_LOW_SCALE);
-
-        /* The rest, in units of 10^-18: B h's part below 10^-9; A h1^2/2's parts below 10^-18 in ints; B by h's
-         * digits from 10^-18 down, but where they are summed exactly; B's low digits by h; A by h1 h2, the rest
-         * of h^2/2 from 10^-27 up; and the series after A h^2/2, of h in units of 10^-9, U, and in units of 1,
-         * H, and of A's and B's ints, the units being in the coefficients. A's low digits by h^2/2, below
-         * 1.3 * 10^-12, are left out. */
-        FloatProvider U = FloatAdd(FromInt(H1), FloatMul(FromInt(H2), PER_UNIT));
-        FloatProvider H = FloatMul(U, PER_UNIT);
-        FloatProvider A = FromInt(aHigh);
-        FloatProvider B = FromInt(bHigh);
-        FloatProvider Series = FloatMul(U, U, H, FloatAdd(FloatMul(B, SINE_THIRD), FloatMul(H,
-            FloatAdd(FloatMul(A, COSINE_FOURTH), FloatMul(H, FloatAdd(FloatMul(B, SINE_FIFTH), FloatMul(H,
-            FloatAdd(FloatMul(A, COSINE_SIXTH), FloatMul(H, B, SINE_SEVENTH)))))))));
-        FloatProvider ByLowDigits = FloatMul(B, FromInt(H2), PER_UNIT);
-        FloatProvider RestValue = FloatAdd(FromInt(Mul(LinearSign, Linear.Low)),
-            FromInt(Negate(Mul(Mod(Middles, MIDDLES_PER_UNIT), MIDDLES_LOW_SCALE))),
-            FloatMul(FromInt(ALower), FromInt(SquareLower), NEGATIVE_LOWERS_SCALE),
-            (isTiny == null) ? ByLowDigits : FloatIf(isTiny, 0f, ByLowDigits), FloatMul(FromInt(bLow), H),
-            FloatMul(A, FromInt(H1), FromInt(H2), NEGATIVE_PER_LOW_UNIT), Series);
-
-        /* The rest as one int, of 10^-13, or of 10^-18 where it is a small h's own, split into the sums. */
-        ProviderPredicate? IsFine = (isTiny == null) ? null : AllOf(isTiny, IsBelow(H1, FINE_REST_LIMIT));
-        IntProvider Coarse = FromFloat(FloatFloor(FloatAdd(FloatMul(RestValue, COARSE_PER_LOW), HALF)));
-        steps.Add(Assign(Rest, (IsFine == null) ? Coarse
-            : If(IsFine, FromFloat(FloatFloor(FloatAdd(RestValue, HALF))), Coarse)));
-        IntProvider RestUnits = Score(Rest);
-        IntProvider CoarseHigh = FloorDiv(RestUnits, COARSE_PER_UNIT);
-        IntProvider CoarseLow = Mul(FloorMod(RestUnits, COARSE_PER_UNIT), COARSE_LOW_SCALE);
-        IntProvider RestHigh = (IsFine == null) ? CoarseHigh
-            : If(IsFine, FloorDiv(RestUnits, MANTISSA_LIMIT), CoarseHigh);
-        IntProvider RestLow = (IsFine == null) ? CoarseLow
-            : If(IsFine, FloorMod(RestUnits, MANTISSA_LIMIT), CoarseLow);
-
-        IntProvider SecondTerms = Add(aLow, RestLow, Negate(LeadingLow));
-        steps.Add(Assign(SecondSum, (isTiny == null) ? SecondTerms : Add(SecondTerms, If(isTiny, H2, 0))));
-        steps.Add(Assign(FirstSum, Add(aHigh, Mul(LinearSign, Linear.High), Negate(LeadingHigh), RestHigh,
-            FloorDiv(Score(SecondSum), MANTISSA_LIMIT))));
-        return new IntProvider[]
-        {
-            Score(FirstSum), FloorMod(Score(SecondSum), MANTISSA_LIMIT),
-            (isTiny == null) ? 0 : If(isTiny, remainder[2], 0)
-        };
-    }
-
-    /* The step which counts the digits of a sum of an int in units of 10^-9, which may reach 10^9, and two
-     * after it, as one value in units of 10^-27, into the register given, which is read and returned. */
-    private static IntProvider BuildDigitCount(IntProvider[] sum, Register digitCount, List<ProgramStep> steps)
-    {
-        steps.Add(Assign(digitCount, If(IsAtLeast(sum[0], 1),
-            ByDigits(sum[0], Digits => TWO_INTS_OF_DIGITS + Digits), If(IsAtLeast(sum[1], 1),
-            ByDigits(sum[1], Digits => MANTISSA_DIGIT_COUNT + Digits), ByDigits(sum[2], Digits => Digits)))));
-        return Score(digitCount);
-    }
-
-    /* The steps which round such a sum to nine digits, half up, and the rounded magnitude and its exponent,
-     * which the sum's digit count gives. The sum is at least 3.6 * 10^-10, so its first digit is in one of the
-     * first two ints. */
-    private static (IntProvider Rounded, IntProvider Exponent) BuildRounding(IntProvider[] sum,
-        List<ProgramStep> steps)
-    {
-        Register DigitCount = new("s.p");
-        Register RoundedMagnitude = new("s.mr");
-        IntProvider First = sum[0];
-        IntProvider Second = sum[1];
-        IntProvider Third = sum[2];
-        IntProvider Digits = BuildDigitCount(sum, DigitCount, steps);
-
-        /* Nine digits from the int the first is in and the one after it, rounded by the tenth. */
-        IntProvider FirstPlaces = Sub(Digits, TWO_INTS_OF_DIGITS);
-        IntProvider SecondPlaces = Sub(Digits, MANTISSA_DIGIT_COUNT);
-        IntProvider FromFirst = If(IsAbove(FirstPlaces, MANTISSA_DIGIT_COUNT),
-            Add(Div(First, 10), OneIf(IsAtLeast(Mod(First, 10), HALF_DIGIT))),
-            Add(Mul(First, Pow(10, Sub(MANTISSA_DIGIT_COUNT, FirstPlaces))), Div(Second, Pow(10, FirstPlaces)),
-                OneIf(IsAtLeast(Mod(Second, Pow(10, FirstPlaces)),
-                    Mul(HALF_DIGIT, Pow(10, Sub(FirstPlaces, 1)))))));
-        IntProvider FromSecond = Add(Mul(Second, Pow(10, Sub(MANTISSA_DIGIT_COUNT, SecondPlaces))),
-            Div(Third, Pow(10, SecondPlaces)),
-            OneIf(IsAtLeast(Mod(Third, Pow(10, SecondPlaces)),
-                Mul(HALF_DIGIT, Pow(10, Sub(SecondPlaces, 1))))));
-        steps.Add(Assign(RoundedMagnitude, If(IsAbove(Digits, TWO_INTS_OF_DIGITS), FromFirst,
-            If(IsAbove(Digits, MANTISSA_DIGIT_COUNT), FromSecond, Mul(Third, Pow(10,
-                Sub(MANTISSA_DIGIT_COUNT, Max(Digits, 1))))))));
-        return (Score(RoundedMagnitude), Sub(Digits, FIXED_POINT_EXPONENT_OFFSET));
-    }
-
-    /* Such a sum of the digit count given, D, as its first nine digits m and what is left of it in units of the
-     * last of them, f, from 0 up to 1, so that it is (m + f) 10^(D - 9) in units of 10^-27. */
-    private static (IntProvider Mantissa, FloatProvider Fraction) GetLeadingDigits(IntProvider[] sum,
-        IntProvider digits)
-    {
-        IntProvider First = sum[0];
-        IntProvider Second = sum[1];
-        IntProvider Third = sum[2];
-        IntProvider FirstPlaces = Sub(digits, TWO_INTS_OF_DIGITS);
-        IntProvider SecondPlaces = Sub(digits, MANTISSA_DIGIT_COUNT);
-        ProviderPredicate IsInFirst = IsAbove(digits, TWO_INTS_OF_DIGITS);
-        ProviderPredicate IsInSecond = IsAbove(digits, MANTISSA_DIGIT_COUNT);
-        IntProvider Mantissa = If(IsInFirst,
-            Add(Mul(First, Pow(10, Sub(MANTISSA_DIGIT_COUNT, FirstPlaces))), Div(Second, Pow(10, FirstPlaces))),
-            If(IsInSecond, Add(Mul(Second, Pow(10, Sub(MANTISSA_DIGIT_COUNT, SecondPlaces))),
-                Div(Third, Pow(10, SecondPlaces))),
-                Mul(Third, Pow(10, Sub(MANTISSA_DIGIT_COUNT, Max(digits, 1))))));
-        FloatProvider Fraction = FloatIf(IsInFirst,
-            FloatDiv(FloatAdd(FromInt(Mod(Second, Pow(10, FirstPlaces))), FloatMul(FromInt(Third), PER_UNIT)),
-                FromInt(Pow(10, FirstPlaces))),
-            FloatIf(IsInSecond, FloatDiv(FromInt(Mod(Third, Pow(10, SecondPlaces))),
-                FromInt(Pow(10, SecondPlaces))), 0f));
-        return (Mantissa, Fraction);
+        (IntProvider[] Remainder, IntProvider HalfSquare) = BuildRemainder(
+            Sub(magnitude[0], Mul(TableSteps, tables.Step)), magnitude[1], magnitude[2], false, steps);
+        return (TableSteps, Remainder, HalfSquare);
     }
 }

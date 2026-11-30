@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using System.Reflection;
 using KeigValCompiler.Datapack.DecimalRuntime;
 using KeigValCompiler.Datapack.NumberProviders;
 using KeigValCompiler.Semantician;
@@ -8,12 +9,13 @@ namespace KeigValCompilerTest;
 /* Checks TwoIntDecimal, the specification of the runtime's decimal arithmetic, whose operations run as decimal
  * programs of number providers, against ExactDecimal's exact arithmetic: every operation on random operands and
  * on every pair of special and extreme values, correctly rounded half away from zero where it rounds and exact
- * where it does not, and Cbrt, RootN, Pow, Exp10, Exp, the logarithms and the trigonometric functions and
- * their inverses against FaithfulDecimal's values to sixty digits, which they have to lie within 0.5001 units
- * of for Cbrt, 0.7 for Log10, Log, Log2 and the inverses and 0.75 for the others, and match where they are
- * exact. A program that fails a command or swallows an error makes TwoIntDecimal throw, which counts as a
- * failure, so every case also checks that.
- * Then the cases the rewrite on providers fixed, the number of commands each program takes, and, as before, the
+ * where it does not, and Cbrt, RootN, Pow, Exp10, Exp, the logarithms, the trigonometric functions and their
+ * inverses and the hyperbolic functions against FaithfulDecimal's values to sixty digits, which they have to
+ * lie within a bound of, the largest error found for each and a little more, from 0.5001 units for Cbrt to
+ * 0.85 for the trigonometric functions, and match where they are exact. A program that fails a command or
+ * swallows an error makes TwoIntDecimal throw, which counts as a failure, so every case also checks that.
+ * Then named cases of earlier errors and of the edges of each program, the number of commands each program
+ * takes, that no two registers of a program share a name and that every table one looks up is written, the
  * remainder across every difference of exponents the format allows, which values are odd integers, the sign Pow
  * gives a negative base, and that multiplying by a power of ten saturates however far out of range it goes.
  * Random operands come from a fixed seed, so that a failure repeats. */
@@ -48,35 +50,55 @@ internal class TwoIntDecimalTester : ICodeTester
     private const int POWER_SEED = RANDOM_SEED + 7;
     private const int TRIGONOMETRY_SEED = RANDOM_SEED + 9;
     private const int ARC_SEED = RANDOM_SEED + 10;
+    private const int HYPERBOLIC_SEED = RANDOM_SEED + 11;
 
-    /* How far from the exact value, in units of the last digit, ten's and e's powers may lie: the 0.69
-     * measured on 300,000 cases of each, and a little more, so that a change which loses
-     * accuracy fails here even while it stays within one unit. */
-    private const double MAX_EXPONENTIAL_ERROR = 0.75;
+    /* Pairs for Log with a base near the logarithms' step at 0.95238, where R goes from 10 to 11, as mantissas
+     * from 0.95 to 0.955 at the exponent -1: |u| is above 0.04 there and the logarithm small, so that its float
+     * terms weigh most. */
+    private const int NEAR_STEP_PAIR_COUNT = 500;
+    private const int NEAR_STEP_START = 950_000_000;
+    private const int NEAR_STEP_END = 955_000_000;
 
-    /* The same for the logarithms: 0.55 for log10, 0.58 for ln and 0.63 for log2, measured on 300,000 cases
-     * each, and a little more. */
-    private const double MAX_LOGARITHM_ERROR = 0.7;
+    /* How far from the exact value, in units of the last digit, ten's and e's powers may lie: the largest error
+     * found, and a little more, so that a change which loses accuracy fails here even while it stays within one
+     * unit. Where a function's error is largest, in a band of values where the float terms are largest for the
+     * result's last digit, every value of the band was tried; elsewhere samples were. For the exponentials
+     * 0.71 and 0.72, at small negative powers, whose results lie just below 1, and 0.66 and 0.70 of every value
+     * from 0.999 to 1 and from 2.3 to ln 10, whose results lie just below ten. */
+    private const double MAX_EXPONENTIAL_ERROR = 0.8;
 
-    /* And for Log with a base: 0.67, measured on 300,000 pairs, and a little more. */
-    private const double MAX_LOGARITHM_WITH_BASE_ERROR = 0.75;
+    /* The same for the logarithms: 0.56, 0.66 and 0.72 for log10, ln and log2, of every value from 0.948 to
+     * 0.958, where the reduced value is largest and the result small. */
+    private const double MAX_LOGARITHM_ERROR = 0.8;
+
+    /* And for Log with a base: 0.51, the largest of 300,000 pairs, and below 0.55 on 150,000 more either side
+     * of the logarithms' step at 0.95238, where both are smallest for their float terms. */
+    private const double MAX_LOGARITHM_WITH_BASE_ERROR = 0.6;
 
     /* And for Cbrt, which rounds correctly but where the root lies within a few millionths of halfway:
      * 0.500004, measured on 60,000,000 mantissas, and a little more. */
     private const double MAX_CUBE_ROOT_ERROR = 0.5001;
 
-    /* And for RootN: 0.69, Exp10's own, measured on 300,000 cases, and a little more. */
-    private const double MAX_ROOT_ERROR = 0.75;
+    /* And for RootN: 0.69, the largest of 300,000 cases, Exp10's own, whose core reaches 0.72. */
+    private const double MAX_ROOT_ERROR = 0.8;
 
-    /* And for Pow: 0.67, measured on 300,000 cases, and a little more. */
-    private const double MAX_POWER_ERROR = 0.75;
+    /* And for Pow: 0.67, the largest of 300,000 cases, through Exp10's core too. */
+    private const double MAX_POWER_ERROR = 0.8;
 
-    /* And for Sin, Cos and Tan: 0.64, 0.65 and 0.67, measured on 1,000,000 cases each, and a little more. */
-    private const double MAX_TRIGONOMETRIC_ERROR = 0.75;
+    /* And for Sin, Cos and Tan: 0.78, 0.75 and 0.78, of every value whose reduced angle lies from 0.0695 to
+     * 0.0735, where h is largest and the result below 0.1, and for Cos of 6.9 million angles of every decade
+     * reduced into it; the core's sum before rounding was within 0.3 of a unit there, so that none reaches
+     * 0.8. */
+    private const double MAX_TRIGONOMETRIC_ERROR = 0.85;
 
-    /* And for Atan, Atan2, Asin and Acos: 0.62, 0.60, 0.61 and 0.58, measured on 1,000,000 cases each, and a
-     * little more. */
-    private const double MAX_ARC_ERROR = 0.7;
+    /* And for Atan, Asin and Acos: 0.68, 0.69 and 0.65, of every value whose angle lies from 0.05 to 0.056,
+     * where u is largest and the result below 0.1; Atan2 works through Atan's core and has its 0.68 too, as at
+     * (0.0500675935, 1). */
+    private const double MAX_ARC_ERROR = 0.75;
+
+    /* And for Sinh, Cosh and Tanh: 0.63, 0.52 and 0.63, of every other value from 0.055 to 0.07, either side of
+     * 1/16, where h is largest and the result below 0.1, and of 1,000,000 cases each elsewhere. */
+    private const double MAX_HYPERBOLIC_ERROR = 0.7;
 
     /* An angle's quarter turns, at most those of the largest angle below 10^9, and those of the two whose
      * reduced angles lie nearest 0: 534,483,448, the nearest for its quarter turns, and 65,740,890.9, the
@@ -90,6 +112,24 @@ internal class TwoIntDecimalTester : ICodeTester
     private const int TENTH_UNITS = 100_000_000;
     private const int NEAR_ONE_UNITS = 10_000;
     private const int HALF_ROOT_TWO_UNITS = 707_106_781;
+
+    /* Two decades apart the step of the arc tangents' table changes at t = 1/20, where a float ratio of
+     * mantissas near 10^9 and 2 * 10^8 could land on the wrong side of it: mantissas from 10^9 down to these,
+     * against those either side of 2 * 10^8. */
+    private const int STEP_BOUNDARY_LARGE_END = 999_999_700;
+    private const int STEP_BOUNDARY_LARGE_STRIDE = 3;
+    private const int STEP_BOUNDARY_SMALL_START = 199_999_970;
+    private const int STEP_BOUNDARY_SMALL_END = 200_000_030;
+    private const int STEP_BOUNDARY_SMALL_STRIDE = 2;
+    private const int STEP_BOUNDARY_DECADES = 2;
+
+    /* A step of the hyperbolic tables, 1/8, in units of 10^-8, and ln 10; and the values from 0.05 to 0.075,
+     * either side of 1/16, where the errors are largest, as mantissas of the exponent -2. */
+    private const int HYPERBOLIC_STEP_UNITS = 12_500_000;
+    private const double LN_10 = 2.302585092994046;
+    private const int NEAR_FIRST_STEP_START = 500_000_000;
+    private const int NEAR_FIRST_STEP_SPAN = 250_000_000;
+    private const int NEAR_FIRST_STEP_EXPONENT = -2;
 
     /* The sixty-fourths an exponential's tables step by, in units of 10^-9, and the mantissas near the end of
      * ten's range, at an exponent of eight, and of e's, at an exponent of nine. */
@@ -621,6 +661,47 @@ internal class TwoIntDecimalTester : ICodeTester
         return TwoIntDecimal.FromComponents(Sign * Math.Abs(generator.NextMantissa()), generator.Next(-5, 0));
     }
 
+    /* Values weighted towards what breaks a hyperbolic function: either side of halfway between two of the
+     * tables' steps, where h is largest, and of a step; any from 0.05 to 0.075; either side of (k + 1/2) ln 10,
+     * where the ln 10s taken off change; tiny ones either side of 10^-5; Tanh's saturation, from 10.5 to 13.5;
+     * near the largest finite result; large ones; and any from 10^-4 to 100. */
+    private static TwoIntDecimal NextHyperbolic(DecimalGenerator generator)
+    {
+        int Choice = generator.Next(0, 100);
+        int Sign = (generator.Next(0, 2) == 0) ? 1 : -1;
+        if (Choice < 25)
+        {
+            int Units = (generator.Next(0, 105) * HYPERBOLIC_STEP_UNITS)
+                + ((Choice < 17) ? (HYPERBOLIC_STEP_UNITS / 2) : 0) + generator.Next(-3_000, 3_001);
+            return TwoIntDecimal.FromComponents(Sign * Math.Max(Units, 1), 0);
+        }
+        if (Choice < 35)
+        {
+            return TwoIntDecimal.FromComponents(Sign * (NEAR_FIRST_STEP_START
+                + generator.Next(0, NEAR_FIRST_STEP_SPAN + 1)), NEAR_FIRST_STEP_EXPONENT);
+        }
+        double Magnitude = Choice switch
+        {
+            < 43 => ((generator.Next(1, 8) + 0.5) * LN_10) + (generator.Next(-1_000, 1_001) * 1e-6),
+            < 53 => (generator.Next(105_000, 135_001) * 1e-4),
+            < 57 => 2.3025850e9 + generator.Next(0, 3_000),
+            _ => 0
+        };
+        if (Magnitude > 0)
+        {
+            int Exponent = (int)Math.Floor(Math.Log10(Magnitude));
+            return TwoIntDecimal.FromComponents(Sign * (int)Math.Round(Magnitude / Math.Pow(10, Exponent - 8)),
+                Exponent);
+        }
+        int ValueExponent = Choice switch
+        {
+            < 66 => generator.Next(-12, -3),
+            < 75 => generator.Next(1, 10),
+            _ => generator.Next(-4, 2)
+        };
+        return TwoIntDecimal.FromComponents(Sign * Math.Abs(generator.NextMantissa()), ValueExponent);
+    }
+
     /* Random checks. */
     private static FailedTestResult? CheckRandomSums(DecimalGenerator generator)
     {
@@ -752,7 +833,7 @@ internal class TwoIntDecimalTester : ICodeTester
             ExpectFaithful(Mismatches, () => $"NthRoot({Describe(Value)}, {Degree})",
                 () => TwoIntDecimalMath.NthRoot(Value, Degree), Expected, MAX_ROOT_ERROR);
         }
-        return CreateResult("random roots, within 0.75 units in the last place", Mismatches);
+        return CreateResult($"random roots, within {MAX_ROOT_ERROR} units in the last place", Mismatches);
     }
 
     private static FailedTestResult? CheckRandomPowers(DecimalGenerator generator)
@@ -765,7 +846,7 @@ internal class TwoIntDecimalTester : ICodeTester
                 () => TwoIntDecimalMath.Pow(Value, Power), FaithfulDecimal.Pow(Parts(Value), Parts(Power)),
                 MAX_POWER_ERROR);
         }
-        return CreateResult("random powers, within 0.75 units in the last place", Mismatches);
+        return CreateResult($"random powers, within {MAX_POWER_ERROR} units in the last place", Mismatches);
     }
 
     /* Values within a few units of their last digit of 1, either side, to powers which take z close to either
@@ -806,7 +887,8 @@ internal class TwoIntDecimalTester : ICodeTester
                 () => TwoIntDecimalMath.Exp(NaturalPower), FaithfulDecimal.Exp(Parts(NaturalPower)),
                 MAX_EXPONENTIAL_ERROR);
         }
-        return CreateResult("random powers of ten and of e, within 0.75 units in the last place", Mismatches);
+        return CreateResult($"random powers of ten and of e, within {MAX_EXPONENTIAL_ERROR} units in the last "
+            + "place", Mismatches);
     }
 
     /* Logarithms in base ten, e and two, within one unit in the last place, and exact at powers of ten in base
@@ -824,7 +906,8 @@ internal class TwoIntDecimalTester : ICodeTester
             ExpectFaithful(Mismatches, () => $"log2 of {Describe(Value)}", () => TwoIntDecimalMath.Log2(Value),
                 FaithfulDecimal.Log2(Parts(Value)), MAX_LOGARITHM_ERROR);
         }
-        return CreateResult("random logarithms in base ten, e and two, within 0.7 units in the last place",
+        return CreateResult("random logarithms in base ten, e and two, within "
+            + $"{MAX_LOGARITHM_ERROR} units in the last place",
             Mismatches);
     }
 
@@ -840,7 +923,8 @@ internal class TwoIntDecimalTester : ICodeTester
                 () => TwoIntDecimalMath.Log(Value, Base),
                 FaithfulDecimal.LogWithBase(Parts(Value), Parts(Base)), MAX_LOGARITHM_WITH_BASE_ERROR);
         }
-        return CreateResult("random logarithms with a base, within 0.75 units in the last place", Mismatches);
+        return CreateResult("random logarithms with a base, within "
+            + $"{MAX_LOGARITHM_WITH_BASE_ERROR} units in the last place", Mismatches);
     }
 
     /* Log with a base where the value, the base or both lie within 10^-7 of 1, so that a logarithm has too few
@@ -858,8 +942,30 @@ internal class TwoIntDecimalTester : ICodeTester
                 () => TwoIntDecimalMath.Log(Value, Base),
                 FaithfulDecimal.LogWithBase(Parts(Value), Parts(Base)), MAX_LOGARITHM_WITH_BASE_ERROR);
         }
-        return CreateResult("logarithms with a base near 1, within 0.75 units in the last place", Mismatches);
+        return CreateResult("logarithms with a base near 1, within "
+            + $"{MAX_LOGARITHM_WITH_BASE_ERROR} units in the last place", Mismatches);
     }
+
+    /* Log with a base where the value, the base or both lie near the logarithms' step at 0.95238. */
+    private static FailedTestResult? CheckLogarithmsWithBaseNearStep(DecimalGenerator generator)
+    {
+        List<string> Mismatches = new();
+        for (int Index = 0; Index < NEAR_STEP_PAIR_COUNT; Index++)
+        {
+            int Choice = generator.Next(0, 3);
+            TwoIntDecimal Value = (Choice == 1) ? NextLogarithmArgument(generator) : NextNearStep(generator);
+            TwoIntDecimal Base = (Choice == 0) ? NextLogarithmArgument(generator) : NextNearStep(generator);
+            ExpectFaithful(Mismatches, () => $"the log of {Describe(Value)} in base {Describe(Base)}",
+                () => TwoIntDecimalMath.Log(Value, Base),
+                FaithfulDecimal.LogWithBase(Parts(Value), Parts(Base)), MAX_LOGARITHM_WITH_BASE_ERROR);
+        }
+        return CreateResult("logarithms with a base near 0.952, within "
+            + $"{MAX_LOGARITHM_WITH_BASE_ERROR} units in the last place", Mismatches);
+    }
+
+    /* A value from 0.95 to 0.955. */
+    private static TwoIntDecimal NextNearStep(DecimalGenerator generator) =>
+        TwoIntDecimal.FromComponents(generator.Next(NEAR_STEP_START, NEAR_STEP_END + 1), -1);
 
     /* A value other than 1 within 10^-7 of it, above or below. */
     private static TwoIntDecimal NextNearOne(DecimalGenerator generator)
@@ -884,7 +990,8 @@ internal class TwoIntDecimalTester : ICodeTester
             ExpectFaithful(Mismatches, () => $"the tangent of {Describe(Angle)}",
                 () => TwoIntDecimalMath.Tan(Angle), FaithfulDecimal.Tan(Parts(Angle)), MAX_TRIGONOMETRIC_ERROR);
         }
-        return CreateResult("random sines, cosines and tangents, within 0.75 units in the last place",
+        return CreateResult("random sines, cosines and tangents, within "
+            + $"{MAX_TRIGONOMETRIC_ERROR} units in the last place",
             Mismatches);
     }
 
@@ -909,7 +1016,53 @@ internal class TwoIntDecimalTester : ICodeTester
                 () => TwoIntDecimalMath.Acos(Sine), FaithfulDecimal.Acos(Parts(Sine)), MAX_ARC_ERROR);
         }
         return CreateResult(
-            "random arc tangents, arc sines and arc cosines, within 0.7 units in the last place", Mismatches);
+            $"random arc tangents, arc sines and arc cosines, within {MAX_ARC_ERROR} units in the last place",
+            Mismatches);
+    }
+
+    /* Angles of points whose magnitudes lie two decades apart either side of t = 1/20, where the step changes,
+     * either way round. */
+    private static FailedTestResult? CheckArcStepBoundary()
+    {
+        List<string> Mismatches = new();
+        for (int Large = TwoIntDecimal.MAX_MANTISSA; Large >= STEP_BOUNDARY_LARGE_END;
+            Large -= STEP_BOUNDARY_LARGE_STRIDE)
+        {
+            for (int Small = STEP_BOUNDARY_SMALL_START; Small <= STEP_BOUNDARY_SMALL_END;
+                Small += STEP_BOUNDARY_SMALL_STRIDE)
+            {
+                TwoIntDecimal Near = TwoIntDecimal.FromComponents(Large, 0);
+                TwoIntDecimal Far = TwoIntDecimal.FromComponents(Small, STEP_BOUNDARY_DECADES);
+                ExpectFaithful(Mismatches, () => $"the angle of the point ({Describe(Far)}, {Describe(Near)})",
+                    () => TwoIntDecimalMath.Atan2(Near, Far), FaithfulDecimal.Atan2(Parts(Near), Parts(Far)),
+                    MAX_ARC_ERROR);
+                ExpectFaithful(Mismatches, () => $"the angle of the point ({Describe(Near)}, {Describe(Far)})",
+                    () => TwoIntDecimalMath.Atan2(Far, Near), FaithfulDecimal.Atan2(Parts(Far), Parts(Near)),
+                    MAX_ARC_ERROR);
+            }
+        }
+        return CreateResult("angles of points two decades apart either side of a twentieth, within "
+            + $"{MAX_ARC_ERROR} units in the last place", Mismatches);
+    }
+
+    /* Hyperbolic sines, cosines and tangents of values as NextHyperbolic weights them, within one unit in the
+     * last place. */
+    private static FailedTestResult? CheckRandomHyperbolic(DecimalGenerator generator)
+    {
+        List<string> Mismatches = new();
+        for (int Index = 0; Index < RANDOM_APPROXIMATION_COUNT; Index++)
+        {
+            TwoIntDecimal Value = NextHyperbolic(generator);
+            ExpectFaithful(Mismatches, () => $"sinh of {Describe(Value)}", () => TwoIntDecimalMath.Sinh(Value),
+                FaithfulDecimal.Sinh(Parts(Value)), MAX_HYPERBOLIC_ERROR);
+            ExpectFaithful(Mismatches, () => $"cosh of {Describe(Value)}", () => TwoIntDecimalMath.Cosh(Value),
+                FaithfulDecimal.Cosh(Parts(Value)), MAX_HYPERBOLIC_ERROR);
+            ExpectFaithful(Mismatches, () => $"tanh of {Describe(Value)}", () => TwoIntDecimalMath.Tanh(Value),
+                FaithfulDecimal.Tanh(Parts(Value)), MAX_HYPERBOLIC_ERROR);
+        }
+        return CreateResult("random hyperbolic sines, cosines and tangents, within "
+            + $"{MAX_HYPERBOLIC_ERROR} units in the last place",
+            Mismatches);
     }
 
     /* Values with a few digits after the point, exact halves and whole numbers give or take one unit, among
@@ -1117,6 +1270,12 @@ internal class TwoIntDecimalTester : ICodeTester
                 () => TwoIntDecimalMath.Asin(Left), FaithfulDecimal.Asin(Parts(Left)), MAX_ARC_ERROR);
             ExpectFaithful(Mismatches, () => $"the arc cosine of {Describe(Left)}",
                 () => TwoIntDecimalMath.Acos(Left), FaithfulDecimal.Acos(Parts(Left)), MAX_ARC_ERROR);
+            ExpectFaithful(Mismatches, () => $"sinh of {Describe(Left)}", () => TwoIntDecimalMath.Sinh(Left),
+                FaithfulDecimal.Sinh(Parts(Left)), MAX_HYPERBOLIC_ERROR);
+            ExpectFaithful(Mismatches, () => $"cosh of {Describe(Left)}", () => TwoIntDecimalMath.Cosh(Left),
+                FaithfulDecimal.Cosh(Parts(Left)), MAX_HYPERBOLIC_ERROR);
+            ExpectFaithful(Mismatches, () => $"tanh of {Describe(Left)}", () => TwoIntDecimalMath.Tanh(Left),
+                FaithfulDecimal.Tanh(Parts(Left)), MAX_HYPERBOLIC_ERROR);
             Expect(Mismatches, () => $"Floor({Describe(Left)})", () => TwoIntDecimal.Floor(Left),
                 ExactDecimal.Round(Parts(Left), DecimalRoundingMode.Down));
             Expect(Mismatches, () => $"Ceil({Describe(Left)})", () => TwoIntDecimal.Ceil(Left),
@@ -1183,14 +1342,17 @@ internal class TwoIntDecimalTester : ICodeTester
             (DecimalLogarithm.Log10Program(A, Result), 13),
             (DecimalLogarithm.LogProgram(A, Result), 12),
             (DecimalLogarithm.Log2Program(A, Result), 14),
-            (DecimalLogarithm.LogWithBaseProgram(A, B, Result), 31),
+            (DecimalLogarithm.LogWithBaseProgram(A, B, Result), 33),
             (DecimalTrigonometry.SinProgram(A, Result), 18),
             (DecimalTrigonometry.CosProgram(A, Result), 18),
             (DecimalTrigonometry.TanProgram(A, Result), 29),
             (DecimalInverseTrigonometry.AtanProgram(A, Result), 21),
             (DecimalInverseTrigonometry.Atan2Program(A, B, Result), 21),
             (DecimalInverseTrigonometry.AsinProgram(A, Result), 30),
-            (DecimalInverseTrigonometry.AcosProgram(A, Result), 30)
+            (DecimalInverseTrigonometry.AcosProgram(A, Result), 30),
+            (DecimalHyperbolic.SinhProgram(A, Result), 16),
+            (DecimalHyperbolic.CoshProgram(A, Result), 16),
+            (DecimalHyperbolic.TanhProgram(A, Result), 27)
         };
         List<string> Mismatches = new();
         foreach ((ProviderProgram Program, int CommandCount) in Programs)
@@ -1213,7 +1375,15 @@ internal class TwoIntDecimalTester : ICodeTester
             Context.Write(First.Exponent, TwoIntDecimal.MIN_EXPONENT + Difference);
             Context.Write(Second.Mantissa, 271_828_183);
             Context.Write(Second.Exponent, TwoIntDecimal.MIN_EXPONENT);
-            Remainder.Run(Context);
+            try
+            {
+                Remainder.Run(Context);
+            }
+            catch (InvalidOperationException Failure)
+            {
+                Mismatches.Add($"the remainder {Difference} digits apart failed: {Failure.Message}");
+                continue;
+            }
             if (Context.CommandCount != CommandCount)
             {
                 Mismatches.Add($"the remainder {Difference} digits apart took {Context.CommandCount} commands, "
@@ -1223,17 +1393,42 @@ internal class TwoIntDecimalTester : ICodeTester
         return CreateResult("the commands each program takes", Mismatches);
     }
 
+    /* That no two registers of a program share a name, since in game a register is its name, and that every
+     * table a program looks up is one DecimalTables.ALL lists, whose files a datapack holds: every program
+     * TwoIntDecimalPrograms runs, through every register its commands read or write, operands among them. */
+    private static FailedTestResult? CheckRegisterNames()
+    {
+        List<string> Mismatches = new();
+        FieldInfo[] Fields = typeof(TwoIntDecimalPrograms).GetFields(BindingFlags.NonPublic
+            | BindingFlags.Static);
+        foreach (ProviderProgram Program in Fields.Select(Field => Field.GetValue(null))
+            .OfType<ProviderProgram>())
+        {
+            RecordingProviderNames Names = new();
+            Names.Record(Program);
+            foreach (IGrouping<string, Register> Group in Names.Registers.Values
+                .GroupBy(Entry => Entry.DebugName))
+            {
+                if (Group.Count() > 1)
+                {
+                    Mismatches.Add($"\"{Group.Key}\" names {Group.Count()} registers of \"{Program.Name}\"");
+                }
+            }
+            foreach (ProviderTable Table in Names.Tables.Where(Entry => !DecimalTables.ALL.Contains(Entry)))
+            {
+                Mismatches.Add($"\"{Program.Name}\" looks up \"{Table.DebugName}\", which DecimalTables.ALL "
+                    + "leaves out");
+            }
+        }
+        return CreateResult("every program's registers, no two of one named alike, and the tables it looks up",
+            Mismatches);
+    }
+
     /* Kept from before the rewrite on providers. */
     /* One remainder, with its operands and the value expected written as text. */
-    private static FailedTestResult? CheckRemainder(string dividend, string divisor, string expected)
-    {
-        TwoIntDecimal Actual = TwoIntDecimal.Parse(dividend) % TwoIntDecimal.Parse(divisor);
-        if (IsSameValue(Actual, TwoIntDecimal.Parse(expected)))
-        {
-            return null;
-        }
-        return new($"{dividend} % {divisor} is {expected}", $"got {Actual} {Describe(Actual)}");
-    }
+    private static FailedTestResult? CheckRemainder(string dividend, string divisor, string expected) =>
+        CheckSameValue($"{dividend} % {divisor} is {expected}",
+            () => TwoIntDecimal.Parse(dividend) % TwoIntDecimal.Parse(divisor), expected);
 
     /* Random operands whose exponents differ by minDifference to maxDifference, the dividend's minus the
      * divisor's, each remainder compared with the exact one. */
@@ -1282,39 +1477,19 @@ internal class TwoIntDecimalTester : ICodeTester
     }
 
     /* One power, with its operands and the value expected written as text. */
-    private static FailedTestResult? CheckPow(string dec, string power, string expected)
-    {
-        TwoIntDecimal Actual = TwoIntDecimalMath.Pow(TwoIntDecimal.Parse(dec), TwoIntDecimal.Parse(power));
-        if (IsSameValue(Actual, TwoIntDecimal.Parse(expected)))
-        {
-            return null;
-        }
-        return new($"{dec} to the power of {power} is {expected}", $"got {Actual} {Describe(Actual)}");
-    }
+    private static FailedTestResult? CheckPow(string dec, string power, string expected) =>
+        CheckSameValue($"{dec} to the power of {power} is {expected}",
+            () => TwoIntDecimalMath.Pow(TwoIntDecimal.Parse(dec), TwoIntDecimal.Parse(power)), expected);
 
     /* One value multiplied by a power of ten, with the value and the result expected written as text. */
-    private static FailedTestResult? CheckScale(string dec, int power, string expected)
-    {
-        TwoIntDecimal Actual = TwoIntDecimal.ScaleByPowerOfTen(TwoIntDecimal.Parse(dec), power);
-        if (IsSameValue(Actual, TwoIntDecimal.Parse(expected)))
-        {
-            return null;
-        }
-        return new($"{dec} times 10 to the power of {power} is {expected}", $"got {Actual} {Describe(Actual)}");
-    }
+    private static FailedTestResult? CheckScale(string dec, int power, string expected) =>
+        CheckSameValue($"{dec} times 10 to the power of {power} is {expected}",
+            () => TwoIntDecimal.ScaleByPowerOfTen(TwoIntDecimal.Parse(dec), power), expected);
 
     /* A logarithm with a base, with the value, the base and the result expected written as text. */
-    private static FailedTestResult? CheckLogWithBase(string value, string numberBase, string expected)
-    {
-        TwoIntDecimal Actual = TwoIntDecimalMath.Log(TwoIntDecimal.Parse(value),
-            TwoIntDecimal.Parse(numberBase));
-        if (IsSameValue(Actual, TwoIntDecimal.Parse(expected)))
-        {
-            return null;
-        }
-        return new($"the log of {value} in base {numberBase} is {expected}",
-            $"got {Actual} {Describe(Actual)}");
-    }
+    private static FailedTestResult? CheckLogWithBase(string value, string numberBase, string expected) =>
+        CheckSameValue($"the log of {value} in base {numberBase} is {expected}",
+            () => TwoIntDecimalMath.Log(TwoIntDecimal.Parse(value), TwoIntDecimal.Parse(numberBase)), expected);
 
     /* A sine, cosine or tangent, with the angle and the result expected written as text. */
     private static FailedTestResult? CheckTrigonometric(string function,
@@ -1326,20 +1501,57 @@ internal class TwoIntDecimalTester : ICodeTester
         string value, string expected) =>
         CheckValue($"{function}({value})", () => operation(TwoIntDecimal.Parse(value)), expected);
 
+    /* A hyperbolic sine, cosine or tangent, with the value and the result expected written as text. */
+    private static FailedTestResult? CheckHyperbolic(string function,
+        Func<TwoIntDecimal, TwoIntDecimal> operation, string value, string expected) =>
+        CheckValue($"{function}({value})", () => operation(TwoIntDecimal.Parse(value)), expected);
+
+    /* A function at the value, written as text, where its largest error was found, within its bound rather than
+     * to a digit. */
+    private static FailedTestResult? CheckWorstCase(string function,
+        Func<TwoIntDecimal, TwoIntDecimal> operation, Func<(int, int), FaithfulRange> reference, string value,
+        double maxError)
+    {
+        TwoIntDecimal Value = TwoIntDecimal.Parse(value);
+        return CheckFaithful($"{function}({value}) within {maxError} units in the last place",
+            () => operation(Value), () => reference(Parts(Value)), maxError);
+    }
+
     /* The angle of a point, with y, x and the result expected written as text. */
     private static FailedTestResult? CheckAtan2(string y, string x, string expected) =>
         CheckValue($"Atan2({y}, {x})", () => TwoIntDecimalMath.Atan2(TwoIntDecimal.Parse(y),
             TwoIntDecimal.Parse(x)), expected);
 
     /* Ten to a power, with the power and the result expected written as text. */
-    private static FailedTestResult? CheckExp10(string power, string expected)
+    private static FailedTestResult? CheckExp10(string power, string expected) =>
+        CheckSameValue($"10 to the power of {power} is {expected}",
+            () => TwoIntDecimalMath.Exp10(TwoIntDecimal.Parse(power)), expected);
+
+    /* A value worked out, against the value expected written as text, any NaN matching NaN; a program which
+     * fails a command fails this case alone. */
+    private static FailedTestResult? CheckSameValue(string testName, Func<TwoIntDecimal> operation,
+        string expected)
     {
-        TwoIntDecimal Actual = TwoIntDecimalMath.Exp10(TwoIntDecimal.Parse(power));
-        if (IsSameValue(Actual, TwoIntDecimal.Parse(expected)))
+        try
         {
-            return null;
+            TwoIntDecimal Actual = operation();
+            return IsSameValue(Actual, TwoIntDecimal.Parse(expected)) ? null
+                : new(testName, $"got {Actual} {Describe(Actual)}");
         }
-        return new($"10 to the power of {power} is {expected}", $"got {Actual} {Describe(Actual)}");
+        catch (InvalidOperationException Failure)
+        {
+            return new(testName, $"failed: {Failure.Message}");
+        }
+    }
+
+    /* A function which approximates, within maxError units of the exact value rather than to a digit, where
+     * the exact value lies too near halfway for a digit to be safe. */
+    private static FailedTestResult? CheckFaithful(string testName, Func<TwoIntDecimal> operation,
+        Func<FaithfulRange> expected, double maxError)
+    {
+        List<string> Mismatches = new();
+        ExpectFaithful(Mismatches, () => testName, operation, expected(), maxError);
+        return CreateResult(testName, Mismatches);
     }
 
     /* Helpers. */
@@ -1411,10 +1623,14 @@ internal class TwoIntDecimalTester : ICodeTester
             CheckRandomLogarithms(new DecimalGenerator(LOGARITHM_SEED)),
             CheckRandomLogarithmsWithBase(new DecimalGenerator(LOGARITHM_WITH_BASE_SEED)),
             CheckLogarithmsWithBaseNearOne(new DecimalGenerator(LOGARITHM_WITH_BASE_SEED + 1)),
+            CheckLogarithmsWithBaseNearStep(new DecimalGenerator(LOGARITHM_WITH_BASE_SEED + 2)),
             CheckRandomTrigonometry(new DecimalGenerator(TRIGONOMETRY_SEED)),
             CheckRandomArcs(new DecimalGenerator(ARC_SEED)),
+            CheckArcStepBoundary(),
+            CheckRandomHyperbolic(new DecimalGenerator(HYPERBOLIC_SEED)),
             CheckSpecialValues(),
             CheckProgramSizes(),
+            CheckRegisterNames(),
             /* Cancellation one exponent apart, which can drop up to nine decades below the larger operand. The
              * random sums can miss it, so these pin it as well. */
             CheckValue("1 - 0.999999999 is 1e-9",
@@ -1498,6 +1714,11 @@ internal class TwoIntDecimalTester : ICodeTester
             CheckLogWithBase("Infinity", "0.5", "-Infinity"),
             CheckLogWithBase("Infinity", "0", "NaN"),
             CheckLogWithBase("-2", "2", "NaN"),
+            /* Near 0.952, either side of the logarithms' step from R = 10 to 11, where the logarithms are small
+             * and the cube of u largest, which is why the cube is summed exactly. */
+            CheckLogWithBase("0.953093", "0.951955254", "0.975740848"),
+            CheckLogWithBase("0.953553256", "0.951738981", "0.961498437"),
+            CheckLogWithBase("0.614922441", "0.952529512", "9.9982984"),
 
             /* The case language.md gave for the old remainder, whose quotient rounded up to 3. */
             CheckRemainder("8.99999999", "3", "2.99999999"),
@@ -1540,7 +1761,8 @@ internal class TwoIntDecimalTester : ICodeTester
             CheckOddIntegers(),
             /* Squaring out rounded once a multiplication, and the logarithm of nine digits lost one digit of
              * the result for every power of ten in the power; a power through twenty digits of the logarithm is
-             * exact where its result has nine digits, and keeps every digit to the ends of the range. */
+             * exact where its result has nine digits, and keeps every digit to the ends of the range.
+             * 1.00000001^100000000 lies 0.013 units from halfway, so it is held to the bound, not a digit. */
             CheckPow("2", "10", "1024"),
             CheckPow("4", "0.5", "2"),
             CheckPow("2", "-10", "0.0009765625"),
@@ -1549,7 +1771,10 @@ internal class TwoIntDecimalTester : ICodeTester
             CheckPow("10", "999999999", "1e999999999"),
             CheckPow("10", "1000000000", "Infinity"),
             CheckPow("1.23456789", "10", "8.22526259"),
-            CheckPow("1.00000001", "100000000", "2.71828181"),
+            CheckFaithful($"1.00000001 to the power of 100000000, within {MAX_POWER_ERROR} units in the last "
+                + "place",
+                () => TwoIntDecimalMath.Pow(TwoIntDecimal.Parse("1.00000001"), TwoIntDecimal.Parse("1e8")),
+                () => FaithfulDecimal.Pow((100_000_001, 0), (100_000_000, 8)), MAX_POWER_ERROR),
             CheckPow("0.999999999", "1e18", "7.57880846e-434294483"),
             CheckPow("0.5", "1e9", "2.16779797e-301029996"),
             /* A negative base to an odd power keeps its sign when it overflows through a negative power, which
@@ -1591,8 +1816,8 @@ internal class TwoIntDecimalTester : ICodeTester
             CheckTrigonometric("Sin", TwoIntDecimalMath.Sin, "1e9", "NaN"),
             CheckTrigonometric("Tan", TwoIntDecimalMath.Tan, "-1e9", "NaN"),
             /* Terms below a few tenths of a unit, which the random angles rarely see: each of these turns where
-             * the series' h^6 term, A h1^2/2's smallest partial product, A by h1 h2, or the sine's lowest int in
-             * a quotient is left out. The last two lie 0.02 and 0.03 units from halfway, and their reduced
+             * the series' h^6 term, A h1^2/2's smallest partial product, A by h1 h2, or the sine's lowest int
+             * in a quotient is left out. The last two lie 0.02 and 0.03 units from halfway, and their reduced
              * angles, 3.2e-9 and 2.3e-9, are kept exactly. */
             CheckTrigonometric("Sin", TwoIntDecimalMath.Sin, "0.0716198662", "0.071558654"),
             CheckTrigonometric("Sin", TwoIntDecimalMath.Sin, "37597685.6", "-0.0756712236"),
@@ -1616,6 +1841,12 @@ internal class TwoIntDecimalTester : ICodeTester
             CheckAtan2("1e-30", "3", "3.33333333e-31"),
             CheckAtan2("-3e-20", "4e20", "-7.5e-41"),
             CheckAtan2("-1e-30", "-1", "-3.14159265"),
+            /* Two decades apart with t just below 1/20, where a float ratio of the mantissas rounds the step
+             * up, and NaN against 200, which the arithmetic reads as such a pair. */
+            CheckAtan2("0.999999999", "20", "0.0499583957"),
+            CheckAtan2("20", "0.999999999", "1.52083793"),
+            CheckAtan2("-0.999999999", "-20", "-3.09163426"),
+            CheckAtan2("NaN", "200", "NaN"),
             CheckArc("Asin", TwoIntDecimalMath.Asin, "-1", "-1.57079633"),
             CheckArc("Asin", TwoIntDecimalMath.Asin, "0.5", "0.523598776"),
             CheckArc("Asin", TwoIntDecimalMath.Asin, "1e-12", "1e-12"),
@@ -1638,7 +1869,74 @@ internal class TwoIntDecimalTester : ICodeTester
             CheckArc("Atan", TwoIntDecimalMath.Atan, "13", "1.49402444"),
             CheckAtan2("4", "-3", "2.21429744"),
             CheckArc("Acos", TwoIntDecimalMath.Acos, "-0.6", "2.21429744"),
-            CheckArc("Asin", TwoIntDecimalMath.Asin, "0.0673032518", "0.0673541666")
+            CheckArc("Asin", TwoIntDecimalMath.Asin, "0.0673032518", "0.0673541666"),
+            /* The special values: at 0 and below 10^-5 the value itself and 1, an infinity of the result's sign
+             * past the largest finite result, which e^x / 2 passes between 2.30258509e9 and 2.30258510e9, and 1
+             * of the value's sign for Tanh from 13 on; just below it Tanh is worked out, and rounds to 1. */
+            CheckHyperbolic("Sinh", TwoIntDecimalMath.Sinh, "-1e-12", "-1e-12"),
+            CheckHyperbolic("Cosh", TwoIntDecimalMath.Cosh, "1e-12", "1"),
+            CheckHyperbolic("Tanh", TwoIntDecimalMath.Tanh, "1e-12", "1e-12"),
+            CheckHyperbolic("Sinh", TwoIntDecimalMath.Sinh, "-Infinity", "-Infinity"),
+            CheckHyperbolic("Cosh", TwoIntDecimalMath.Cosh, "-Infinity", "Infinity"),
+            CheckHyperbolic("Tanh", TwoIntDecimalMath.Tanh, "Infinity", "1"),
+            CheckHyperbolic("Tanh", TwoIntDecimalMath.Tanh, "-13", "-1"),
+            CheckHyperbolic("Tanh", TwoIntDecimalMath.Tanh, "12.9999999", "1"),
+            CheckHyperbolic("Cosh", TwoIntDecimalMath.Cosh, "-2302585090", "2.50422003e999999998"),
+            CheckHyperbolic("Sinh", TwoIntDecimalMath.Sinh, "-2302585100", "-Infinity"),
+            CheckHyperbolic("Cosh", TwoIntDecimalMath.Cosh, "2.31e9", "Infinity"),
+            CheckHyperbolic("Sinh", TwoIntDecimalMath.Sinh, "1e10", "Infinity"),
+            /* Values the reduction takes ln 10s off, and those either side of where it starts to, 1.5 ln 10 =
+             * 3.45387764; and results near 0 and near 1, each keeping its digits. */
+            CheckHyperbolic("Sinh", TwoIntDecimalMath.Sinh, "1", "1.17520119"),
+            CheckHyperbolic("Sinh", TwoIntDecimalMath.Sinh, "-3.45", "-15.7343233"),
+            CheckHyperbolic("Sinh", TwoIntDecimalMath.Sinh, "3.4538776", "15.7955763"),
+            CheckHyperbolic("Cosh", TwoIntDecimalMath.Cosh, "3.45387764", "15.8271997"),
+            CheckHyperbolic("Sinh", TwoIntDecimalMath.Sinh, "13", "221206.696"),
+            CheckHyperbolic("Cosh", TwoIntDecimalMath.Cosh, "-13", "221206.696"),
+            CheckHyperbolic("Sinh", TwoIntDecimalMath.Sinh, "100", "1.34405857e43"),
+            CheckHyperbolic("Sinh", TwoIntDecimalMath.Sinh, "-700.5", "-8.36092981e303"),
+            CheckHyperbolic("Cosh", TwoIntDecimalMath.Cosh, "700", "5.07116027e303"),
+            CheckHyperbolic("Sinh", TwoIntDecimalMath.Sinh, "2302585090", "2.50422003e999999998"),
+            CheckHyperbolic("Sinh", TwoIntDecimalMath.Sinh, "0.0000123456789", "0.0000123456789"),
+            CheckHyperbolic("Tanh", TwoIntDecimalMath.Tanh, "0.0000123456789", "0.0000123456789"),
+            CheckHyperbolic("Cosh", TwoIntDecimalMath.Cosh, "0.00001", "1"),
+            CheckHyperbolic("Tanh", TwoIntDecimalMath.Tanh, "0.5", "0.462117157"),
+            CheckHyperbolic("Tanh", TwoIntDecimalMath.Tanh, "-1", "-0.761594156"),
+            CheckHyperbolic("Tanh", TwoIntDecimalMath.Tanh, "5", "0.999909204"),
+            CheckHyperbolic("Tanh", TwoIntDecimalMath.Tanh, "10", "0.999999996"),
+            CheckHyperbolic("Tanh", TwoIntDecimalMath.Tanh, "10.7", "0.999999999"),
+            /* Terms of about a tenth of a unit, which the random values rarely see: Sinh(-0.0633770028), 0.2
+             * units from halfway, turns where the series' h^6 term is left out, and Sinh(-0.0723016949), 0.085
+             * units from halfway, where A h1 h2 is taken away rather than added. */
+            CheckHyperbolic("Sinh", TwoIntDecimalMath.Sinh, "-0.0633770028", "-0.0634194385"),
+            CheckHyperbolic("Sinh", TwoIntDecimalMath.Sinh, "-0.0723016949", "-0.0723647046"),
+            /* The largest error found for each function, held to its bound rather than a digit. */
+            CheckWorstCase("Exp10", TwoIntDecimalMath.Exp10, FaithfulDecimal.Exp10, "-0.000106381426",
+                MAX_EXPONENTIAL_ERROR),
+            CheckWorstCase("Exp", TwoIntDecimalMath.Exp, FaithfulDecimal.Exp, "-0.00101337057",
+                MAX_EXPONENTIAL_ERROR),
+            CheckWorstCase("Log", TwoIntDecimalMath.Log, FaithfulDecimal.Log, "0.952529512",
+                MAX_LOGARITHM_ERROR),
+            CheckWorstCase("Log2", TwoIntDecimalMath.Log2, FaithfulDecimal.Log2, "0.95401828",
+                MAX_LOGARITHM_ERROR),
+            CheckWorstCase("Sin", TwoIntDecimalMath.Sin, FaithfulDecimal.Sin, "0.0734162843",
+                MAX_TRIGONOMETRIC_ERROR),
+            CheckWorstCase("Cos", TwoIntDecimalMath.Cos, FaithfulDecimal.Cos, "73.8972045",
+                MAX_TRIGONOMETRIC_ERROR),
+            CheckWorstCase("Tan", TwoIntDecimalMath.Tan, FaithfulDecimal.Tan, "0.072637564",
+                MAX_TRIGONOMETRIC_ERROR),
+            CheckWorstCase("Atan", TwoIntDecimalMath.Atan, FaithfulDecimal.Atan, "0.0500675935", MAX_ARC_ERROR),
+            CheckFaithful($"Atan2(0.0500675935, 1) within {MAX_ARC_ERROR} units in the last place",
+                () => TwoIntDecimalMath.Atan2(TwoIntDecimal.Parse("0.0500675935"), TwoIntDecimal.One),
+                () => FaithfulDecimal.Atan2((500_675_935, -2), (100_000_000, 0)), MAX_ARC_ERROR),
+            CheckWorstCase("Asin", TwoIntDecimalMath.Asin, FaithfulDecimal.Asin, "0.0500110371", MAX_ARC_ERROR),
+            CheckWorstCase("Acos", TwoIntDecimalMath.Acos, FaithfulDecimal.Acos, "0.998631504", MAX_ARC_ERROR),
+            CheckWorstCase("Sinh", TwoIntDecimalMath.Sinh, FaithfulDecimal.Sinh, "0.0636426348",
+                MAX_HYPERBOLIC_ERROR),
+            CheckWorstCase("Cosh", TwoIntDecimalMath.Cosh, FaithfulDecimal.Cosh, "2.93750286",
+                MAX_HYPERBOLIC_ERROR),
+            CheckWorstCase("Tanh", TwoIntDecimalMath.Tanh, FaithfulDecimal.Tanh, "0.063375774",
+                MAX_HYPERBOLIC_ERROR)
         };
         return new(Results.Length, Results.OfType<FailedTestResult>().ToArray());
     }

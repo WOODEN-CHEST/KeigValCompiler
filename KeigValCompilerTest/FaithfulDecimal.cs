@@ -13,8 +13,9 @@ internal static class FaithfulDecimal
     private const int MANTISSA_EXPONENT = TwoIntDecimal.MANTISSA_EXPONENT;
     private const int DIGIT_COUNT = TwoIntDecimal.MANTISSA_DIGIT_COUNT;
 
-    /* Below this exponent a power is held as the smallest fixed point magnitude of its sign, which changes
-     * neither neighbour of ten or e raised to it. */
+    /* Below this exponent a power is held as the smallest fixed point magnitude of its sign, which keeps both
+     * neighbours of ten raised to it, and of e raised to a negative one; e raised to a positive one comes out
+     * as exactly 1, its nearest decimal. */
     private const int TINY_EXPONENT = MANTISSA_EXPONENT - HighPrecision.DIGITS + DIGIT_COUNT;
 
     /* An exact value within 10^-EXACT_PLACES of a unit of a nine digit decimal is taken to be that decimal: a
@@ -29,13 +30,22 @@ internal static class FaithfulDecimal
     private const int LARGE_POWER_EXPONENT = 30;
     private const int LARGEST_POWER_SHIFT = 100;
 
-    /* Below this exponent an angle is under 10^-22, and its sine and tangent are itself. */
-    private const int TINY_ANGLE_EXPONENT = -22;
+    /* Below this exponent an angle is under 10^-21, and its sine and tangent are itself to the nearest decimal;
+     * from it on, the fixed point resolves which side of the angle they lie on, or snaps them to it. */
+    private const int TINY_ANGLE_EXPONENT = -21;
 
     /* Below this exponent a value is under 10^-30 and its arc sine and arc tangent are within 10^-60 of it,
      * and so is a quotient's arc tangent, below 10^-24, this many decades below 1 or more. */
     private const int TINY_ARC_EXPONENT = -30;
     private const int TINY_QUOTIENT_DECADES = 25;
+
+    /* Below this exponent a value is under 10^-21, and its hyperbolic sine and tangent are itself and its
+     * hyperbolic cosine 1, within 10^-42, as TINY_ANGLE_EXPONENT has it; from this one on it is at least 10^10,
+     * past where e^|x| / 2 is an infinity. From HYPERBOLIC_LIMIT on, e^-|x| is below 10^-60 of e^|x|, so that
+     * sinh and cosh are e^|x| / 2 and tanh is 1. */
+    private const int TINY_HYPERBOLIC_EXPONENT = -21;
+    private const int HUGE_HYPERBOLIC_EXPONENT = 10;
+    private const int HYPERBOLIC_LIMIT = 70;
 
 
     // Internal static methods.
@@ -251,6 +261,14 @@ internal static class FaithfulDecimal
         return Around(HighPrecision.Acos(Fixed));
     }
 
+    /* sinh(value), cosh(value) and tanh(value): NaN for NaN; for an infinity, an infinity of its sign,
+     * +Infinity and 1 of its sign; and at 0, 0, 1 and 0. */
+    internal static FaithfulRange Sinh((int Mantissa, int Exponent) value) => Hyperbolic(value, false, false);
+
+    internal static FaithfulRange Cosh((int Mantissa, int Exponent) value) => Hyperbolic(value, true, false);
+
+    internal static FaithfulRange Tanh((int Mantissa, int Exponent) value) => Hyperbolic(value, false, true);
+
     /* 10^power. */
     internal static FaithfulRange Exp10((int Mantissa, int Exponent) power) => PowerOfTen(power, false);
 
@@ -368,6 +386,48 @@ internal static class FaithfulDecimal
             return Around(HighPrecision.FromFraction((Cosine.Sign < 0) ? -Sine : Sine, BigInteger.Abs(Cosine)));
         }
         return Around(isCosine ? HighPrecision.Cos(Angle) : HighPrecision.Sin(Angle));
+    }
+
+    /* The hyperbolic sine or cosine of a value, or its tangent, the sine over the cosine, from E = e^|x| and
+     * 1/E in fixed point, below HYPERBOLIC_LIMIT, and from e^|x| / 2 = 10^((|x| - ln 2) / ln 10) from there
+     * on. */
+    private static FaithfulRange Hyperbolic((int Mantissa, int Exponent) value, bool isCosine, bool isTangent)
+    {
+        if (ExactDecimal.IsNaN(value))
+        {
+            return Both(ExactDecimal.NAN);
+        }
+        if (ExactDecimal.IsZero(value) || (value.Exponent < TINY_HYPERBOLIC_EXPONENT))
+        {
+            return Both(isCosine ? (TwoIntDecimal.MIN_MANTISSA, 0) : value);
+        }
+        int Sign = (isCosine || !ExactDecimal.IsNegative(value)) ? 1 : -1;
+        bool IsHuge = ExactDecimal.IsInfinity(value) || (value.Exponent >= HUGE_HYPERBOLIC_EXPONENT);
+        BigInteger Magnitude = IsHuge ? BigInteger.Zero : Math.Abs(value.Mantissa)
+            * BigInteger.Pow(10, HighPrecision.DIGITS + value.Exponent - MANTISSA_EXPONENT);
+        bool IsLarge = IsHuge || (Magnitude >= HighPrecision.FromInteger(HYPERBOLIC_LIMIT));
+        if (isTangent && IsLarge)
+        {
+            return Both((Sign * TwoIntDecimal.MIN_MANTISSA, 0));
+        }
+        if (IsHuge)
+        {
+            return Both(ExactDecimal.Infinity(Sign < 0));
+        }
+        if (IsLarge)
+        {
+            return Signed(AroundPowerOfTen(HighPrecision.FromFraction(Magnitude - HighPrecision.LN_2,
+                HighPrecision.LN_10)), Sign);
+        }
+
+        BigInteger Power = HighPrecision.FromFraction(Magnitude, HighPrecision.LN_10);
+        BigInteger Whole = HighPrecision.FloorDivide(Power, HighPrecision.ONE);
+        BigInteger Raised = HighPrecision.Pow10(Power - HighPrecision.FromInteger(Whole))
+            * BigInteger.Pow(10, (int)Whole);
+        BigInteger Inverse = HighPrecision.FromFraction(HighPrecision.ONE, Raised);
+        BigInteger Exact = isTangent ? HighPrecision.FromFraction(Raised - Inverse, Raised + Inverse)
+            : (isCosine ? (Raised + Inverse) : (Raised - Inverse)) / 2;
+        return Around(Sign * Exact);
     }
 
     /* The logarithm of a value in the base whose natural logarithm is given. NaN and the negative values give
@@ -512,7 +572,8 @@ internal static class FaithfulDecimal
             + MANTISSA_EXPONENT;
         (int, int) Lower = Saturate(Below, Exponent);
         (int, int) Upper = Rest.IsZero ? Lower : Saturate(Below + 1, Exponent);
-        return new(Lower, Upper, Rest.IsZero ? 0 : ((double)Rest / denominator.Mantissa));
+        /* Where both neighbours saturate alike, the distance between them means nothing. */
+        return new(Lower, Upper, (Lower == Upper) ? 0 : ((double)Rest / denominator.Mantissa));
     }
 
     /* Whether a value is NaN, an infinity or beyond -1 and 1. */

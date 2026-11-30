@@ -178,7 +178,7 @@ internal static class DecimalArithmetic
         IntProvider Numerator = Abs(left.Mantissa);
         /* A zero divisor is a special result; guarding it keeps the arithmetic below from failing. */
         IntProvider Divisor = If(IsBelow(Abs(right.Mantissa), MIN_MANTISSA), MIN_MANTISSA, Abs(right.Mantissa));
-        LongDivision Division = DivideNineDigits(Numerator, Divisor);
+        LongDivision Division = DivideNineDigits(Numerator, Divisor, "t");
         List<ProgramStep> Steps = new(Division.Steps)
         {
             Assign(RoundedMagnitude, Add(Mul(Division.First, LIMB), Division.Second,

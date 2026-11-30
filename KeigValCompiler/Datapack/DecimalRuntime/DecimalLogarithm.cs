@@ -21,7 +21,9 @@ namespace KeigValCompiler.Datapack.DecimalRuntime;
  * limbs, down to the lowest int's unit. The rest, which is the series after them, the table's residual and what
  * is left of P and Q, comes to at most about a thousandth of the result. It is added in as a float, to the
  * nearest unit of the lowest int, before the result's digits are counted, so that rounding the sum to nine
- * digits decides alone. */
+ * digits decides alone. For Log with a base, whose two logarithms divide, so that each has to be right to more
+ * than its own nine digits, C = L |u|^3 / 3 = Q |u| 2/3 is worked out from limbs too, and the rest comes to at
+ * most about 3 * 10^-5 of the result. */
 internal static class DecimalLogarithm
 {
     // Static fields.
@@ -61,6 +63,13 @@ internal static class DecimalLogarithm
     private const float SQUARE_REST_SCALE = 0.005f;
     private const float SQUARE_CROSS_SCALE = 5E-12f;
 
+    /* C = Q |D| / (1.5 * 10^10): QH |D| = CH 10^9 + CL makes it (CH 10^9 + CL) / 3000, of which the nearest
+     * whole number to CH / 3000 goes to the middle int and the rest, at most about 5 * 10^8 in size, to the
+     * lowest in float, with Q's own rest times |D| / (1.5 * 10^10). */
+    private const int CUBE_SPLIT = 3_000;
+    private const float CUBE_REST_DIVISOR = CUBE_SPLIT;
+    private const float CUBE_CROSS_SCALE = 6.6666667E-11f;
+
     /* u = D * 10^-10, and |u| / 2. */
     private const float REDUCED_UNIT = 1E-10f;
     private const float HALF_REDUCED_UNIT = 5E-11f;
@@ -69,6 +78,7 @@ internal static class DecimalLogarithm
     private const float LOW_UNITS_PER_MIDDLE = 1E+09f;
     private const float MIDDLE_UNITS_PER_LOW = 1E-09f;
     private const float HALF = 0.5f;
+    private const float NEGATIVE_ONE = -1f;
 
     /* For e and two, the whole part times log_b(10)'s float rest is split at 10^4: the low part goes in with
      * the other floats, and the high part, which only matters once the result is past 2 * 10^4, straight to
@@ -108,13 +118,14 @@ internal static class DecimalLogarithm
     internal static ProviderProgram Log2Program(DecimalOperand value, DecimalRegisters result) =>
         BuildLogarithm(BASE_TWO, value, result);
 
-    /* log_base(value) = ln(value) / ln(base): 31 commands. Each natural logarithm is worked out as for Log, to
-     * twelve digits, and DecimalBlocks.BuildQuotient divides them: their mantissas' quotient comes exactly from
-     * long division, and the remainder and both fractions correct it in float, a term of at most about 10^4 in
-     * thousandths of its last digit, so that the result is within one unit. The special values are what the
-     * quotient of the two logarithms would give, as Divide gives it: NaN for an operand which is NaN or
-     * negative, for zero or Infinity both ways, and for 1 both ways; an infinity where the value is zero or
-     * Infinity, or the base 1; and zero where the base is zero or Infinity, or the value 1. */
+    /* log_base(value) = ln(value) / ln(base): 33 commands. Each natural logarithm is worked out as for Log but
+     * with C exact too, within about 1.2 * 10^-11 of itself, and kept to twelve digits;
+     * DecimalBlocks.BuildQuotient divides them: their mantissas' quotient comes exactly from long division, and
+     * the remainder and both fractions correct it in float, a term of at most about 10^4 in thousandths of its
+     * last digit, so that the result is within one unit. The special values are what the quotient of the two
+     * logarithms would give, as Divide gives it: NaN for an operand which is NaN or negative, for zero or
+     * Infinity both ways, and for 1 both ways; an infinity where the value is zero or Infinity, or the base 1;
+     * and zero where the base is zero or Infinity, or the value 1. */
     internal static ProviderProgram LogWithBaseProgram(DecimalOperand value, DecimalOperand numberBase,
         DecimalRegisters result)
     {
@@ -170,11 +181,13 @@ internal static class DecimalLogarithm
     }
 
     /* The steps which sum the magnitude of a value's logarithm in three ints, in the registers named after the
-     * prefix given, and those ints; for base ten the magnitude was at most 5.7 * 10^-12 off on 300,000 sampled
-     * values. The table's index is assigned first and read last by the middle int's step. A negative mantissa
-     * is read as the smallest one, so a caller wanting the logarithm of a magnitude passes the magnitude. */
-    internal static LogarithmSum BuildSum(LogarithmBase logBase, DecimalOperand value, string prefix,
-        List<ProgramStep> steps)
+     * prefix given, and those ints. For base ten the magnitude was at most 6.4 * 10^-12 off where it is most,
+     * near 0.952, where |u| is largest, and 3.6 * 10^-13 where isCubeExact holds, which sums C exactly too, at
+     * the cost of a command and about 230 nodes; for base e then, 6.9 * 10^-13, 1.2 * 10^-11 of itself. The
+     * table's index is assigned first and read last by the middle int's step. A negative mantissa is read as
+     * the smallest one, so a caller wanting the logarithm of a magnitude passes the magnitude. */
+    internal static LogarithmSum BuildSum(LogarithmBase logBase, DecimalOperand value, bool isCubeExact,
+        string prefix, List<ProgramStep> steps)
     {
         ArgumentNullException.ThrowIfNull(logBase, nameof(logBase));
         ArgumentNullException.ThrowIfNull(value, nameof(value));
@@ -224,9 +237,26 @@ internal static class DecimalLogarithm
             FloatMul(FromInt(Magnitude), logBase.SlopeRest));
         FloatProvider SquareRest = FloatAdd(FloatMul(FromInt(Square.Low), SQUARE_REST_SCALE),
             FloatMul(FromInt(SlopeLow), FromInt(Magnitude), SQUARE_CROSS_SCALE));
-        FloatProvider Small = FloatSub(FloatMul(LinearRest, FloatSub(FromInt(Direction),
-            FloatMul(FromInt(ResultSign), FromInt(Magnitude), HALF_REDUCED_UNIT))),
-            FloatMul(FromInt(ResultSign), SquareRest));
+        FloatProvider LinearPart = FloatMul(LinearRest, FloatSub(FromInt(Direction),
+            FloatMul(FromInt(ResultSign), FromInt(Magnitude), HALF_REDUCED_UNIT)));
+        FloatProvider Small = FloatSub(LinearPart, FloatMul(FromInt(ResultSign), SquareRest));
+        IntProvider? CubeMiddle = null;
+        if (isCubeExact)
+        {
+            /* C with P's sign, its rest at most about 5 * 10^8 units, and Q's rest, which C holds too, times
+             * |D| / (1.5 * 10^10), so that the lowest int's sum below stays within -1.06 * 10^9 and
+             * 2.06 * 10^9. CH is kept, since the middle int and the rest each read it. */
+            Register CubeHigh = new(prefix + ".ch");
+            LimbProduct Cube = Product(QH, Magnitude);
+            steps.Add(Assign(CubeHigh, Cube.High));
+            IntProvider CH = Score(CubeHigh);
+            CubeMiddle = Div(Add(CH, CUBE_SPLIT / 2), CUBE_SPLIT);
+            FloatProvider CubeRest = FloatDiv(FloatAdd(FloatMul(FromInt(Sub(CH, Mul(CubeMiddle, CUBE_SPLIT))),
+                LOW_UNITS_PER_MIDDLE), FromInt(Cube.Low)), CUBE_REST_DIVISOR);
+            Small = FloatAdd(LinearPart, FloatMul(SquareRest, FloatSub(FloatMul(FromInt(Direction),
+                FromInt(Magnitude), CUBE_CROSS_SCALE), FromInt(ResultSign))),
+                FloatMul(FromInt(Direction), CubeRest));
+        }
 
         /* The terms which may be large: the series, the table's residual, from which log_b(10)'s own is taken
          * first below 1, so that at R = 10 the two cancel exactly, and for e and two the low part of the whole
@@ -236,7 +266,8 @@ internal static class DecimalLogarithm
             FloatLookup(logBase.StepResiduals)), FloatLookup(logBase.StepResiduals));
         List<FloatProvider> LargeTerms = new()
         {
-            FloatMul(FromInt(ResultSign), logBase.SeriesScale, BuildSeries(FloatMul(FromInt(D), REDUCED_UNIT))),
+            FloatMul(FromInt(ResultSign), logBase.SeriesScale, BuildSeries(FloatMul(FromInt(D), REDUCED_UNIT),
+                isCubeExact)),
             TableRest
         };
         if (!IsWholeExact)
@@ -258,6 +289,10 @@ internal static class DecimalLogarithm
             Mul(Direction, Div(SlopeHigh, SLOPE_SPLIT)), Negate(Mul(ResultSign, Div(QH, SQUARE_SPLIT))),
             FloorDiv(ExactLow, MANTISSA_LIMIT), Score(LargeHigh), FloorDiv(Score(LowSum), MANTISSA_LIMIT)
         };
+        if (CubeMiddle != null)
+        {
+            MiddleTerms.Add(Mul(Direction, CubeMiddle));
+        }
         IntProvider WholeHigh = WholeCount;
         if (!IsWholeExact)
         {
@@ -285,7 +320,7 @@ internal static class DecimalLogarithm
         Register Scale = new("t.j");
         Register RoundedMagnitude = new("t.mr");
         List<ProgramStep> Steps = new();
-        LogarithmSum Sum = BuildSum(logBase, value, "t", Steps);
+        LogarithmSum Sum = BuildSum(logBase, value, false, "t", Steps);
         Steps.Add(Assign(Scale, BuildScale(Sum)));
         IntProvider Places = Score(Scale);
 
@@ -329,7 +364,7 @@ internal static class DecimalLogarithm
         Register Scale = new(prefix + ".j");
         Register Mantissa = new(prefix + ".m");
         Register Fraction = new(prefix + ".f");
-        LogarithmSum Sum = BuildSum(BASE_E, value, prefix, steps);
+        LogarithmSum Sum = BuildSum(BASE_E, value, true, prefix, steps);
         steps.Add(Assign(Scale, BuildScale(Sum)));
         IntProvider Places = Score(Scale);
 
@@ -386,14 +421,16 @@ internal static class DecimalLogarithm
         return (Score(SlopeHigh), Score(SlopeLow));
     }
 
-    /* ln(1 + u) - u + u^2 / 2 = u^3 / 3 - u^4 / 4 + ... - u^8 / 8, by Horner's rule. */
-    private static FloatProvider BuildSeries(FloatProvider u)
+    /* ln(1 + u) - u + u^2 / 2 = u^3 / 3 - u^4 / 4 + ... - u^8 / 8, by Horner's rule, or less u^3 / 3 where the
+     * cube is exact, -(u^4 / 4 - u^5 / 5 + ... + u^8 / 8). */
+    private static FloatProvider BuildSeries(FloatProvider u, bool isCubeExact)
     {
+        int FirstIndex = isCubeExact ? 1 : 0;
         FloatProvider Sum = SERIES_COEFFICIENTS[^1];
-        for (int Index = SERIES_COEFFICIENTS.Count - 2; Index >= 0; Index--)
+        for (int Index = SERIES_COEFFICIENTS.Count - 2; Index >= FirstIndex; Index--)
         {
             Sum = FloatSub(SERIES_COEFFICIENTS[Index], FloatMul(u, Sum));
         }
-        return FloatMul(u, u, u, Sum);
+        return isCubeExact ? FloatMul(u, u, u, u, Sum, NEGATIVE_ONE) : FloatMul(u, u, u, Sum);
     }
 }

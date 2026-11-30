@@ -151,7 +151,7 @@ internal static class DecimalBlocks
             Mul(2, Limb1, Limb2), Mul(Limb2, Limb2));
     }
 
-    /* The exact product of a magnitude below 10^9 and one below 10^5 / 10, the first split at 10^5: as
+    /* The exact product of a magnitude below 10^9 and one below 1.1 * 10^4, the first split at 10^5: as
      * Product's, its high nine digits and its low nine, from two products, each of which reads the small
      * magnitude once, where Product reads each of its limbs several times. Both partial products and the low
      * sum, below 2.1 * 10^9, stay inside int. A constant's two parts are written as constants. */
@@ -229,8 +229,7 @@ internal static class DecimalBlocks
      * remainder which corrects it. A divisor of fewer digits does as well, with p = 9 for a numerator below it,
      * and so does one up to 1.07 * 10^9, past which twice it and a little more no longer fit an int. The four
      * registers are named after the prefix given. */
-    internal static LongDivision DivideNineDigits(IntProvider numerator, IntProvider divisor,
-        string prefix = "t")
+    internal static LongDivision DivideNineDigits(IntProvider numerator, IntProvider divisor, string prefix)
     {
         ArgumentNullException.ThrowIfNull(numerator, nameof(numerator));
         ArgumentNullException.ThrowIfNull(divisor, nameof(divisor));
@@ -276,19 +275,6 @@ internal static class DecimalBlocks
         CorrectedQuotient Quotient = BuildCorrectedQuotient(numerator, numeratorShare, divisor, divisorShare,
             prefix, steps);
         return BuildRoundedQuotient(Quotient, exponent, prefix, steps);
-    }
-
-    /* The steps which divide the mantissas by DivideNineDigits and correct what it leaves, R, in float, in
-     * thousandths of the quotient Q's last digit, kept in a register:
-     *     (Mn + Fn) / (Md + Fd) = (Q + R / Md)(1 + Fn / Mn) / (1 + Fd / Md),
-     * the correction staying within about 11 units; and the quotient and its correction. Five commands. */
-    internal static CorrectedQuotient BuildCorrectedQuotient(IntProvider numerator, FloatProvider numeratorShare,
-        IntProvider divisor, FloatProvider divisorShare, string prefix, List<ProgramStep> steps)
-    {
-        ArgumentNullException.ThrowIfNull(steps, nameof(steps));
-        LongDivision Division = DivideNineDigits(numerator, divisor, prefix);
-        steps.AddRange(Division.Steps);
-        return BuildCorrection(Division, divisor, numeratorShare, divisorShare, null, null, prefix, steps);
     }
 
     /* The step which corrects a long division's quotient, as BuildCorrectedQuotient describes, and the quotient
@@ -403,6 +389,19 @@ internal static class DecimalBlocks
 
 
     // Private static methods.
+    /* The steps which divide the mantissas by DivideNineDigits and correct what it leaves, R, in float, in
+     * thousandths of the quotient Q's last digit, kept in a register:
+     *     (Mn + Fn) / (Md + Fd) = (Q + R / Md)(1 + Fn / Mn) / (1 + Fd / Md),
+     * the correction staying within about 11 units; and the quotient and its correction. Five commands. */
+    private static CorrectedQuotient BuildCorrectedQuotient(IntProvider numerator, FloatProvider numeratorShare,
+        IntProvider divisor, FloatProvider divisorShare, string prefix, List<ProgramStep> steps)
+    {
+        ArgumentNullException.ThrowIfNull(steps, nameof(steps));
+        LongDivision Division = DivideNineDigits(numerator, divisor, prefix);
+        steps.AddRange(Division.Steps);
+        return BuildCorrection(Division, divisor, numeratorShare, divisorShare, null, null, prefix, steps);
+    }
+
     /* A product of two magnitudes below 2^30 from the five columns of its limbs' partial products, from 10^0 to
      * 10^12, each below 2^31. */
     private static LimbProduct FromColumns(IntProvider column0, IntProvider column1, IntProvider column2,

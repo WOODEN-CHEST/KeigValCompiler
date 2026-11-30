@@ -25,6 +25,9 @@ The datapacks' first entry point is the functions called in the load tag.
 The function called by load is the source code's `Main` function, not the tick one. To have a ticking datapack,
 the user must subscribe to the server's tick event.
 
+The main function can be placed in any class. It has to be called `Main`, be static and has a single parameter of type
+`DatapackEntryArgs`. The `DatapackEntryArgs` will contain arguments for that specific datapack. Right now that class is empty.s
+
 The datapack initially defines 3 functions each in the load and tick tag of the `minecraft` namespace, not replacing existing ones.
 
 For both load and tick, the 3 functions are like start, execute and stop functions. The first one begins the operation,
@@ -47,6 +50,12 @@ Using a macro, the score value is restored in the end function, and storage data
 The split is done in the load and tick tags, as Minecraft creates a new call stack for each called function in a tag.
 
 
+### Main load function.
+
+The main load function creates all scoreboards, NBT data and other things needed by the datapack to exist.
+It then executes the
+
+
 
 ## Macro arguments.
 
@@ -61,3 +70,7 @@ performance by hardcoding the argument path and not generating it. Functions whi
 to not be recursive, use the `Dynamic` compound, which gets a argument number for each function call.
 
 Both constant and dynamic arg compounds for each function call are removed with the `data remove` command once the function has ended.
+
+
+## Registers.
+

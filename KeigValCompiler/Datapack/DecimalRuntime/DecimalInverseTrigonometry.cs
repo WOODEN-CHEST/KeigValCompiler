@@ -273,17 +273,20 @@ internal static class DecimalInverseTrigonometry
         IntProvider NearK = Min(K, NEAREST_DECADES);
         IntProvider PlacesPower = Pow(10, Add(NearK, 1));
 
-        /* j, the nearest tenth to t, from t in float, and 0 from three decades apart on. */
+        /* j, the nearest tenth to t: from t in float for k of 0 and 1, exactly for k = 2, where it is 1 only
+         * where P is 5Q or more, since a float t could round up to 1/20 from just below it, and 0 from three
+         * decades apart on. */
         FloatProvider MantissaRatio = FloatDiv(FromInt(SmallMantissa), FromInt(LargeMantissa));
-        steps.Add(Assign(DecimalTables.INDEX, If(IsAtMost(K, NEAREST_DECADES), Min(FromFloat(FloatFloor(FloatAdd(
-            FloatMul(MantissaRatio, FloatIf(IsEqual(K, 0), TEN, FloatIf(IsEqual(K, 1), 1f, TENTH))), HALF))),
-            DecimalTables.ARCTANGENT_STEPS), 0)));
+        steps.Add(Assign(DecimalTables.INDEX, If(IsBelow(K, NEAREST_DECADES), Min(FromFloat(FloatFloor(FloatAdd(
+            FloatMul(MantissaRatio, FloatIf(IsEqual(K, 0), TEN, 1f)), HALF))), DecimalTables.ARCTANGENT_STEPS),
+            If(IsEqual(K, NEAREST_DECADES), OneIf(IsAtLeast(Div(SmallMantissa, 5), LargeMantissa)), 0))));
         IntProvider J = Score(DecimalTables.INDEX);
         ProviderPredicate IsFirstStep = IsEqual(J, 0);
         ProviderPredicate IsDirect = AllOf(IsEqual(Code, 0), IsFirstStep);
 
         /* For j from 1, u's numerator in units of Q's last digit, as an int T: N = T / 10 for k of 0 and 1, and
-         * T / 100 for k = 2, where j is 1 and Q below 2 * 10^8. At j = 0, N is P. */
+         * T / 100 for k = 2, where j is 1 only where P is 5Q or more, so that T, from -5Q to 0, has nine digits
+         * at most. At j = 0, N is P. */
         steps.Add(Assign(Tangent, If(IsFirstStep, 0, If(IsEqual(K, 0),
             Sub(Mul(Sub(SmallMantissa, Mul(J, Div(LargeMantissa, 10))), 10), Mul(J, Mod(LargeMantissa, 10))),
             If(IsEqual(K, 1), Sub(SmallMantissa, Mul(J, LargeMantissa)),

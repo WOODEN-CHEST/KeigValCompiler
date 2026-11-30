@@ -134,8 +134,10 @@ public builtin readonly struct Decimal : IEquatable<decimal>, IComparable<decima
 
     public static builtin decimal Log10(decimal value);
 
-    /* Trigonometry, in radians, each function within one unit in the last place. Sin, Cos and Tan take
-     * every angle below 1e9 in size and give NaN from there on; Asin and Acos give NaN beyond -1 and 1. */
+    /* Trigonometry, in radians. The builtins, Sin to Atan2, are each within one unit in the last place: Sin,
+     * Cos and Tan take every angle below 1e9 in size and give NaN from there on, and Asin and Acos give NaN
+     * beyond -1 and 1. DegreesToRadians and RadiansToDegrees multiply by Pi / 180m and 180m / Pi, each rounded
+     * to nine digits, and may be about two units off. */
     public static decimal DegreesToRadians(decimal degrees) => degrees * (Pi / 180m);
 
     public static decimal RadiansToDegrees(decimal radians) => radians * (180m / Pi);
@@ -154,6 +156,8 @@ public builtin readonly struct Decimal : IEquatable<decimal>, IComparable<decima
 
     public static builtin decimal Atan2(decimal y, decimal x);
 
+    /* Hyperbolic functions, each within one unit in the last place. Sinh and Cosh give an infinity where the
+     * result is past every exponent, and Tanh is 1 of the value's sign from 13 on. */
     public static builtin decimal Sinh(decimal value);
 
     public static builtin decimal Cosh(decimal value);

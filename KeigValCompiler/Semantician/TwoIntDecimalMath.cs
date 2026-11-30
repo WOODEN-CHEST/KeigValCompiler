@@ -4,32 +4,15 @@ namespace KeigValCompiler.Semantician;
  *
  * TwoIntDecimal itself holds the number and the operations which are exact or correctly rounded: the
  * four arithmetic operators, the remainder, comparison and the rounding family, each a decimal
- * program. Sqrt here is one too, and rounds correctly. Cbrt, NthRoot, Pow, Exp10, Exp, the logarithms and
- * the trigonometric functions and their inverses are programs as well, each within one unit in the last
- * place and exact where its exact result has nine digits. Everything else here approximates, and is not a
- * program yet: each function is a C# loop over TwoIntDecimal's operators and those programs, which the
- * backend cannot write out as it is. They are to become decimal programs too, one family at a time.
- *
- * Until then, every algorithm whose accuracy grows with the amount of work it does takes an
- * iteration count, with an overload that uses the default below, chosen to reach the nine digits the
- * format can hold. The counts are internal: the library takes none.
- *
- * Accuracy the algorithms lose, sampled against exact values, which gives a floor on the worst case
- * rather than a bound: the hyperbolic functions lose digits through their own arithmetic, although Exp,
- * which they go through, no longer does.
+ * program. Sqrt here is one too, and rounds correctly. Every other function is a program as well, each
+ * within one unit in the last place and exact where its exact result has nine digits: Cbrt, NthRoot, Pow,
+ * Exp10, Exp, the logarithms, and the trigonometric and hyperbolic functions and the inverse trigonometric
+ * ones. DegToRad and RadToDeg are a multiplication.
  *
  * As in TwoIntDecimal, nothing here throws. Undefined results are NaN and out-of-range results are
  * an infinity or zero. */
 internal static class TwoIntDecimalMath
 {
-    // Internal static fields.
-    /* The default iteration count. The hyperbolic sine's series adds more than a digit per term. */
-    internal const int DEFAULT_SERIES_ITERATIONS = 24;
-
-    internal const int MIN_SERIES_ITERATIONS = 1;
-    internal const int MAX_SERIES_ITERATIONS = 1_000;
-
-
     // Private static fields.
     /* Constants. */
     private static readonly TwoIntDecimal DEGREES_TO_RADIANS = TwoIntDecimal.FromComponents(174_532_925, -2);
@@ -39,10 +22,6 @@ internal static class TwoIntDecimalMath
     private const int SQUARE_DEGREE = 2;
     private const int CUBE_DEGREE = 3;
     private const int RECIPROCAL_DEGREE = -1;
-
-    /* Past this the hyperbolic tangent is one to every digit the format has. */
-    private static readonly TwoIntDecimal TANH_SATURATION_POINT =
-        TwoIntDecimal.FromComponents(120_000_000, 1);
 
     // Internal methods.
     /* Roots. */
@@ -119,100 +98,14 @@ internal static class TwoIntDecimalMath
 
     internal static TwoIntDecimal Atan2(TwoIntDecimal y, TwoIntDecimal x) => TwoIntDecimalPrograms.Atan2(y, x);
 
-    /* Hyperbolic functions. */
-    internal static TwoIntDecimal Sinh(TwoIntDecimal dec) => Sinh(dec, DEFAULT_SERIES_ITERATIONS);
+    /* Hyperbolic functions. Sinh, Cosh and Tanh are each within one unit in the last place, and exact at 0, by
+     * the programs in DecimalHyperbolic, which reduce the value by a ln 10 of twenty-seven digits and work the
+     * result out from a table of e^(j/8) / 2 and e^(-j/8) / 2 and a short series, and need no iterations. NaN
+     * gives NaN; an infinity, or a result past every exponent, gives an infinity for Sinh and Cosh; and Tanh is
+     * 1 of the value's sign from 13 on. */
+    internal static TwoIntDecimal Sinh(TwoIntDecimal dec) => TwoIntDecimalPrograms.Sinh(dec);
 
-    internal static TwoIntDecimal Sinh(TwoIntDecimal dec, int iterations)
-    {
-        if (!TwoIntDecimal.IsFinite(dec) || TwoIntDecimal.IsZero(dec))
-        {
-            return dec;
-        }
+    internal static TwoIntDecimal Cosh(TwoIntDecimal dec) => TwoIntDecimalPrograms.Cosh(dec);
 
-        /* Near zero the two exponentials are almost equal and subtracting them would throw away
-         * most of the digits, so the series is used instead. */
-        if (TwoIntDecimal.Abs(dec) < TwoIntDecimal.Half)
-        {
-            return SinhSeries(dec, iterations);
-        }
-
-        TwoIntDecimal Raised = Exp(dec);
-        return (Raised - (TwoIntDecimal.One / Raised)) * TwoIntDecimal.Half;
-    }
-
-    internal static TwoIntDecimal Cosh(TwoIntDecimal dec) => Cosh(dec, DEFAULT_SERIES_ITERATIONS);
-
-    internal static TwoIntDecimal Cosh(TwoIntDecimal dec, int iterations)
-    {
-        if (TwoIntDecimal.IsNaN(dec))
-        {
-            return TwoIntDecimal.NaN;
-        }
-        if (TwoIntDecimal.IsInfinity(dec))
-        {
-            return TwoIntDecimal.PositiveInfinity;
-        }
-
-        TwoIntDecimal Raised = Exp(dec);
-        if (TwoIntDecimal.IsInfinity(Raised))
-        {
-            return TwoIntDecimal.PositiveInfinity;
-        }
-        return (Raised + (TwoIntDecimal.One / Raised)) * TwoIntDecimal.Half;
-    }
-
-    internal static TwoIntDecimal Tanh(TwoIntDecimal dec) => Tanh(dec, DEFAULT_SERIES_ITERATIONS);
-
-    internal static TwoIntDecimal Tanh(TwoIntDecimal dec, int iterations)
-    {
-        if (TwoIntDecimal.IsNaN(dec))
-        {
-            return TwoIntDecimal.NaN;
-        }
-        if (TwoIntDecimal.IsZero(dec))
-        {
-            return dec;
-        }
-
-        /* Far from zero both halves overflow while their ratio has long since settled on one. */
-        if (TwoIntDecimal.Abs(dec) >= TANH_SATURATION_POINT)
-        {
-            return TwoIntDecimal.Sign(dec) < 0 ? -TwoIntDecimal.One : TwoIntDecimal.One;
-        }
-
-        return Sinh(dec, iterations) / Cosh(dec, iterations);
-    }
-
-
-    // Private methods.
-    /* Primitives: a clamp, matching the one in TwoIntDecimal. */
-    private static int Clamp(int value, int min, int max)
-    {
-        if (value < min)
-        {
-            return min;
-        }
-        if (value > max)
-        {
-            return max;
-        }
-        return value;
-    }
-
-    /* Series. */
-    /* sinh(x) for small x, where the difference of two exponentials would cancel. */
-    private static TwoIntDecimal SinhSeries(TwoIntDecimal dec, int iterations)
-    {
-        int Steps = Clamp(iterations, MIN_SERIES_ITERATIONS, MAX_SERIES_ITERATIONS);
-        TwoIntDecimal Squared = dec * dec;
-        TwoIntDecimal Term = dec;
-        TwoIntDecimal Sum = dec;
-
-        for (int i = 1; i <= Steps; i++)
-        {
-            Term = (Term * Squared) / ((2 * i) * ((2 * i) + 1));
-            Sum = Sum + Term;
-        }
-        return Sum;
-    }
+    internal static TwoIntDecimal Tanh(TwoIntDecimal dec) => TwoIntDecimalPrograms.Tanh(dec);
 }

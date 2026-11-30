@@ -79,11 +79,11 @@ internal static class DecimalPower
 
     // Internal static methods.
     /* The degree-th root of value: 25 commands. z = log10|x| / n is the logarithm's sum of DecimalLogarithm, at
-     * most about 6 * 10^-12 off, divided exactly: its whole part, then nine digits by DecimalBlocks' long
-     * division, then the rest in float. A root keeps the value's sign, and the special values are what
-     * TwoIntDecimalMath gave before it was a program: NaN for NaN, for the degree 0 or int.MinValue, and for an
-     * even root of a negative value; the value itself for the degree 1; and for a negative degree, which is the
-     * reciprocal of the root, Infinity for zero and zero for an infinity. */
+     * most about 6.4 * 10^-12 off, divided exactly: its whole part, then nine digits by DecimalBlocks' long
+     * division, then the rest in float. A root keeps the value's sign, and the special values are: NaN for NaN,
+     * for the degree 0 or int.MinValue, and for an even root of a negative value; the value itself for the
+     * degree 1; and for a negative degree, which is the reciprocal of the root, Infinity for zero and zero for
+     * an infinity. */
     internal static ProviderProgram RootNProgram(DecimalOperand value, IntProvider degree,
         DecimalRegisters result)
     {
@@ -95,7 +95,7 @@ internal static class DecimalPower
 
         List<ProgramStep> Steps = new();
         LogarithmSum Sum = DecimalLogarithm.BuildSum(DecimalLogarithm.BASE_TEN,
-            new DecimalOperand(Abs(value.Mantissa), value.Exponent), "t", Steps);
+            new DecimalOperand(Abs(value.Mantissa), value.Exponent), false, "t", Steps);
 
         /* |n|, int.MinValue, whose magnitude no int holds, being read as int.MaxValue, and the divisor, guarded
          * for the degree 0, which gives NaN. */
@@ -163,11 +163,11 @@ internal static class DecimalPower
      * through tables of 27 digits, and the series of the logarithm of what is left, from which v and K =
      * log10(1 + v) / v are exact enough that the logarithm keeps its digits however near x is to 1, and then
      * multiplied by y's mantissa once, exactly. A whole power of a negative value has the sign of that power's
-     * parity, as TwoIntDecimal.IsOddInteger decides it, and the special values are those TwoIntDecimalMath gave
-     * before Pow was a program: 1 for a power of 0 and for the value 1, even with NaN; NaN for NaN and for a
-     * negative value to a power which is not whole; to an infinite power, 1 for -1, Infinity where the
-     * magnitude grows and 0 where it shrinks; for an infinite value, an infinity to a positive power and 0 to a
-     * negative one; and for zero, 0 to a positive power and Infinity to a negative one. */
+     * parity, as TwoIntDecimal.IsOddInteger decides it, and the special values are: 1 for a power of 0 and for
+     * the value 1, even with NaN; NaN for NaN and for a negative value to a power which is not whole; to an
+     * infinite power, 1 for -1, Infinity where the magnitude grows and 0 where it shrinks; for an infinite
+     * value, an infinity to a positive power and 0 to a negative one; and for zero, 0 to a positive power and
+     * Infinity to a negative one. */
     internal static ProviderProgram PowProgram(DecimalOperand value, DecimalOperand power,
         DecimalRegisters result)
     {

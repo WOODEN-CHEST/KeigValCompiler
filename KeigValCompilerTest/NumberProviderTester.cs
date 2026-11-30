@@ -231,6 +231,8 @@ internal class NumberProviderTester : ICodeTester
         yield return CheckFloat("mul keeps a zero's sign", FloatMul(-1f, 0f), -0f);
         yield return CheckFloat("add starts from a positive zero", FloatAdd(FloatMul(-1f, 0f)), 0f);
         yield return CheckFloat("mul rounds to even", FloatMul(4_097f, 4_097f), 16_785_408f);
+        yield return CheckFloat("mul rounds each partial product, from the left", FloatMul(3f, 0.1f, 1.3f),
+            0.39000002f);
         yield return CheckFloat("sub rounds", FloatSub(16_777_216f, -1f), 16_777_216f);
         yield return CheckFloat("div rounds", FloatDiv(1f, 3f), BitConverter.Int32BitsToSingle(ONE_THIRD_BITS));
         yield return CheckFloat("div by zero is an infinity", FloatDiv(-1f, 0f), float.NegativeInfinity);

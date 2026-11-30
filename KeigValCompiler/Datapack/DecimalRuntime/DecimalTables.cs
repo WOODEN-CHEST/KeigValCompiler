@@ -4,12 +4,12 @@ namespace KeigValCompiler.Datapack.DecimalRuntime;
 
 /* The tables the decimal programs look values up in. In game each is a number provider file holding a balanced
  * tree of conditionals over INDEX, which a program assigns before it looks anything up, so that a lookup costs
- * one comparison for each halving of the table. Every table is read at INDEX, which is safe because a command
- * reads its tables at one index, and the next command to read one sets it again, but for those of a power's
- * second reduction, which a command reads along with the first's, at FINE_INDEX. The constants are written out
- * here, rather than worked out when the compiler starts, because the last bit Math gives may differ between
- * machines; the test project works every one of them out again to sixty digits, from the definitions given
- * here. */
+ * one comparison for each halving of the table. Every table is read at INDEX, which is safe because a program
+ * sets it before the commands that read a family of tables and not again until the last of them has read it,
+ * but for those of a power's second reduction, which a command reads along with the first's, at FINE_INDEX. The
+ * constants are written out here, rather than worked out when the compiler starts, because the last bit Math
+ * gives may differ between machines; the test project works every one of them out again to sixty digits, from
+ * the definitions given here. */
 internal static class DecimalTables
 {
     // Static fields.
@@ -320,12 +320,57 @@ internal static class DecimalTables
         -213_493_408, 397_448_310
     });
 
+    /* e^a / 2 and e^-a / 2 at a = j/8, for j from 0 to 28, the steps from 0 to about 3.5 which the hyperbolic
+     * functions' reduced magnitude lies in. Each is held to eighteen digits of its scale, 10^-s: s is 0 up to
+     * 3/8, where cosh(a) in units of 10^-9 stays below 2^30, as Product takes it, 1 from
+     * HYPERBOLIC_TENTH_SCALE_STEP and 2 from HYPERBOLIC_HUNDREDTH_SCALE_STEP, so that 10^-s cosh(a) lies from
+     * 0.1 to 1.08. Each is the nearest int in units of 10^-9 and what that rounds off, to the nearest int in
+     * units of 10^-18. */
+    internal const int HYPERBOLIC_STEPS = 8;
+    internal const int HYPERBOLIC_TENTH_SCALE_STEP = 4;
+    internal const int HYPERBOLIC_HUNDREDTH_SCALE_STEP = 24;
+
+    internal static readonly IntTable HALF_EXPONENTIALS = new("half_exponentials", INDEX, new int[]
+    {
+        500_000_000, 566_574_227, 642_012_708, 727_495_707, 82_436_064, 93_412_298, 105_850_001, 119_943_765,
+        135_914_091, 154_010_842, 174_517_148, 197_753_836, 224_084_454, 253_920_952, 287_730_134, 326_040_956,
+        369_452_805, 418_644_874, 474_386_792, 537_550_659, 609_124_698, 690_228_709, 782_131_594, 886_271_206,
+        100_427_685, 113_799_475, 128_951_700, 146_121_419, 165_577_260
+    });
+
+    internal static readonly IntTable HALF_EXPONENTIAL_LOWS = new("half_exponential_lows", INDEX, new int[]
+    {
+        0, -466_586_842, 343_870_742, 309_100_668, -464_993_593, -128_388_880, -169_366_267, -301_645_104,
+        422_952_262, 445_901_562, -126_907_931, 146_028_856, -483_096_759, -140_995_944, -199_713_478,
+        16_505_628, -53_467_489, 406_363_233, -182_073_714, 303_817_751, 35_173_672, 303_354_746, 209_408_581,
+        73_082_065, -384_061_661, 467_633_640, -414_034_690, -93_825_301, -206_538_431
+    });
+
+    internal static readonly IntTable HALF_INVERSE_EXPONENTIALS = new("half_inverse_exponentials", INDEX,
+        new int[]
+    {
+        500_000_000, 441_248_451, 389_400_392, 343_644_639, 30_326_533, 26_763_071, 23_618_328, 20_843_101,
+        18_393_972, 16_232_623, 14_325_240, 12_641_980, 11_156_508, 9_845_584, 8_688_697, 7_667_748, 6_766_764,
+        5_971_648, 5_269_961, 4_650_724, 4_104_250, 3_621_988, 3_196_393, 2_820_807, 248_935, 219_685, 193_871,
+        171_091, 150_987
+    });
+
+    internal static readonly IntTable HALF_INVERSE_EXPONENTIAL_LOWS = new("half_inverse_exponential_lows", INDEX,
+        new int[]
+    {
+        0, 292_297_701, -464_297_566, 395_486_099, -14_368_329, 425_949_512, -362_949_265, -16_074_580,
+        58_572_116, 367_917_486, -156_990_495, -209_762_676, 7_421_491, -239_790_297, 172_522_256, 342_246_423,
+        161_830_635, 413_335_981, 228_093_217, 460_533_174, -68_805_060, -148_287_427, 60_335_379, -24_811_133,
+        341_839_320, -331_882_963, 39_158_610, -408_441_670, -82_888_407
+    });
+
     /* Every table, whose files a datapack holds. */
     internal static readonly IReadOnlyList<ProviderTable> ALL = new ProviderTable[]
     {
         POWERS_OF_TEN, POWER_OF_TEN_RESIDUALS, POWER_OF_TEN_SLOPES, LOG10_STEPS, LOG10_STEP_RESIDUALS,
         LOG10_STEP_MIDDLES, LOG10_STEP_LOW_RESIDUALS, LOG10_FINE_STEPS, LOG10_FINE_STEP_MIDDLES,
         LOG10_FINE_STEP_RESIDUALS, LN_STEPS, LN_STEP_RESIDUALS, LOG2_STEPS, LOG2_STEP_RESIDUALS, SINES,
-        SINE_LOWS, COSINES, COSINE_LOWS, ARCTANGENTS, ARCTANGENT_LOWS
+        SINE_LOWS, COSINES, COSINE_LOWS, ARCTANGENTS, ARCTANGENT_LOWS, HALF_EXPONENTIALS, HALF_EXPONENTIAL_LOWS,
+        HALF_INVERSE_EXPONENTIALS, HALF_INVERSE_EXPONENTIAL_LOWS
     };
 }

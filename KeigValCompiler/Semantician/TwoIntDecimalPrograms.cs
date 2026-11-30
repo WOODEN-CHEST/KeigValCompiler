@@ -67,6 +67,12 @@ internal static class TwoIntDecimalPrograms
         FIRST.ToOperand(), RESULT);
     private static readonly ProviderProgram POINT_ARC_TANGENT = DecimalInverseTrigonometry.Atan2Program(
         FIRST.ToOperand(), SECOND.ToOperand(), RESULT);
+    private static readonly ProviderProgram HYPERBOLIC_SINE = DecimalHyperbolic.SinhProgram(FIRST.ToOperand(),
+        RESULT);
+    private static readonly ProviderProgram HYPERBOLIC_COSINE = DecimalHyperbolic.CoshProgram(FIRST.ToOperand(),
+        RESULT);
+    private static readonly ProviderProgram HYPERBOLIC_TANGENT = DecimalHyperbolic.TanhProgram(FIRST.ToOperand(),
+        RESULT);
 
     /* Rounding. */
     private static readonly ProviderProgram TRUNCATE = DecimalRounding.RoundProgram(FIRST.ToOperand(),
@@ -173,6 +179,12 @@ internal static class TwoIntDecimalPrograms
 
     internal static TwoIntDecimal Atan2(TwoIntDecimal y, TwoIntDecimal x) =>
         RunForDecimal(POINT_ARC_TANGENT, Bind(y, x));
+
+    internal static TwoIntDecimal Sinh(TwoIntDecimal value) => RunForDecimal(HYPERBOLIC_SINE, Bind(value));
+
+    internal static TwoIntDecimal Cosh(TwoIntDecimal value) => RunForDecimal(HYPERBOLIC_COSINE, Bind(value));
+
+    internal static TwoIntDecimal Tanh(TwoIntDecimal value) => RunForDecimal(HYPERBOLIC_TANGENT, Bind(value));
 
     /* Rounding. */
     internal static TwoIntDecimal Round(TwoIntDecimal value, DecimalRoundingMode mode)

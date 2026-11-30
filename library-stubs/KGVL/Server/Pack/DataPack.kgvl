@@ -1,0 +1,6 @@
+namespace KGVL.Server.Pack;
+
+public sealed class DataPack
+{
+    
+}
