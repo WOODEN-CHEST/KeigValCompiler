@@ -197,3 +197,70 @@ In unchecked code, `div` and `mod` already give what `MinValue / -1` and `MinVal
 code, where both throw, a divisor that may be -1 is guarded so that the tree fails for `MinValue`:
 `conditional(divisor == -1, negate(dividend), div(dividend, divisor))` for `/`, and
 `conditional(divisor == -1, mul[negate(dividend), 0], mod(dividend, divisor))` for `%`.
+
+
+## Smaller integer types.
+
+`byte`, `ubyte`, `short`, `ushort` and `char` are stored like `int`, in a score as their value or in NBT, but in a byte
+tag (`byte`, `ubyte`) or a short tag (`short`, `ushort`, `char`). KGVL's `byte` is signed, and `ubyte` unsigned. An
+unsigned value too big for the signed tag is stored as its bit pattern, so `(ubyte)200` is the byte tag `-56b`, and
+reading it back takes `floor_mod(x, 256)`.
+
+As in C#, arithmetic on them is done in `int`: `byte + byte` is an `int`. Their values always lie within their type's
+range, so range analysis knows that `+`, `-` and nearly every `*` between two of them cannot overflow an `int`. The one
+exception is a product of two unsigned 16-bit values (`ushort`, `char`), which can reach 4,294,836,225.
+
+Only converting back to the smaller type is their own. That covers a cast, a compound assignment (`b += 1` is
+`b = (byte)(b + 1)`), `++` and `--`:
+* In unchecked code it wraps around. For an unsigned type of n bits that is `floor_mod(x, 2^n)`, and for a signed one
+  `add[floor_mod(add[floor_mod(x, 2^n), 2^(n-1)], 2^n), -2^(n-1)]`, which no input makes fail. Storing into an NBT
+  byte or short tag wraps by itself.
+* In checked code, a value outside the type's range throws `OverflowException`. For a `byte`,
+  `conditional(int_value_check(value: x, test: {min: -128, max: 127}), x, div(1, 0))` fails exactly then.
+* `b++` on a `byte` in a score is `scoreboard players add <b> 1` in unchecked code, followed by
+  `execute if score <b> matches 128 run scoreboard players set <b> -128`. In checked code, a range test comes before
+  the add instead, as for `int`.
+
+
+## Unsigned 32-bit integers.
+
+A `uint` is stored as the bit pattern of its value, the way an `int` holds it: values from 2^31 up are stored as the
+value minus 2^32. Range analysis tracks the unsigned value, and the stored value's range follows from it.
+
+These compile to the same commands as for `int`, speculation included, since only the bits matter to them:
+* `+`, `-` and `*` in unchecked code, `<<`, and the bitwise operators;
+* `==` and `!=`;
+* casts between `int` and `uint`, and from a smaller type to `uint`, in unchecked code, which need nothing;
+* conversions from `uint` to a smaller type in unchecked code, which keep the low bits.
+
+A node of these still fails when its result, worked out from the stored values, does not fit an `int`, as when `a + b`
+crosses from 2^31 - 1 to 2^31 although the `uint` does not overflow. Speculation then takes the slow path, which gives
+the right result, and range analysis proves an expression only when none of its nodes can fail this way.
+
+The rest work on the value with its top bit flipped,
+`flip(x) = conditional(x >= 0, add[x, MinValue], add[x, MaxValue, 1])`, which never fails. That is the unsigned value
+minus 2^31, so it orders like the unsigned value:
+* `<`, `<=`, `>` and `>=` compare flipped values. For example, `a <= b` is
+  `int_value_check(value: flip(a), test: {max: flip(b)})`, and nothing in that predicate can fail.
+* Checked `+` is `flip(add[flip(a), flip(b), MaxValue, 1])`, and checked `-` is
+  `flip(add[flip(a), sub(-1, flip(b)), 1, MinValue])`. The inner `add` is the result minus 2^31, so its own range check
+  is the unsigned overflow check.
+* Checked `*`: a product with an operand of 2^31 or more fits only when the other is 0 or 1. Otherwise both are below
+  2^31, and with `m = mul[a, div(b, 2)]`, `flip(add[m, m, mul[a, mod(b, 2)], MinValue])` sums the exact product minus
+  2^31, failing exactly when the product does not fit.
+* `/` and `%` of `a` by `b` are built so that every node fits in an `int`, and only a zero divisor fails:
+  * When `b` is 2^31 or more, the quotient is 1 and the remainder `sub(a, b)` if `a >= b`, and otherwise 0 and `a`.
+  * Otherwise, when `a` is below 2^31, they are `div` and `mod`, as for `int`.
+  * Otherwise `a` is halved first, into `h = add[floor_div(a, 2), MaxValue, 1]` and `bit = floor_mod(a, 2)`. With
+    `q = div(h, b)` and `r = mod(h, b)`, the quotient is `2 * q + c` and the remainder `2 * r + bit - c * b`, where
+    `c` is 1 when `2 * r + bit >= b`, and 0 otherwise. The test is done as `r >= n - floor_div(n, 2)`, with
+    `n = sub(b, bit)`, since `2 * r + bit` may not fit. A quotient of 2^31 or more is stored as itself minus 2^32.
+* `>>` shifts in zeros. Shifting by k, from 1 to 31, is `floor_div(x, 2^k)`, plus 2^(32-k) when the stored value is
+  negative, which for k = 1 is written `add[floor_div(x, 2), MaxValue, 1]`.
+* Checked conversions test the stored value. Those to `uint` from a signed type, and from `uint` to `int`, throw when
+  it is below 0. Those from `uint` to a smaller type throw when it is below 0 or above the type's `MaxValue`.
+* Checked `++` throws only at the stored value -1, which is `uint.MaxValue`, and checked `--` only at 0, so their range
+  tests cost the same as for `int`.
+* Unary `-` converts a `uint` to `long` first, as in C#. Conversions between `uint` and `long` or `decimal`, `ToString`
+  and `Parse` translate between the stored value and the unsigned value it stands for. Their details belong with those
+  types.

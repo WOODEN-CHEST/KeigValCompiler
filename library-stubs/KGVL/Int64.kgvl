@@ -3,8 +3,8 @@ namespace KGVL;
 /* A 64-bit signed integer, from -9223372036854775808 to 9223372036854775807: the type of "long".
  *
  * Arithmetic behaves as in C#. +, -, *, ++ and -- wrap around on overflow, so MaxValue + 1 is
- * MinValue. / and % round towards zero, and throw DivideByZeroException when dividing by zero,
- * and MinValue / -1 throws OverflowException.
+ * MinValue. / and % round towards zero, and throw DivideByZeroException when dividing by zero.
+ * MinValue / -1 wraps around to MinValue, and MinValue % -1 is 0.
  * A shift uses only the low 6 bits of its count, so x << 65 is x << 1. */
 public builtin readonly struct Int64 : IEquatable<long>, IComparable<long>, IParsable<long>
 {

@@ -4,8 +4,8 @@ namespace KGVL;
  * A whole-number literal is an int whenever it fits in one.
  *
  * Arithmetic behaves as in C#. +, -, *, ++ and -- wrap around on overflow, so MaxValue + 1 is
- * MinValue. / and % round towards zero, and throw DivideByZeroException when dividing by zero,
- * and MinValue / -1 throws OverflowException.
+ * MinValue. / and % round towards zero, and throw DivideByZeroException when dividing by zero.
+ * MinValue / -1 wraps around to MinValue, and MinValue % -1 is 0.
  * A shift uses only the low 5 bits of its count, so x << 33 is x << 1. */
 public builtin readonly struct Int32 : IEquatable<int>, IComparable<int>, IParsable<int>
 {
