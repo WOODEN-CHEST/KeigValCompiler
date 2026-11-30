@@ -20,7 +20,10 @@ bodies of the functions called from there.
 The context decides what an overflow does for `+`, `-`, `*`, unary `-`, `++`, `--`, their compound assignments, and
 explicit conversions from one integer type to another. It also decides `MinValue / -1` and `MinValue % -1` of a signed
 type: in unchecked code they give `MinValue` and 0, and in checked code both throw `OverflowException`. Dividing by zero
-throws `DivideByZeroException` in both. Shifts and bitwise operators never overflow.
+throws `DivideByZeroException` in both. These follow the C# standard's division and remainder operators, which leave
+unchecked code free to give these results or to throw. KGVL differs there from .NET, which throws in unchecked code
+too, and from C#'s compiler, which folds a constant `MinValue % -1` to 0 even in checked code. Shifts and bitwise
+operators never overflow.
 
 Constants are worked out when compiling. As in C#, a constant that overflows is an error, unless it is written inside
 `unchecked`, where it wraps around.
@@ -264,3 +267,185 @@ minus 2^31, so it orders like the unsigned value:
 * Unary `-` converts a `uint` to `long` first, as in C#. Conversions between `uint` and `long` or `decimal`, `ToString`
   and `Parse` translate between the stored value and the unsigned value it stands for. Their details belong with those
   types.
+
+
+## 64-bit integers.
+
+A `long` is stored as two ints, the halves of its 64-bit two's complement value: `h`, the high 32 bits, read as
+signed, and `l`, the low 32 bits, stored as their bit pattern, as a `uint` is. Its value is `h` times 2^32 plus the
+unsigned value of `l`. A `ulong` is stored the same way, with `h` a bit pattern too. Below, `x.h` and `x.l` are the
+halves of `x`, and `ult(x, y)` is the predicate that `x` is below `y` unsigned, which cannot fail:
+`inverted(int_value_check(value: flip(x), test: {min: flip(y)}))`.
+
+In scores, a 64-bit integer takes two scores. In NBT it is an int array, `[I; h, l]`, a single tag that is copied as
+one. The `storage` provider reads a half at `path[0]` or `path[1]`, and
+`execute store result storage ... path[0] int 1` writes one.
+
+Each operation is a short program of scoreboard operations and `compute` commands working on the halves. A `long`
+lies within an `int`'s range exactly when `h` is the sign of `l`: 0 with `l` at least 0, or -1 with `l` below 0.
+
+Measured as for the table above, in a run where `scoreboard players operation` took 0.27 µs:
+
+| Operation | Commands | µs |
+|---|---|---|
+| `a < b`, as one predicate | 1 | 0.9 |
+| `r = a + b` | 5 | 2.5 |
+| `r = a * b` | 12 | 8 |
+| `a / c` and `a % c`, for a constant `c` below 2^15 | 6 | 7.4 |
+| `a / b` and `a % b`, for `b` of 2^15 or more | about 42 | 21 |
+
+
+### Comparison.
+
+`a == b` is `execute if score <a.h> = <b.h> if score <a.l> = <b.l>`. A `long` `a` is below `b` when `a.h` is below
+`b.h`, or when the high halves are equal and `ult(a.l, b.l)`. As one predicate:
+
+```
+any_of[inverted(int_value_check(value: a.h, test: {min: b.h})),
+       all_of[int_value_check(value: a.h, test: {min: b.h, max: b.h}), ult(a.l, b.l)]]
+```
+
+
+### Addition and subtraction.
+
+In unchecked code, scoreboard operations add the halves, wrapping around, and the carry out of the low half is added
+to the high half. The low half's sum wrapped around exactly when its new value is below `b.l` unsigned, so `r = a + b`
+is:
+
+```mcfunction
+scoreboard players operation <r.l> = <a.l>
+scoreboard players operation <r.l> += <b.l>
+scoreboard players operation <r.h> = <a.h>
+scoreboard players operation <r.h> += <b.h>
+execute if predicate <ult(r.l, b.l)> run scoreboard players add <r.h> 1
+```
+
+In place, `x += y` is the second, fourth and fifth line. Subtraction borrows instead: when `ult(a.l, b.l)`, tested
+before the low half changes, 1 is removed from the high half. Testing the signs with three `execute if` lines instead
+of the predicate made the addition slower, 3.8 µs against 2.5.
+
+A constant `c` from 1 to 2^31 - 1 needs no predicate. `x += c` is `scoreboard players add <x.l> c`, then
+`execute if score <x.l> matches 0..<c - 1> run scoreboard players add <x.h> 1`, so `x++` tests `matches 0`. `x -= c`
+first runs `execute if score <x.l> matches 0..<c - 1> run scoreboard players remove <x.h> 1`, then
+`scoreboard players remove <x.l> c`.
+
+In checked code, the high half is one node: `add[a.h, b.h, conditional(ult(r.l, b.l), 1, 0)]` for `+`, after the low
+half, and `add[a.h, sub(-1, b.h), 1, conditional(ult(a.l, b.l), -1, 0)]` for `-`, before it. The node's exact result
+is the high half of the exact 64-bit result, so it fails exactly when that result overflows. A high half of 0 is
+common, so the node's success is stored and tested rather than its result. Checked `x += c` first runs
+`execute if score <x.h> matches 2147483647 if score <x.l> matches <-c>..-1 run <throw OverflowException>`, and
+checked `x -= c` the same with `matches -2147483648` and `matches 0..<c - 1>`.
+
+
+### Multiplication.
+
+Reading each low half as signed, `a` is `H_a * 2^32 + a.l`, where `H_a` is `a.h`, plus 1 when `a.l` is negative. So
+the low half of `a * b` is `a.l * b.l`, and its high half is `H_a * b.l + H_b * a.l + mulhi(a.l, b.l)`, both wrapped
+around, where `mulhi(x, y)` is `floor(x * y / 2^32)` of two signed ints. Unchecked `r = a * b` is:
+
+```mcfunction
+scoreboard players operation <t> = <a.h>
+execute if score <a.l> matches ..-1 run scoreboard players add <t> 1
+scoreboard players operation <t> *= <b.l>
+scoreboard players operation <u> = <b.h>
+execute if score <b.l> matches ..-1 run scoreboard players add <u> 1
+scoreboard players operation <u> *= <a.l>
+scoreboard players operation <t> += <u>
+execute store result score <u> run compute default integer <mulhi(a.l, b.l)>
+scoreboard players operation <t> += <u>
+scoreboard players operation <r.l> = <a.l>
+scoreboard players operation <r.l> *= <b.l>
+scoreboard players operation <r.h> = <t>
+```
+
+`mulhi` splits each operand into balanced 16-bit limbs, `x = x1 * 65536 + x0`, with `x0` from -32768 to 32767 and
+`x1` from -32768 to 32768, so that no partial product exceeds 2^30 and no node fails. It costs 3 µs of the 8:
+
+```
+x0 = add[floor_mod(add[floor_mod(x, 65536), 32768], 65536), -32768]
+x1 = floor_div(add[floor_div(x, 32768), 1], 2)
+mulhi(x, y) = add[mul[x1, y1], floor_div(mul[x1, y0], 65536), floor_div(mul[x0, y1], 65536),
+                  floor_div(add[floor_mod(mul[x1, y0], 65536), floor_mod(mul[x0, y1], 65536),
+                                floor_div(mul[x0, y0], 65536)], 65536)]
+```
+
+
+### Negation.
+
+`-a` has `r.l` as `-a.l`, by `*=` with a constant score of -1, which wraps around, and `r.h` as `-a.h - 1`, plus 1
+when `a.l` is 0. In checked code, `r.h` is one node, `add[sub(-1, a.h), conditional(<a.l is 0>, 1, 0)]`, which fails
+exactly for `MinValue`.
+
+
+### Division and remainder.
+
+Signed division works on the magnitudes. The quotient is negated when the signs differ, and the remainder takes the
+dividend's sign. A zero divisor throws `DivideByZeroException` first, and in checked code, `MinValue / -1` and
+`MinValue % -1` throw `OverflowException` first. Otherwise the magnitude of `MinValue`, 2^63, is divided like any
+other, and negating its quotient wraps around to `MinValue`, as unchecked code defines it.
+
+The unsigned division of `a` by `b` takes one of three ways, which a test of `b` picks at run time:
+* `b` below 2^15: long division over the four 16-bit digits of `a`. Each step divides the last remainder times 65536
+  plus the next digit, which stays below 2^31, with `div` and `mod`. That is six `compute` commands: three store the
+  remainders after the first three digits, and three give `q.h`, `q.l` and the remainder.
+* `b` from 2^15 to 2^32 - 1: `a.h` is divided by `b` as a `uint`, giving `q.h` and a remainder below `b`. That
+  remainder and `a.l` make a dividend whose quotient is below 2^32, divided as below.
+* `b` of 2^32 or more: the quotient is below 2^32, divided as below.
+
+A dividend `n` whose quotient by `b` is below 2^32 is divided in two rounds, each estimating the quotient with floats
+and subtracting:
+1. `q1` is `n / b` in floats, biased low so that it never exceeds the true quotient, and halved to fit an int:
+   `from_float(mul[div(float(n), float(b)), 0.4999995231628418f])`, then doubled by `+=` with itself. `n` is reduced
+   by `q1 * b`, worked out exactly by the multiplication above.
+2. `q2` is estimated in the same way from what is left of `n`, with the factor `0.9999990463256836f` and no
+   doubling, and `n` is reduced by `q2 * b`.
+3. If `n` is still `b` or more, `b` is subtracted once more. The quotient is `q1 + q2`, plus 1 in that case, and what
+   is left of `n` is the remainder.
+
+Here `float(x)` is `add[mul[u(x.h), 4294967296.0f], u(x.l)]`, and `u(v)`, the float of a half's unsigned value, is
+`conditional(v >= 0, from_int(v), add[from_int(v), 4294967296.0f])`.
+
+The floats only decide how much each round subtracts, and every subtraction is exact. An estimate is never above the
+true quotient and falls short of it by less than a 2^-19 part of it, plus the rounding down. So the first round leaves
+less than 8,200 times `b`, the second less than twice `b`, and the last step always finishes the division. In a model
+of the providers with Java's float rounding, a million divisions came out exact, the last step subtracting in 414 of
+them, and 150 more came out exact in game. The division by `b` of 2^15 or more runs about 42 commands, in a shared
+function.
+
+
+### Shifts by a constant.
+
+On a half, `x >>> j` for `j` from 2 to 30 is `floor_mod(floor_div(x, 2^j), 2^(32-j))`. 2^31 is no int, so `x >>> 1`
+is `floor_div(x, 2)`, plus 2^31 as `MaxValue, 1` when `x` is negative, and `x >>> 31` is 1 when `x` is negative,
+else 0. Likewise `x >> j` is `floor_div(x, 2^j)`, and for 31 the sign of `x`, 0 or -1. Multiplying a half by 2^k
+wraps around as a scoreboard `*=` with a constant score, 2^31 being the score `MinValue`, which has its bits.
+
+For a shift by `k` from 1 to 31:
+* `a << k`: `r.l` is `a.l * 2^k`, and `r.h` is `a.h * 2^k` plus `a.l >>> (32 - k)`, the bits that cross over.
+* `a >> k` of a `long`: `r.h` is `a.h >> k`, and `r.l` is `a.l >>> k` plus `a.h * 2^(32 - k)`, wrapped around.
+* `a >>> k`, and `>>` of a `ulong`: as `>>`, but `r.h` is `a.h >>> k`.
+
+From 32 to 63, the halves move: `a << k` is `r.h = a.l * 2^(k - 32)` and `r.l = 0`; `a >> k` is
+`r.l = a.h >> (k - 32)` and `r.h` the sign of `a.h`, 0 or -1; `a >>> k` is `r.l = a.h >>> (k - 32)` and `r.h = 0`.
+
+
+### Conversions.
+
+* From `int` and the smaller signed types, `l` is the value and `h` its sign, 0 or -1. From `uint` and the smaller
+  unsigned types, `h` is 0.
+* To `int`, `uint` and the smaller types, unchecked code takes `l`, converted as from an `int`. Checked code throws
+  `OverflowException` unless the value lies in the target's range: for `int`, `h` is `l`'s sign; for `uint`, `h` is
+  0; for a smaller type, `h` is `l`'s sign and `l` is in the type's range. A `ulong` must also have `h` at least 0,
+  and `l` at least 0 for the signed types.
+* Between `long` and `ulong`, the halves stay. Checked, `h` must be at least 0.
+
+
+### Unsigned 64-bit integers.
+
+A `ulong` uses all of the above, with these differences:
+* The high halves are compared unsigned too, `ult(a.h, b.h)` in place of `a.h` below `b.h`.
+* Checked `+` and `-` work on the flipped high half, `flip(add[flip(a.h), flip(b.h), MaxValue, 1, carry])` and
+  `flip(add[flip(a.h), sub(-1, flip(b.h)), 1, MinValue, conditional(ult(a.l, b.l), -1, 0)])`, which fail exactly on
+  unsigned overflow.
+* Division needs no signs, and `>>` shifts in zeros.
+* As in C#, a `ulong` has no unary `-`.
