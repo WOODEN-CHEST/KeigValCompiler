@@ -21,7 +21,13 @@ If a directory does not contain this file, then the directory is not considered 
     "namespace": "kgvl", // The namespace of the project, will be used for the datapack (so a function call would look like "kgvl:x").
                         // Should be kept unique for each datapack. Mandatory.
 
-    "output_directory": "build" // The directory into which the datapack will be outputted. May be a relative or absolute path.
-                                // Optional, defaults to "build".
+    "output_directory": "build", // The directory into which the datapack will be outputted. May be a relative or absolute path.
+                                 // Optional, defaults to "build".
+
+    "main_class": "MyNamespace.Project.MainClass", // The full identifier (path to) of the class containing the Main(...) function.
+
+    "checked_arithmetic": false // Whether integer arithmetic is checked by default, throwing OverflowException when a result
+                                // does not fit, as if all code were inside "checked". Code inside "unchecked" still wraps
+                                // around. See spec/integers.md. Optional, defaults to false.
 }
 ```

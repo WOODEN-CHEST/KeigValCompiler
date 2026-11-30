@@ -133,3 +133,10 @@ any errors are raised.
 3: Static analysis: The code's use is analyzed, call sites counted, flow analyzed, etc.
 
 4: Generation: The compiler generates the datapack from the resulting code.
+
+
+## Standard library.
+
+The compiler comes with a standard library.
+The library's member are marked as `builtin`, and almost all of them are `sealed`. Extending
+a standard library's class, interface or other member generally isn't intended, there are few exceptions to this.
