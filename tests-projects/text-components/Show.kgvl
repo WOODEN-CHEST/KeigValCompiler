@@ -1,0 +1,35 @@
+/* Text components the compiler works out and writes into commands: plain text, from a string too; a component
+ * of a colour; components joined with "+", each keeping its own style, joined again into one; a key binding; a
+ * translated text with arguments, a fallback and an insertion; a builder's colour of given amounts, a decoration
+ * set to false and an appended part; a component turned into a builder and back; every named colour's name; and
+ * strings escaped as the game escapes them, quoted with single quotes when the first quote in them is a double
+ * one. Messages go to the chat and, through SendActionBar, above the hotbar. */
+
+using KGVL.Server;
+using KGVL.Text;
+
+namespace Text;
+
+public class Show
+{
+    public static void Main()
+    {
+        MinecraftServer.SendMessage("plain 'single' text");
+        MinecraftServer.SendMessage(TextComponent.Create("Hello ", TextColor.Gold) + "World"
+            + TextComponent.CreateKeybind("key.jump").WithBold(true));
+        MinecraftServer.SendMessage(TextComponent.CreateTranslatable("chat.type.text", "Steve",
+            TextComponent.Create("quote \"it's\"\n", TextColor.Aqua)).WithFallback("fallback").WithInsertion("ins"));
+        MinecraftServer.SendActionBar(TextComponent.CreateBuilder("Built").SetColor(TextColor.Create(18, 52, 86))
+            .SetItalic(false).Append(TextComponent.Create("part", TextColor.Red)).Build());
+        MinecraftServer.SendMessage(TextComponent.Create("styled").WithUnderlined(true).WithStrikethrough(false)
+            .WithObfuscated(null).ToBuilder().SetColor(TextColor.DarkPurple).Build());
+        MinecraftServer.SendMessage(TextComponent.Create("back\\slash \t tab \u0001 control"));
+    }
+}
+
+public class Other
+{
+    public static void Main()
+    {
+    }
+}

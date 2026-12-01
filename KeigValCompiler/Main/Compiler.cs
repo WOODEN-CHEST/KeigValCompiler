@@ -1,7 +1,12 @@
-﻿using KeigValCompiler.Error;
+﻿using KeigValCompiler.Analysis;
+using KeigValCompiler.Datapack.Pack;
+using KeigValCompiler.Error;
+using KeigValCompiler.Generation;
 using KeigValCompiler.Main.Commandline;
+using KeigValCompiler.Main.Project;
 using KeigValCompiler.Semantician;
 using KeigValCompiler.Semantician.Library;
+using KeigValCompiler.Semantician.Member;
 using KeigValCompiler.Semantician.Resolver;
 using KeigValCompiler.Semantician.Types;
 using KeigValCompiler.Source;
@@ -78,7 +83,8 @@ public static class Compiler
 
             Console.WriteLine(Options.IsParseOnly
                 ? $"Successfully parsed the pack in {CompilationTimeMeasurer.Elapsed}"
-                : $"Successfully compiled the datapack in {CompilationTimeMeasurer.Elapsed}");
+                : (Options.IsCheckOnly ? $"Successfully checked the pack in {CompilationTimeMeasurer.Elapsed}"
+                    : $"Successfully compiled the datapack in {CompilationTimeMeasurer.Elapsed}"));
             return EXIT_CODE_SUCCESS;
         }
         catch (Exception e) when (e is PackContentException or SourceFileReadException)
@@ -96,7 +102,8 @@ public static class Compiler
     /* Every stage reports everything it found before the next one is allowed to start. Running a
      * stage on what a failed one left behind only buries its errors under invented ones. Each stage's
      * messages are handed on as soon as it is done, to be printed, or kept by the tests. The stages run
-     * on a stack of COMPILER_STACK_SIZE. */
+     * on a stack of COMPILER_STACK_SIZE: the project's settings, unless the run stops after parsing or
+     * checking, which need none; parsing; resolution; and the datapack's generation. */
     internal static bool CompilePack(CompilerOptions options,
         CompilerArguments arguments,
         ErrorRepository errorCreator,
@@ -146,13 +153,26 @@ public static class Compiler
         ErrorRepository errorCreator,
         Action<CompilerMessageCollection> reportStage)
     {
+        ProjectSettings? Settings = null;
+        if (options.IsGenerating)
+        {
+            CompilerMessageCollection SettingMessages = new();
+            Settings = new ProjectSettingsReader(errorCreator, SettingMessages).Read(options.ProjectDirectory,
+                options.SettingArguments, arguments.GetSettingNames());
+            reportStage(SettingMessages);
+            if (Settings == null)
+            {
+                return false;
+            }
+        }
+
         CompilerMessageCollection Messages = new();
         ParserUtilities ParserUtilities = new();
         DataPack Pack = new();
 
         PackParser Parser = new(errorCreator, ParserUtilities, Messages);
         ParseLibrary(Parser, Pack, options, arguments, errorCreator, Messages);
-        Parser.ParseDirectory(Pack, options.SourceDirectory, SourceFileKind.User);
+        Parser.ParseDirectory(Pack, options.ProjectDirectory, SourceFileKind.User);
 
         reportStage(Messages);
         if (Messages.HasErrors || options.IsParseOnly)
@@ -160,15 +180,29 @@ public static class Compiler
             return !Messages.HasErrors;
         }
 
-        CompilerMessageCollection ResolutionMessages = ResolvePack(Pack, options, arguments, errorCreator);
-        reportStage(ResolutionMessages);
-        if (ResolutionMessages.HasErrors)
+        PackResolutionContext Context = ResolvePack(Pack, options, arguments, errorCreator);
+        reportStage(Context.Messages);
+        if (Context.Messages.HasErrors || !options.IsGenerating)
         {
-            return false;
+            return !Context.Messages.HasErrors;
         }
+        return GenerateDataPack(Context, Settings!, reportStage);
+    }
 
-        /* Emitting goes here, reporting before anything is written. */
-        return true;
+    /* The datapack, from the resolved pack: the function it runs when it is loaded, found first, then the code
+     * it needs, turned into the game's commands, and the datapack's files, written once nothing reported an
+     * error. */
+    private static bool GenerateDataPack(PackResolutionContext context,
+        ProjectSettings settings,
+        Action<CompilerMessageCollection> reportStage)
+    {
+        CompilerMessageCollection Messages = new();
+        PackFunction? Main = new EntryPointFinder(context, Messages).Find(settings);
+        DatapackModel? Model = (Main == null) ? null : new DatapackGenerator(context, Messages).Generate(Main);
+        bool IsWritten = (Model != null) && new DatapackWriter(context.ErrorCreator, Messages).Write(Model,
+            settings.DataPackDirectory, settings.Description, settings.NameSpace, CompilerVersion);
+        reportStage(Messages);
+        return IsWritten;
     }
 
     /* Runs the work on a thread of its own with a stack of COMPILER_STACK_SIZE and waits for it. An exception
@@ -202,9 +236,9 @@ public static class Compiler
         MessagePrinter.PrintSummary(messages);
     }
 
-    /* Its messages are a collection of their own, so that the parser's warnings are not printed again
-     * with them. As with parsing, a broken library says so once, on top of its own errors. */
-    private static CompilerMessageCollection ResolvePack(DataPack pack,
+    /* Its messages are a collection of their own, the context's, so that the parser's warnings are not printed
+     * again with them. As with parsing, a broken library says so once, on top of its own errors. */
+    private static PackResolutionContext ResolvePack(DataPack pack,
         CompilerOptions options,
         CompilerArguments arguments,
         ErrorRepository errorCreator)
@@ -219,7 +253,7 @@ public static class Compiler
             Messages.AddError(errorCreator.LibraryHasErrors.CreateOptions(options.LibraryDirectory,
                 arguments.Library.DisplayName), new CompilerMessageLocation(options.LibraryDirectory), null);
         }
-        return Messages;
+        return Context;
     }
 
     /* The standard library is read into the same pack as the user's code, and before it, since what

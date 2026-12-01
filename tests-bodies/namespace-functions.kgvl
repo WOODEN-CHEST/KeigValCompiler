@@ -1,0 +1,38 @@
+/* Calls to functions a namespace holds, which KGVL has and C# does not, the resolution stage has to accept: named
+ * alone in their own namespace and in one inside it, through their namespace's full name, and through a namespace
+ * the file imports with "using"; one returning nothing as a statement; overloads, default values, "params" and a
+ * generic function given its type arguments, chosen as for any call; and a type's static function, found before a
+ * namespace's function of the same name by the type around the code. */
+
+using Tools;
+namespace Tools;
+
+public int Twice(int value) => value * 2;
+public void Nothing() { }
+public int Sum(int first, params int[] rest) => first;
+public int Scaled(int value, int factor = 3) => value * factor;
+public string Scaled(string value) => value;
+public T Echo<T>(T value) => value;
+public int Level() => 1;
+
+namespace Tools.Inner;
+
+public int UseOuter() => Twice(2) + Tools.Twice(3);
+
+namespace Apps;
+
+public class User
+{
+    public int Run()
+    {
+        Nothing();
+        Tools.Nothing();
+        int sum = Sum(1) + Sum(1, 2, 3) + Tools.Sum(4);
+        int scaled = Scaled(2) + Scaled(2, factor: 4);
+        string named = Scaled("a");
+        int echoed = Echo<int>(5);
+        return Twice(1) + Tools.Twice(2) + Tools.Inner.UseOuter() + Level();
+    }
+
+    public static int Level() => 2;
+}

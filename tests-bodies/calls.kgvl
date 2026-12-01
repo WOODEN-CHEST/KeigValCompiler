@@ -1,0 +1,145 @@
+/* Calls the resolution stage has to accept, since C# accepts them, each to the function C# chooses: static
+ * functions named alone and through their type, a call as another's argument, and calls in starting values;
+ * instance functions through the object the code runs on, "this", a parameter, a call's result, an interface, and
+ * "base"; protected functions of the code's own type through a value of it; overloads chosen by the better
+ * conversion, a string over object for null, an int over a decimal, a function of the most derived type over a
+ * better one of its base, and C#'s tie-breakers: one using no default value, one taking by value what the other
+ * takes "in", one in its normal form, and one of more specific parameter types; default values of constants,
+ * enums, null and Nullables filled in; named arguments in any order, and one in its own position followed by one
+ * without a name, named ones passed "ref" and "out" too; "params" parameters given an array, null, no value or
+ * several; "ref", "out" and "in", "in" given a value too; a generic function given its type arguments; an
+ * override's own parameter names; "?." calls, one returning nothing as a statement; a call on a literal; a name
+ * which is both a value and its own type before static and instance calls, the call choosing when both are found;
+ * and a function returning nothing written with "=>" running a call whose value it drops. */
+
+namespace Calls;
+
+public enum Color { Red, Green, Blue }
+
+public interface IShape
+{
+    int Area();
+}
+
+public class Animal
+{
+    public virtual string Speak() => "...";
+    public virtual string Greet(string greeting) => greeting;
+    public Animal Self() => this;
+    protected int Guarded() => 1;
+}
+
+public class Dog : Animal, IShape
+{
+    public override string Speak() => base.Speak();
+    public override string Greet(string salute) => salute;
+    public int Area() => 2;
+    public int UseGuarded(Dog other) => Guarded() + other.Guarded() + this.Guarded();
+}
+
+public class Helper
+{
+    public static int Add(int a, int b) => a + b;
+    public static int Twice(int a) => a * 2;
+    public static string Pick(object value) => "object";
+    public static int Pick(string value) => 1;
+    public static int Widen(long value) => 1;
+    public static int Number(int value) => 1;
+    public static string Number(decimal value) => "decimal";
+    public static int Defaults(int a, int b = 5, string c = "text", Color d = Color.Green, int? e = 3, int? f = null)
+        => a;
+    public static int Many(int first, params int[] rest) => first;
+    public static void Swap(ref int a, ref int b) { int c = a; a = b; b = c; }
+    public static void Get(out int a) { a = 1; }
+    public static int Read(in int a) => a;
+    public static T Echo<T>(T value) => value;
+    public static int Fewer(int a) => 0;
+    public static string Fewer(int a, int b = 0) => "";
+    public static int Value(int a) => 0;
+    public static string Value(in int a) => "";
+    public static int Form(int a) => 0;
+    public static string Form(params int[] a) => "";
+    public static void Nothing() { }
+}
+
+public class Base
+{
+    public int Pick(int value) => 0;
+}
+
+public class Derived : Base
+{
+    public string Pick(long value) => "";
+}
+
+public class Box<T>
+{
+    public int Put(T value) => 0;
+    public string Put(int value) => "";
+}
+
+public class Shade
+{
+    public static int Make() => 1;
+    public int Depth() => 2;
+    public static int Mix(int a) => 1;
+    public int Mix(string a) => 2;
+}
+
+public class Painter
+{
+    public Shade Shade;
+    public int Paint() => Shade.Make() + Shade.Depth() + Shade.Mix(1) + Shade.Mix("a");
+}
+
+public class Tests
+{
+    public int Field = Helper.Twice(2);
+
+    public void Run(Animal animal, Dog dog, IShape shape, Derived derived, Box<int> box, short small)
+    {
+        int a = Helper.Add(Helper.Twice(1), 2);
+        string b = animal.Speak();
+        string c = animal.Self().Speak();
+        int d = shape.Area() + dog.Area();
+        int e = Helper.Pick("text");
+        int f = Helper.Pick(null);
+        string g = Helper.Pick(animal);
+        int h = Helper.Widen(1);
+        int i = Helper.Number(small);
+        int j = Helper.Defaults(1);
+        int k = Helper.Defaults(1, 2, "x", Color.Red, null, 4);
+        int l = Helper.Defaults(1, c: "named", e: 7);
+        int m = Helper.Defaults(a: 1, 2);
+        int n = Helper.Many(1);
+        int o = Helper.Many(1, 2, 3);
+        int p = Helper.Many(1, null);
+        int q = Helper.Many(rest: null, first: 1);
+        int x = 1;
+        int y = 2;
+        Helper.Swap(ref x, ref y);
+        Helper.Get(out x);
+        int z = Helper.Read(in x) + Helper.Read(x) + Helper.Read(5);
+        int r = Helper.Echo<int>(5);
+        string s = Helper.Echo<string>("text");
+        int t = Helper.Fewer(1);
+        int u = Helper.Value(1);
+        int v = Helper.Form(1);
+        string w = derived.Pick(1);
+        string aa = box.Put(1);
+        Helper.Nothing();
+        string ab = 5.ToString() + "abc".Substring(1);
+        string ac = animal?.Speak();
+        animal?.Speak();
+        int? ad = shape?.Area();
+        string ae = dog.Greet(salute: "hi");
+        string af = animal.Greet(greeting: "hi");
+        int ag = Helper.Twice(Field);
+        Helper.Swap(b: ref x, a: ref y);
+        Helper.Get(a: out x);
+    }
+
+    public void Statement() => Helper.Twice(3);
+    public int Expression() => Helper.Twice(3);
+    public static int StaticCaller() => Helper.Twice(Helper.Add(1, 2));
+}

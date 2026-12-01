@@ -27,6 +27,7 @@ internal class Program
             new FixtureTester(Path.Combine(Root, "tests-declaration-errors"), Library, false),
             new FixtureTester(Path.Combine(Root, "tests-bodies"), Library, false),
             new FixtureTester(Path.Combine(Root, "tests-body-errors"), Library, false),
+            new ProjectFixtureTester(Path.Combine(Root, "tests-projects"), Library),
             new TypeModelTester(Library, Path.Combine(Root, "KeigValCompilerTest", "TypeModel")),
             new BaseListDepthTester(Library),
             new ConstantDepthTester(Library),

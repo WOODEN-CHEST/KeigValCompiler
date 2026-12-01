@@ -70,6 +70,7 @@ internal sealed class ExpressionBinder
             UnaryOperatorStatement { Operator: StatementOperator.Negation or StatementOperator.UnaryPlus
                 or StatementOperator.Not or StatementOperator.BitwiseComplement } Unary => BindUnary(Unary),
             InterpolatedStringStatement Interpolated => BindInterpolatedString(Interpolated),
+            NamedFunctionCallStatement Call => _body.Calls.BindCall(_body.Names.BindCalledName(Call), Call),
             _ => new BoundNotYetSupported(syntax)
         };
     }
@@ -146,13 +147,17 @@ internal sealed class ExpressionBinder
     }
 
     /* What is bound, as a value read: a type or a namespace is reported, as C# reports one where a value is
-     * needed, and a property is read through its getter, which it has to have, and which has to be usable here. */
+     * needed, and a property is read through its getter, which it has to have, and which has to be usable here. A
+     * group of functions named without a call is bound by a later step. */
     internal BoundExpression CheckValue(BoundExpression bound)
     {
         ArgumentNullException.ThrowIfNull(bound, nameof(bound));
 
         switch (bound)
         {
+            case BoundMethodGroup Group:
+                return new BoundNotYetSupported(Group.Syntax!);
+
             case BoundTypeExpression TypeExpression:
                 _body.AddError(ErrorCreator.TypeUsedAsValue.CreateOptions(TypeExpression.Type!.ToString(),
                     DescribeTypeKind(TypeExpression.Type)), bound.Syntax!);
@@ -350,8 +355,10 @@ internal sealed class ExpressionBinder
 
     /* A type's default value is a constant for the types C# says: zero of a numeric type or an enum, false, the
      * char zero, and null of a reference type, a generic parameter known to be one included. */
-    private ConstantValue? GetDefaultConstant(SemanticType type)
+    internal ConstantValue? GetDefaultConstant(SemanticType type)
     {
+        ArgumentNullException.ThrowIfNull(type, nameof(type));
+
         LibraryType? Known = NumericTypes.GetLibraryType(type);
         if (Known == LibraryTypes.Decimal)
         {
@@ -1109,7 +1116,7 @@ internal sealed class ExpressionBinder
         BoundExpression OperatorResult = new BoundDefault(syntax, Chosen.ReturnType, null);
         Conversion ResultImplicit = _body.Context.Conversions.ClassifyImplicit(OperatorResult, TargetType);
         bool IsPredefined = (Chosen.Source == OperatorSource.Enumeration)
-            || ((Chosen.Method != null) && OperatorResolver.IsPredefined(Chosen.Method));
+            || ((Chosen.Method != null) && OperatorResolver.IsPredefined(Chosen.Method, Resolution.Registry));
         bool IsValueFitting = (Kind is OverloadableOperator.LeftShift or OverloadableOperator.RightShift
             or OverloadableOperator.UnsignedRightShift)
             || _body.Context.Conversions.ClassifyImplicit(Value, TargetType).DoesExist;
@@ -1354,7 +1361,7 @@ internal sealed class ExpressionBinder
             }
 
             BoundExpression Value = BindValue(Section.Value!);
-            if ((Value.Type == null) && !Value.HasErrors)
+            if (((Value.Type == null) || (Value.Type is VoidType)) && !Value.HasErrors)
             {
                 Value = Convert(Value, Object, Section.Value!);
             }
@@ -1519,6 +1526,9 @@ internal sealed class ExpressionBinder
 
         switch (Target)
         {
+            case BoundMethodGroup Group:
+                return new BoundNotYetSupported(Group.Syntax!);
+
             case BoundTypeExpression TypeExpression:
                 return Reject(Target, ErrorCreator.TypeOrNameSpaceAssigned.CreateOptions(
                     TypeExpression.Type!.ToString(), DescribeTypeKind(TypeExpression.Type)));
@@ -1675,8 +1685,10 @@ internal sealed class ExpressionBinder
     /* Whether a member is being given a value while what it belongs to is being made: in a constructor of the
      * type declaring it, static for a static member, and for an instance member on the object being made; and
      * for an instance member, when allowed, in an "init" accessor of that type. */
-    private bool IsBeingMade(PackMember member, BoundExpression? receiver, bool isInitAccessorAllowed)
+    internal bool IsBeingMade(PackMember member, BoundExpression? receiver, bool isInitAccessorAllowed)
     {
+        ArgumentNullException.ThrowIfNull(member, nameof(member));
+
         PackFunction? Function = _body.Function;
         if ((Function == null) || !ReferenceEquals(_body.ContainingType?.Declaration,
             MemberRelations.GetHoldingMember(member)))

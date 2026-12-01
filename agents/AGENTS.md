@@ -22,10 +22,15 @@ to how much it breaks.
 
 ```bash
 dotnet build                       # from repository root
-dotnet run --project KeigValCompiler -- <source dir> [--output <dir>]
+dotnet run --project KeigValCompiler -- <project dir> [settings]
+dotnet run --project KeigValCompiler -- <source dir> --check-only   # check code, write nothing
 dotnet run --project KeigValCompiler -- --help    # every argument the compiler accepts
 dotnet run --project KeigValCompilerTest          # every test; arguments pick testers by name
 ```
+
+A project's settings come from its `kgvl-project.json` and from the command line, which overrides the file
+(`spec/kgvl-project-json.md`, `spec/arguments.md`); the datapack is written into `<output directory>/<name>`,
+`build/<name>` in the project's directory by default.
 
 Paths may be relative to the working directory.
 
@@ -48,7 +53,10 @@ pair for the resolver: the first must compile with zero errors, and the second
 must report what its header lists. `tests-declaration-errors/` is a second
 error fixture for the resolver, for its checks of declarations, with each file's
 header listing what that file reports. `tests-bodies/` and `tests-body-errors/`
-are the pair for function bodies, each error compared with what C# reports.
+are the pair for function bodies, each error compared with what C# reports. Those fixtures are compiled with
+`--check-only`, as they have no settings. `tests-projects/` holds whole projects: one with an `expected` directory
+has to compile into exactly the datapack that directory holds, file by file, and one without has to report what
+its files' headers list.
 
 `KeigValCompilerTest` runs them all: it compiles each fixture directory in
 process and compares every message, by line, category and code, with what the

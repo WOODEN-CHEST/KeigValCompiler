@@ -1,0 +1,5 @@
+{
+    "name": "text",
+    "namespace": "text.components-1",
+    "main_class": "Text.Show"
+}

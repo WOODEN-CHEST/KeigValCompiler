@@ -229,6 +229,9 @@ internal static class KGVL
 
 
     /* Internal. */
+    /* The name of the function a datapack runs when it is loaded. */
+    public const string ENTRY_POINT_NAME = "Main";
+
     public const char IDENTIFIER_SEPARATOR_FUNCTION = '!';
     public const char IDENTIFIER_ACCESSOR = '&';
     public const char IDENTIFIER_OPERATOR = '%';
@@ -257,6 +260,7 @@ internal static class KGVL
     public const string NAME_ENUM_CONSTANT = "enum constant";
     public const string NAME_LOCAL = "local";
     public const string NAME_PARAMETER = "parameter";
+    public const string NAME_VALUE = "value";
 
     public const string DOUBLE_CURLY_OPEN = "{{";
     public const string DOUBLE_CURLY_CLOSE = "}}";

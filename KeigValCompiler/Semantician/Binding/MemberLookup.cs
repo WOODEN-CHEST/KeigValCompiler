@@ -43,6 +43,15 @@ internal sealed class MemberLookup
     internal MemberLookupResult LookupInType(SemanticType type, string name, int typeArgumentCount,
         PackMember viewer)
     {
+        return LookupInType(type, name, typeArgumentCount, viewer, null);
+    }
+
+    /* The same, for a name reached through a value of the type given, as "value.Name" is: as in C#, a protected
+     * instance member is then only reached through a value of a type around the viewer which derives from the
+     * member's type, or of one deriving from that type, unless the viewer is inside the member's own type. */
+    internal MemberLookupResult LookupInType(SemanticType type, string name, int typeArgumentCount,
+        PackMember viewer, SemanticType? throughType)
+    {
         ArgumentNullException.ThrowIfNull(type, nameof(type));
         ArgumentNullException.ThrowIfNull(name, nameof(name));
         ArgumentNullException.ThrowIfNull(viewer, nameof(viewer));
@@ -60,6 +69,7 @@ internal sealed class MemberLookup
 
         List<FoundMember> Found = new();
         PackMember? Inaccessible = null;
+        bool IsInaccessibleThroughType = false;
         PackMember? OtherArity = null;
         foreach (DeclaredType Holder in GetSearchedTypes(type))
         {
@@ -69,13 +79,18 @@ internal sealed class MemberLookup
                 {
                     OtherArity ??= Member;
                 }
-                else if (IsAccessible(Member, viewer))
+                else if (!IsAccessible(Member, viewer))
                 {
-                    Found.Add(new(Member, Holder));
+                    Inaccessible ??= Member;
+                }
+                else if ((throughType != null) && !IsAccessibleThrough(Member, viewer, throughType))
+                {
+                    IsInaccessibleThroughType |= Inaccessible == null;
+                    Inaccessible ??= Member;
                 }
                 else
                 {
-                    Inaccessible ??= Member;
+                    Found.Add(new(Member, Holder));
                 }
             }
         }
@@ -86,7 +101,19 @@ internal sealed class MemberLookup
             Unhidden = RemoveInterfaceMembersHiddenByClasses(Unhidden);
         }
         return (Unhidden.Count > 0) ? MemberLookupResult.Found(Unhidden)
-            : MemberLookupResult.NotFound(Inaccessible, OtherArity);
+            : MemberLookupResult.NotFound(Inaccessible, OtherArity, IsInaccessibleThroughType);
+    }
+
+    /* The type around the viewer, innermost first, which derives from a protected member's type, through a value
+     * of which, or of a type deriving from it, the member can be reached; null when none derives from it. */
+    internal PackMember? FindProtectedAccessType(PackMember member, PackMember viewer)
+    {
+        ArgumentNullException.ThrowIfNull(member, nameof(member));
+        ArgumentNullException.ThrowIfNull(viewer, nameof(viewer));
+
+        PackMember? Holder = MemberRelations.GetHoldingMember(member);
+        return (Holder == null) ? null : GetTypesAround(viewer).FirstOrDefault(
+            type => MemberRelations.IsDerivedOrSame(type, Holder, _bases));
     }
 
     /* The fields, properties, functions and events of a name a namespace holds, which the viewer can see. Types
@@ -136,7 +163,65 @@ internal sealed class MemberLookup
     }
 
 
+    // Private static methods.
+    /* The types around a member, innermost first: the member itself when it is a type. */
+    private static IEnumerable<PackMember> GetTypesAround(PackMember viewer)
+    {
+        for (PackMember? Current = viewer; Current != null; Current = MemberRelations.GetHoldingMember(Current))
+        {
+            if (MemberRelations.IsType(Current))
+            {
+                yield return Current;
+            }
+        }
+    }
+
+
     // Private methods.
+    /* C#'s rule for a protected instance member reached through a value, as Roslyn checks it: inside the member's
+     * own type, or a type declared inside it, any value will do; otherwise the value has to be of a type around
+     * the viewer which derives from the member's type, or of a type deriving from that one. A member which is not
+     * protected, a static one, and a protected internal one on its own side of the standard library's boundary are
+     * reached through any value. */
+    private bool IsAccessibleThrough(PackMember member, PackMember viewer, SemanticType throughType)
+    {
+        PackMemberModifiers Access = MemberRelations.GetEffectiveAccess(member);
+        PackMember? Holder = MemberRelations.GetHoldingMember(member);
+        bool IsProtectedInternal = Access == (PackMemberModifiers.Protected | PackMemberModifiers.Internal);
+        if (((Access & PackMemberModifiers.Protected) == PackMemberModifiers.None) || (Holder == null)
+            || MemberRelations.IsStaticMember(member)
+            || (IsProtectedInternal && (member.SourceFile.Kind == viewer.SourceFile.Kind))
+            || GetTypesAround(viewer).Any(type => ReferenceEquals(type, Holder)))
+        {
+            return true;
+        }
+
+        bool HasFailed = false;
+        foreach (PackMember Type in GetTypesAround(viewer).Where(
+            type => MemberRelations.IsDerivedOrSame(type, Holder, _bases)))
+        {
+            if (IsOfDerivedType(throughType, Type))
+            {
+                return true;
+            }
+            HasFailed = true;
+        }
+        return !HasFailed;
+    }
+
+    /* Whether a value of a type is one of the given type or of a type deriving from it, whatever their type
+     * arguments; for a generic parameter, through a class it is constrained to. */
+    private bool IsOfDerivedType(SemanticType type, PackMember baseType)
+    {
+        if (type is GenericParameterType Parameter)
+        {
+            return _context.Constraints.GetTypeConstraints(Parameter.Parameter).Any(
+                constraint => IsOfDerivedType(constraint, baseType));
+        }
+        return (type is DeclaredType Declared) && MemberRelations.IsDerivedOrSame(Declared.Declaration, baseType,
+            _bases);
+    }
+
     /* The type a lookup starts in, then every type it derives from, each as the first sees it. */
     private List<DeclaredType> GetSearchedTypes(SemanticType type)
     {

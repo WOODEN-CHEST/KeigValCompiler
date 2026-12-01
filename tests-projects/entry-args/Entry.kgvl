@@ -1,0 +1,16 @@
+/* A Main function taking the datapack's arguments, which it leaves alone, sending its message above the hotbar,
+ * and ending with a "return". */
+
+using KGVL.Server;
+using KGVL.Server.Pack;
+
+namespace Args;
+
+public struct Entry
+{
+    public static void Main(DataPackEntryArgs args)
+    {
+        MinecraftServer.SendActionBar("Loaded");
+        return;
+    }
+}

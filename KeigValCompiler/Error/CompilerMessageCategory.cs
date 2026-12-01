@@ -30,6 +30,8 @@ internal class CompilerMessageCategory
     public static CompilerMessageCategory Commandline { get; } = new("Command Line", "CL");
     public static CompilerMessageCategory StandardLibrary { get; } = new("Standard Library", "SL");
     public static CompilerMessageCategory Resolution { get; } = new("Resolution", "RS");
+    public static CompilerMessageCategory Project { get; } = new("Project", "PJ");
+    public static CompilerMessageCategory Generation { get; } = new("Generation", "GN");
 
 
 

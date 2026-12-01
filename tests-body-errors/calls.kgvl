@@ -1,0 +1,285 @@
+/* Body binding error test source file, for calls, the functions they choose and their arguments, and
+ * what cannot be called. Every error in here is deliberate, and was compared with what C# reports for
+ * the same code, whose code each description gives, where C# has the construct. The directory parses
+ * cleanly, and the point is that each mistake is reported once, where it is, without errors which only
+ * follow from others. Run the directory with:
+ *
+ *     dotnet run --project KeigValCompiler -- <repository root>/tests-body-errors
+ *
+ * The whole directory gives 390 errors and 43 warnings. Expected from this
+ * file, 87 errors and 2 warnings:
+ *
+ *   line 120 EX error 43    an instance function called in an instance field's starting value (CS0236)
+ *   line 121 EX error 66    a call in a constant's value, which is no constant (CS0133)
+ *   line 159 EX error 95    a function taking nothing given an argument (CS1501)
+ *   line 160 EX error 97    a parameter without a default value given no argument (CS7036)
+ *   line 161 EX error 96    two arguments in each other's places, both reported (CS1503 twice)
+ *   line 161 EX error 96    two arguments in each other's places, both reported (CS1503 twice)
+ *   line 162 EX error 96    a decimal given to overloads taking int or string, reported for the first (CS1503)
+ *   line 163 EX error 98    overloads each better for one argument, ambiguous (CS0121)
+ *   line 164 EX error 97    no argument for the first parameter, the second having a default value (CS7036)
+ *   line 165 EX error 96    a string among the values of a params int array, in the expanded form (CS1503)
+ *   line 166 EX error 103   a ref parameter given a value (CS1620)
+ *   line 167 EX error 103   an out parameter given ref (CS1620)
+ *   line 168 EX error 105   a literal passed ref (CS1510)
+ *   line 169 EX error 111   a field called (CS1955)
+ *   line 170 EX error 111   a property called (CS1955)
+ *   line 171 EX error 28    a function nothing declares called (CS0103)
+ *   line 172 EX error 44    a call returning nothing as an int's starting value (CS0029)
+ *   line 173 ST error 36    a var local given a call returning nothing (CS0815)
+ *   line 174 EX error 94    a member of a call returning nothing (CS0023)
+ *   line 175 GE error 19    a type argument not satisfying the class constraint (CS0452)
+ *   line 176 EX error 74    a function which is not generic given a type argument (CS0308)
+ *   line 177 EX error 114   a generic function given two type arguments where it takes one (CS0305)
+ *   line 178 EX error 101   a named argument out of its position followed by one without a name (CS8323)
+ *   line 179 EX error 100   a named argument for a parameter given one by position (CS1744)
+ *   line 180 EX error 99    an argument naming no parameter (CS1739)
+ *   line 181 EX error 97    a parameter named twice, the other given nothing, which Roslyn finds first (CS7036)
+ *   line 182 EX error 102   a parameter named twice (CS1740)
+ *   line 183 EX error 99    an argument naming no parameter after the positional ones (CS1739)
+ *   line 184 EX error 85    + of a call returning nothing (CS0019)
+ *   line 185 EX error 44    a call returning nothing interpolated; C# reports its handler's argument (CS1503)
+ *   line 186 EX error 94    a member of a static call returning nothing (CS0023)
+ *   line 187 EX warning 3   a warning: is on a call returning nothing, never true (CS0184)
+ *   line 188 EX error 80    a call returning nothing cast to int (CS0030)
+ *   line 189 EX error 39    an instance function called through its type (CS0120)
+ *   line 190 EX error 40    a static function called through this (CS0176)
+ *   line 191 EX error 112   a local of a type which is no delegate called (CS0149)
+ *   line 192 EX error 112   a parameter of a type which is no delegate called (CS0149)
+ *   line 193 EX error 111   a class called (CS1955)
+ *   line 194 EX error 113   a namespace called (CS0118)
+ *   line 195 EX error 111   a nested class called (CS1955)
+ *   line 196 EX error 41    a nested class called through a value: a type through a value; C# says CS1955
+ *   line 197 EX error 111   a nested class called through its type (CS1955)
+ *   line 198 ST error 36    a var local given ?. of a call returning nothing (CS0815)
+ *   line 199 EX error 44    ?: of two calls returning nothing as an int's starting value (CS0029)
+ *   line 200 EX error 83    as on a call returning nothing (CS0039)
+ *   line 201 EX error 28    a name nothing declares as the argument, nothing more reported (CS0103)
+ *   line 202 EX error 28    the same, the extra argument not reported (CS0103)
+ *   line 203 EX error 95    both overloads missing an argument, reported as the count (CS1501)
+ *   line 204 EX error 97    only the params parameter named, the first parameter given nothing (CS7036)
+ *   line 205 EX error 95    an argument without a name after the named params parameter (CS1501)
+ *   line 206 EX warning 14  a warning: an in parameter given ref (CS9191)
+ *   line 207 EX error 103   a ref parameter given in (CS1620)
+ *   line 208 EX error 103   an out parameter given ref (CS1620)
+ *   line 209 EX error 106   a property passed ref (CS0206)
+ *   line 210 EX error 107   a readonly field passed ref outside a constructor (CS0192)
+ *   line 211 EX error 105   a sum passed ref (CS1510)
+ *   line 212 EX error 96    a long variable passed ref to a ref int (CS1503)
+ *   line 213 EX error 86    ?. on a call returning nothing (CS0023)
+ *   line 214 EX error 92    ++ of a call (CS1059)
+ *   line 215 EX error 86    - of a call returning nothing (CS0023)
+ *   line 216 EX error 85    a string + a call returning nothing (CS0019)
+ *   line 217 EX error 98    overloads whose default values are of different types, ambiguous (CS0121)
+ *   line 218 EX error 98    null given to overloads taking unrelated classes, ambiguous (CS0121)
+ *   line 219 EX error 110   a literal passed in (CS8156)
+ *   line 220 EX error 110   a property passed in (CS8156)
+ *   line 221 EX error 110   a sum passed in (CS8156)
+ *   line 222 EX error 110   a constant local passed in (CS8156)
+ *   line 223 EX error 116   a class's this passed ref (CS1605)
+ *   line 224 EX error 109   an in parameter passed ref (CS8329)
+ *   line 225 EX error 105   a constant local passed out (CS1510)
+ *   line 226 EX error 105   a constant local passed ref (CS1510)
+ *   line 227 EX error 108   a static readonly field passed out outside the static constructor (CS0199)
+ *   line 228 EX error 40    a static function called through base (CS0176)
+ *   line 229 EX error 70    an abstract function called through base (CS0205)
+ *   line 230 EX error 28    a function and an argument nothing declares, both reported (CS0103 twice)
+ *   line 230 EX error 28    a function and an argument nothing declares, both reported (CS0103 twice)
+ *   line 231 EX error 28    a receiver and an argument nothing declares, both reported (CS0103 twice)
+ *   line 231 EX error 28    a receiver and an argument nothing declares, both reported (CS0103 twice)
+ *   line 236 EX error 39    an instance overload fitting, in a static function (CS0120)
+ *   line 237 EX error 40    a static overload fitting, through a value (CS0176)
+ *   line 238 EX error 39    an instance overload fitting, through the type (CS0120)
+ *   line 239 EX error 39    an instance function named alone in a static function (CS0120)
+ *   line 244 EX error 29    a generic parameter called (CS0119)
+ *   line 249 FN error 15    return of a call returning nothing, in a function returning nothing (CS0127)
+ *   line 256 EX error 39    an instance function of the type around a nested class, from it (CS0120)
+ *   line 265 EX error 115   a protected function of the base class through a value of it (CS1540)
+ *   line 267 EX error 42    a private function of the base class (CS0122)
+ *   line 268 EX error 115   a protected field of the base class through a value of it, the other through Dog (CS1540)
+ *   line 283 EX error 99    the overridden function's name for a parameter its override renamed (CS1739)
+ */
+
+namespace CallErrors;
+
+public class Inner { }
+
+public abstract class Base
+{
+    public static void Make() { }
+    public abstract void Abstract();
+}
+
+public class Animal : Base
+{
+    public class Nested { }
+    public int Field;
+    public int Prop { get; set; }
+    public readonly int Fixed;
+    public static readonly int StaticFixed;
+    public int Starting = Age();
+    public const int Constant = Twice(1);
+    public static int Twice(int a) => a * 2;
+    public int Age() => 1;
+    public void Speak() { }
+    public static void Shout() { }
+    public void Two(int a, string b) { }
+    public void Over(int a) { }
+    public void Over(string a) { }
+    public void Amb(long a, int b) { }
+    public void Amb(int a, long b) { }
+    public void Opt(int a, int b = 5) { }
+    public void Many(params int[] values) { }
+    public void Refs(ref int a, out int b, in int c) { b = 1; }
+    public void Ref(ref int a) { }
+    public void Out(out int a) { a = 1; }
+    public void In(in int a) { }
+    public void Pair(int a, int b) { }
+    public void Pair(int a, string b, int c) { }
+    public void Params(int a, params int[] rest) { }
+    public void Named(int first, int second) { }
+    public void Defaulted(int a, int b = 0) { }
+    public void Defaulted(int a, string b = "") { }
+    public void Nullish(string s) { }
+    public void Nullish(Inner i) { }
+    public static void Gen<T>(T value) where T : class { }
+    protected void Guarded() { }
+    protected int GuardedField;
+    private void Hidden() { }
+    public void Mixed(int a) { }
+    public static void Mixed(string a) { }
+    public override void Abstract() { }
+
+    public void Test(int p, in int q, Animal other)
+    {
+        int x = 0;
+        int y;
+        const int Konst = 1;
+        long l = 0;
+        Speak(1);
+        Two(1);
+        Two("a", 1);
+        Over(5m);
+        Amb(1, 1);
+        Opt();
+        Many(1, "a");
+        Refs(x, out y, x);
+        Refs(ref x, ref y, x);
+        Refs(ref 5, out y, in x);
+        Field();
+        Prop();
+        Nothing();
+        int z = Speak();
+        var w = Speak();
+        Speak().ToString();
+        Gen<int>(5);
+        Speak<int>();
+        Gen<int, int>(5);
+        Named(second: 1, 2);
+        Named(1, first: 2);
+        Named(1, third: 2);
+        Named(first: 1, first: 2);
+        Named(first: 1, second: 2, first: 3);
+        Named(1, 2, third: 3);
+        x = Speak() + 1;
+        object o = $"{Speak()}";
+        Shout().ToString();
+        bool b = Speak() is int;
+        int c = (int)Speak();
+        Animal.Speak();
+        this.Shout();
+        x();
+        p();
+        Inner();
+        CallErrors();
+        Nested();
+        other.Nested();
+        Animal.Nested();
+        var v = other?.Speak();
+        int r = true ? Speak() : Speak();
+        object s = Speak() as object;
+        Two(Undefined);
+        Two(Undefined, "a", 3);
+        Pair(1);
+        Params(rest: 1);
+        Params(1, rest: 2, 3);
+        In(ref x);
+        Ref(in x);
+        Out(ref x);
+        Ref(ref Prop);
+        Ref(ref Fixed);
+        Ref(ref x + 1);
+        Ref(ref l);
+        x = Speak()?.ToString();
+        Speak()++;
+        x = -Speak();
+        string t = "a" + Speak();
+        Defaulted(1);
+        Nullish(null);
+        In(in 5);
+        In(in Prop);
+        In(in x + 1);
+        In(in Konst);
+        Ref(ref this);
+        Ref(ref q);
+        Out(out Konst);
+        Ref(ref Konst);
+        Out(out StaticFixed);
+        base.Make();
+        base.Abstract();
+        Nothing(Undefined2);
+        undefined.M(undefined3);
+    }
+
+    public static void StaticTest(Animal a)
+    {
+        Mixed(1);
+        a.Mixed("a");
+        Animal.Mixed(1);
+        Speak();
+    }
+
+    public void Generic<T>()
+    {
+        T();
+    }
+
+    public void Returns()
+    {
+        return Speak();
+    }
+
+    public class Deeper
+    {
+        public void Test()
+        {
+            Speak();
+        }
+    }
+}
+
+public class Dog : Animal
+{
+    public void Test(Animal other, Dog dog)
+    {
+        other.Guarded();
+        dog.Guarded();
+        other.Hidden();
+        int guarded = other.GuardedField + dog.GuardedField;
+    }
+}
+
+public class Speaker
+{
+    public virtual void Say(int x) { }
+}
+
+public class Loud : Speaker
+{
+    public override void Say(int y) { }
+
+    public void Test(Loud loud)
+    {
+        loud.Say(x: 1);
+    }
+}

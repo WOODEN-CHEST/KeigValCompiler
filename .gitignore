@@ -367,3 +367,6 @@ agents/parser-gaps.md
 
 # Handoffs between agents
 handoff/
+
+# Compile output.
+compile-output

@@ -40,6 +40,9 @@ internal sealed class BodyBindingContext
     private readonly HashSet<PackEnumerationConstant> _enumConstantsBeingWorkedOut =
         new(ReferenceEqualityComparer.Instance);
 
+    /* The members whose parameters' default values have been bound, or are being. */
+    private readonly HashSet<PackMember> _membersWithDefaultValues = new(ReferenceEqualityComparer.Instance);
+
     /* How many constants, fields and enum constants alike, are waiting on the one being worked out. */
     private int WaitingConstantCount => _fieldsBeingBound.Count + _enumConstantsBeingWorkedOut.Count;
 
@@ -52,7 +55,7 @@ internal sealed class BodyBindingContext
         TypeNames = new(resolution, Bases);
         Members = new(resolution, Bases);
         Conversions = new(resolution);
-        Overloads = new(Conversions);
+        Overloads = new(Conversions, resolution.Hierarchy);
         Operators = new(resolution, Conversions, Overloads);
     }
 
@@ -96,14 +99,17 @@ internal sealed class BodyBindingContext
     }
 
     /* Binds the default values of a member's parameters, a function's, an indexer's or a delegate's, each
-     * converted to its parameter's type, for calls leaving arguments out. A parameter passed by "ref" or "out", or
-     * a "params" one, can have none, which has been reported, and what is written for it is left alone. */
+     * converted to its parameter's type, for calls leaving arguments out, unless that has been done. A call in a
+     * constant's value may need them before the pass binding them reaches the member. A parameter passed by "ref"
+     * or "out", or a "params" one, can have none, which has been reported, and what is written for it is left
+     * alone. */
     internal void BindDefaultValues(PackMember member)
     {
         ArgumentNullException.ThrowIfNull(member, nameof(member));
 
         FunctionParameterCollection? Parameters = MemberRelations.GetParameters(member);
-        if ((Parameters == null) || !Parameters.Any(parameter => parameter.DefaultValue != null))
+        if ((Parameters == null) || !Parameters.Any(parameter => parameter.DefaultValue != null)
+            || !_membersWithDefaultValues.Add(member))
         {
             return;
         }

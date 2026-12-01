@@ -235,6 +235,11 @@ internal sealed class StatementBinder
                 : ErrorCreator.InferredLocalFromNull.CreateOptions(local.Name), declared.Value);
             return new BoundBadExpression(declared.Value, Value);
         }
+        if (Value.Type is VoidType)
+        {
+            _body.AddError(ErrorCreator.InferredLocalFromVoid.CreateOptions(local.Name), declared.Value);
+            return new BoundBadExpression(declared.Value, Value);
+        }
         if ((Value.Type is DeclaredType Inferred) && MemberRelations.IsStaticClass(Inferred.Declaration))
         {
             _body.AddError(ErrorCreator.StaticClassAsType.CreateOptions(KGVL.NAME_LOCAL, local.Name,

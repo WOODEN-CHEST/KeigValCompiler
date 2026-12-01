@@ -10,14 +10,16 @@ namespace KeigValCompiler.Semantician.Binding;
  * how. The conversions C# predefines between its built-in types are the operators the standard library
  * declares as builtin on its built-in types: between the numeric types, and putting a value in a Nullable and
  * taking it out. They count as C#'s standard conversions, so they come before and after a user-defined
- * conversion as C#'s do, and are never taken for user-defined ones. Everything else follows C#'s rules:
+ * conversion as C#'s do, and are never taken for user-defined ones; a builtin conversion of any other type is a
+ * user-defined conversion the compiler implements. Everything else follows C#'s rules:
  * nullable conversions lifted from numeric ones, references, boxing, enums, constants, the literal null and
  * "default", generic parameters, and user-defined conversions with their most specific operator, which follow
  * Roslyn where it differs from the specification, a generic parameter's constraints' static interface operators
  * included. KGVL has no array covariance, since T[] is the generic class Array<T>, and no
  * variance on generic parameters.
  *
- * A conversion involving the error type is never asked for: whoever asks has reported what made it. */
+ * A conversion involving the error type is never asked for: whoever asks has reported what made it. Nothing
+ * converts to or from void, the type of a call to a function returning nothing, but void itself. */
 internal sealed class ConversionClassifier
 {
     // Private fields.
@@ -77,6 +79,10 @@ internal sealed class ConversionClassifier
         if (source.Equals(target))
         {
             return Conversion.Identity;
+        }
+        if ((source is VoidType) || (target is VoidType))
+        {
+            return Conversion.None;
         }
 
         Conversion Numeric = ClassifyNumeric(source, target);
@@ -304,6 +310,11 @@ internal sealed class ConversionClassifier
      * numeric, enumeration, nullable, reference and unboxing conversions, generic parameters' included. */
     private Conversion ClassifyExplicitBuiltIn(SemanticType source, SemanticType target)
     {
+        if ((source is VoidType) || (target is VoidType))
+        {
+            return Conversion.None;
+        }
+
         Conversion Numeric = ClassifyNumeric(source, target);
         if (Numeric.DoesExist)
         {
@@ -532,7 +543,7 @@ internal sealed class ConversionClassifier
             {
                 bool IsApplicableKind = (Overload.OverloadedOperator == OverloadableOperator.ImplicitCast)
                     || (isExplicit && (Overload.OverloadedOperator == OverloadableOperator.ExplicitCast));
-                if (IsApplicableKind && !Overload.Function.HasModifier(PackMemberModifiers.BuiltIn))
+                if (IsApplicableKind && !IsPredefinedConversion(Overload.Function, Holder))
                 {
                     AddCandidate(Candidates, Overload.Function, Holder, ConstrainedTo, source, target, isExplicit);
                 }
@@ -795,6 +806,17 @@ internal sealed class ConversionClassifier
     {
         Conversion Implicit = ClassifyStandardImplicit(source, target);
         return Implicit.DoesExist ? Implicit : ClassifyExplicitBuiltIn(source, target);
+    }
+
+
+    /* Whether a conversion operator stands for one of C#'s predefined conversions, which the standard conversions
+     * take, and never a user-defined one: a builtin one of a type standing for one of C#'s built-in types. A
+     * builtin conversion of another type, as the one making a text component of a string, is a user-defined
+     * conversion the compiler implements. */
+    private bool IsPredefinedConversion(PackFunction function, DeclaredType holder)
+    {
+        return function.HasModifier(PackMemberModifiers.BuiltIn) && (holder.LibraryType != null)
+            && LibraryTypes.Predefined.Contains(holder.LibraryType);
     }
 
 

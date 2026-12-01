@@ -1,7 +1,11 @@
-﻿using KeigValCompiler.Main.Commandline;
+using KeigValCompiler.Main.Commandline;
+using KeigValCompiler.Main.Project;
 
 namespace KeigValCompiler.Main;
 
+/* What one run of the compiler was told on the command line: the project's directory, where the standard library
+ * is read from, whether to stop early, and the project's settings the command line gives, by setting, as written,
+ * which the project's settings reader checks with those of the project's file. */
 internal class CompilerOptions
 {
     // Static fields.
@@ -11,10 +15,14 @@ internal class CompilerOptions
 
 
     // Internal fields.
-    internal string SourceDirectory { get; private init; }
-    internal string DestinationDirectory { get; private init; }
+    internal string ProjectDirectory { get; private init; }
     internal string LibraryDirectory { get; private init; }
     internal bool IsParseOnly { get; private init; }
+    internal bool IsCheckOnly { get; private init; }
+    internal IReadOnlyDictionary<ProjectSetting, string> SettingArguments { get; private init; }
+
+    /* Whether the project's settings are read: not when stopping after parsing or checking, which need none. */
+    internal bool IsGenerating => !IsParseOnly && !IsCheckOnly;
 
 
     // Constructors.
@@ -25,10 +33,20 @@ internal class CompilerOptions
         ArgumentNullException.ThrowIfNull(parseResult, nameof(parseResult));
         ArgumentNullException.ThrowIfNull(arguments, nameof(arguments));
 
-        SourceDirectory = parseResult.GetValue(arguments.SourceDirectory);
-        DestinationDirectory = parseResult.GetValueOrDefault(arguments.Output, SourceDirectory);
+        ProjectDirectory = parseResult.GetValue(arguments.ProjectDirectory);
         LibraryDirectory = parseResult.GetValueOrDefault(arguments.Library,
             Path.Combine(AppContext.BaseDirectory, DEFAULT_LIBRARY_DIRECTORY_NAME));
         IsParseOnly = parseResult.IsPresent(arguments.ParseOnly);
+        IsCheckOnly = parseResult.IsPresent(arguments.CheckOnly);
+
+        Dictionary<ProjectSetting, string> Settings = new();
+        foreach ((ProjectSetting Setting, CommandlineOption<string> Argument) in arguments.Settings)
+        {
+            if (parseResult.IsPresent(Argument))
+            {
+                Settings.Add(Setting, parseResult.GetValueOrDefault(Argument, string.Empty));
+            }
+        }
+        SettingArguments = Settings;
     }
 }

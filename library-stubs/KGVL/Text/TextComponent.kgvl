@@ -1,0 +1,61 @@
+namespace KGVL.Text;
+
+/* Formatted text, as the game shows it: plain text, a text the game translates by its key, or the key a key
+ * binding is bound to, with a colour and a style, and other components after it as its parts, which are as it is in
+ * every style they do not set. A component never changes: its With functions return a new one, and leave it as it
+ * is. TextComponentBuilder makes one in steps.
+ *
+ * A string converts to a component of plain text, so a string can be given wherever a component is expected. "+"
+ * joins two components so that each keeps its own style: the result has no text and no style of its own, and holds
+ * the two as its parts. */
+public builtin sealed class TextComponent
+{
+    // Methods.
+    /* Plain text, with no colour or style of its own. */
+    public static builtin TextComponent Create(string text);
+
+    /* Plain text of a colour. */
+    public static builtin TextComponent Create(string text, TextColor color);
+
+    /* A text the game translates by its key, into the player's language, with the arguments the translation
+     * places in it. */
+    public static builtin TextComponent CreateTranslatable(string key, params TextComponent[] arguments);
+
+    /* The name of the key or button a player has bound to the key binding of this name, as "key.jump". */
+    public static builtin TextComponent CreateKeybind(string key);
+
+    /* A builder starting from plain text, as TextComponentBuilder.Create makes one. */
+    public static builtin TextComponentBuilder CreateBuilder(string text);
+
+    /* A builder starting from plain text of a colour, as TextComponentBuilder.Create makes one. */
+    public static builtin TextComponentBuilder CreateBuilder(string text, TextColor color);
+
+    /* A copy of a colour, or as its parent's when null. */
+    public builtin TextComponent WithColor(TextColor? color);
+
+    /* A copy bold, not bold, or as its parent when null; and likewise for each decoration. */
+    public builtin TextComponent WithBold(bool? isBold);
+    public builtin TextComponent WithItalic(bool? isItalic);
+    public builtin TextComponent WithUnderlined(bool? isUnderlined);
+    public builtin TextComponent WithStrikethrough(bool? isStrikethrough);
+    public builtin TextComponent WithObfuscated(bool? isObfuscated);
+
+    /* A copy which, when shift-clicked in the chat, inserts this text in the chat box, or as its parent when
+     * null. */
+    public builtin TextComponent WithInsertion(string? insertion);
+
+    /* A copy of a translated text shown as this text when the game knows no translation of its key, or none when
+     * null. Other kinds of component have none, and are copied as they are. */
+    public builtin TextComponent WithFallback(string? fallback);
+
+    /* A builder starting from this component. */
+    public builtin TextComponentBuilder ToBuilder();
+
+
+    // Operators.
+    public static builtin TextComponent operator +(TextComponent first, TextComponent second);
+
+
+    // Conversions.
+    public static builtin implicit operator TextComponent(string text);
+}

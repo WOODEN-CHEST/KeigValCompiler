@@ -65,6 +65,7 @@ internal sealed class BodyBinder
     internal NameBinder Names { get; private init; }
     internal ExpressionBinder Expressions { get; private init; }
     internal StatementBinder Statements { get; private init; }
+    internal CallBinder Calls { get; private init; }
 
 
     // Private fields.
@@ -107,6 +108,7 @@ internal sealed class BodyBinder
         Names = new(this);
         Expressions = new(this);
         Statements = new(this);
+        Calls = new(this);
         Scope = CreateParameterScope();
     }
 

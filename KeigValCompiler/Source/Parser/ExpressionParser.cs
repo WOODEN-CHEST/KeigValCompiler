@@ -708,13 +708,13 @@ internal class ExpressionParser : AbstractParserBase
         Parser.IncrementDataIndex();
     }
 
+    /* As in C#, an argument's name comes before how it is passed, as in "Swap(first: ref a)". */
     private FunctionArgument ParseCallArgument()
     {
-        FunctionParameterModifier Modifier = ReadArgumentModifier();
-
         Identifier? Name = TryReadArgumentName();
         Parser.SkipUntilNonWhitespace(null);
 
+        FunctionParameterModifier Modifier = ReadArgumentModifier();
         return new FunctionArgument(ParseAssignment(), Name, Modifier);
     }
 

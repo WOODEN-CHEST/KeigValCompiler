@@ -1,0 +1,33 @@
+namespace KGVL.Text;
+
+/* A colour of text: its red, green and blue amounts, each from 0 to 255. The game's 16 named colours are static
+ * properties, and a colour equal to one of them is written as its name in the datapack. */
+public builtin struct TextColor
+{
+    // Properties.
+    public static builtin TextColor Black { get; }
+    public static builtin TextColor DarkBlue { get; }
+    public static builtin TextColor DarkGreen { get; }
+    public static builtin TextColor DarkAqua { get; }
+    public static builtin TextColor DarkRed { get; }
+    public static builtin TextColor DarkPurple { get; }
+    public static builtin TextColor Gold { get; }
+    public static builtin TextColor Gray { get; }
+    public static builtin TextColor DarkGray { get; }
+    public static builtin TextColor Blue { get; }
+    public static builtin TextColor Green { get; }
+    public static builtin TextColor Aqua { get; }
+    public static builtin TextColor Red { get; }
+    public static builtin TextColor LightPurple { get; }
+    public static builtin TextColor Yellow { get; }
+    public static builtin TextColor White { get; }
+
+    public builtin int RedAmount { get; }
+    public builtin int GreenAmount { get; }
+    public builtin int BlueAmount { get; }
+
+
+    // Methods.
+    /* The colour of these amounts. Throws ArgumentOutOfRangeException if one is below 0 or above 255. */
+    public static builtin TextColor Create(int red, int green, int blue);
+}

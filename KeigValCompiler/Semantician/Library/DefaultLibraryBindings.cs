@@ -18,7 +18,9 @@ internal static class DefaultLibraryBindings
             new NumericConversionBindings(),
             new StringBindings(),
             new ArrayBindings(),
-            new NullableBindings()
+            new NullableBindings(),
+            new TextBindings(),
+            new ServerBindings()
         };
 
         LibraryBindingTable Table = new();

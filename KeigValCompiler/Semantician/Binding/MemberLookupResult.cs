@@ -13,8 +13,10 @@ internal sealed class MemberLookupResult
     // Internal fields.
     internal IReadOnlyList<FoundMember> Members { get; private init; } = Array.Empty<FoundMember>();
 
-    /* A member of the name which the use cannot reach, when nothing it can reach was found. */
+    /* A member of the name which the use cannot reach, when nothing it can reach was found, and whether it is a
+     * protected member which the use could reach, but not through a value of the type it is reached through. */
     internal PackMember? InaccessibleMember { get; private init; }
+    internal bool IsInaccessibleThroughType { get; private init; }
 
     /* A member of the name with another number of generic parameters than the name is written with, when
      * nothing was found. */
@@ -46,7 +48,19 @@ internal sealed class MemberLookupResult
 
     internal static MemberLookupResult NotFound(PackMember? inaccessibleMember, PackMember? otherArityMember)
     {
-        return new() { InaccessibleMember = inaccessibleMember, OtherArityMember = otherArityMember };
+        return NotFound(inaccessibleMember, otherArityMember, false);
+    }
+
+    internal static MemberLookupResult NotFound(PackMember? inaccessibleMember,
+        PackMember? otherArityMember,
+        bool isInaccessibleThroughType)
+    {
+        return new()
+        {
+            InaccessibleMember = inaccessibleMember,
+            OtherArityMember = otherArityMember,
+            IsInaccessibleThroughType = isInaccessibleThroughType
+        };
     }
 
     internal static MemberLookupResult FoundEnumConstant(PackEnumerationConstant constant, DeclaredType enumType)

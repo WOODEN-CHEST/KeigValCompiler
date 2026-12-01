@@ -95,6 +95,11 @@ internal class SignatureBuilder
             Array.Empty<SignatureParameter>());
     }
 
+    internal MemberSignature StaticPropertyGetter(string name, SignatureType type)
+    {
+        return Create(MemberSignatureKind.PropertyGetter, name, null, true, type, Array.Empty<SignatureParameter>());
+    }
+
     internal MemberSignature IndexerGetter(SignatureType type, params SignatureParameter[] parameters)
     {
         return Create(MemberSignatureKind.IndexerGetter, null, null, false, type, parameters);

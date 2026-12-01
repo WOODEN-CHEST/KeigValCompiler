@@ -1,0 +1,14 @@
+namespace KGVL.Server;
+
+using KGVL.Text;
+
+/* Anything messages can be sent to. An audience only does what a command can do, since that is all a datapack can
+ * do, and which players it stands for is its own business. */
+public interface IAudience
+{
+    /* Shows a message in the chat. */
+    void SendMessage(TextComponent message);
+
+    /* Shows a message above the hotbar. */
+    void SendActionBar(TextComponent message);
+}

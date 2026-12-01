@@ -23,8 +23,9 @@ namespace KeigValCompiler.Semantician.Binding;
  * as a type stands for that type before a '.', when the member after it is a static member or a type of it
  * ("Color Color"); then nothing is reported about the other meaning.
  *
- * A function's name and an event's, an enum's constant, a member reached through a generic parameter, and a
- * chain holding a call are bound by later steps, and are BoundNotYetSupported until then. */
+ * A function's name stands for the group of the functions of the name found, which a call chooses among
+ * (CallBinder). An event's name, a static member reached through a generic parameter, and an index in a chain
+ * are bound by later steps, and are BoundNotYetSupported until then. */
 internal sealed class NameBinder
 {
     // Private fields.
@@ -48,36 +49,46 @@ internal sealed class NameBinder
         return BindMeaning(access, LookUpSimpleName(access));
     }
 
-    /* A chain of member accesses, as "a.b.c", each name looked for in what the chain so far is. A chain with
-     * a call in it is bound by a later step. */
+    /* A chain of member accesses and calls, as "a.b.C().d", each name looked for in what the chain so far is. A
+     * chain with an index in it is bound by a later step. */
     internal BoundExpression BindChain(CompositeAccessStatement chain)
     {
         ArgumentNullException.ThrowIfNull(chain, nameof(chain));
 
         List<Statement> Components = chain.Components.ToList();
-        if (Components.Skip(1).Any(component => component is not IdentifiableAccessStatement)
-            || (Components[0] is FunctionCallStatement))
+        if (Components.Skip(1).Any(component => !IsChainLink(component)))
         {
             return new BoundNotYetSupported(chain);
         }
 
-        BoundExpression Current = Components[0] switch
+        int Next = 1;
+        BoundExpression Current;
+        if ((Components[0] is IdentifiableAccessStatement Name) && (Components[1] is NamedFunctionCallStatement Call))
         {
-            IdentifiableAccessStatement First => BindChainStart(First, (IdentifiableAccessStatement)Components[1]),
-            BaseStatement Base => _body.Expressions.BindBaseReceiver(Base),
-            _ => _body.Expressions.BindExpression(Components[0])
-        };
-        foreach (IdentifiableAccessStatement Access in Components.Skip(1).Cast<IdentifiableAccessStatement>())
+            Current = _body.Calls.BindCall(BindCalledAfterName(Name, Call), Call);
+            Next = 2;
+        }
+        else
         {
-            Current = BindMemberAccess(Current, Access);
+            Current = Components[0] switch
+            {
+                IdentifiableAccessStatement First => BindChainStart(First, GetLinkName(Components[1])),
+                NamedFunctionCallStatement FirstCall => _body.Calls.BindCall(BindCalledName(FirstCall), FirstCall),
+                BaseStatement Base => _body.Expressions.BindBaseReceiver(Base),
+                _ => _body.Expressions.BindExpression(Components[0])
+            };
+        }
+        foreach (Statement Link in Components.Skip(Next))
+        {
+            Current = BindChainLink(Current, Link);
         }
         return Current;
     }
 
 
-    /* A name after a '.', or a chain of them, looked for in a value given rather than in what is written before it,
-     * as the rest of a "?." chain is in the value before the "?.". A chain with a call in it is bound by a later
-     * step. */
+    /* A name after a '.', a call, or a chain of them, looked for in a value given rather than in what is written
+     * before it, as the rest of a "?." chain is in the value before the "?.". A chain with an index in it is bound
+     * by a later step. */
     internal BoundExpression BindAccessOn(BoundExpression receiver, Statement access)
     {
         ArgumentNullException.ThrowIfNull(receiver, nameof(receiver));
@@ -85,21 +96,27 @@ internal sealed class NameBinder
 
         switch (access)
         {
-            case IdentifiableAccessStatement Name:
-                return BindMemberAccess(receiver, Name);
+            case IdentifiableAccessStatement or NamedFunctionCallStatement:
+                return BindChainLink(receiver, access);
 
-            case CompositeAccessStatement Chain
-                when Chain.Components.All(component => component is IdentifiableAccessStatement):
+            case CompositeAccessStatement Chain when Chain.Components.All(component => IsChainLink(component)):
                 BoundExpression Current = receiver;
-                foreach (IdentifiableAccessStatement Access in Chain.Components.Cast<IdentifiableAccessStatement>())
+                foreach (Statement Link in Chain.Components)
                 {
-                    Current = BindMemberAccess(Current, Access);
+                    Current = BindChainLink(Current, Link);
                 }
                 return Current;
 
             default:
                 return new BoundNotYetSupported(access);
         }
+    }
+
+    /* What a name, or a call's name, stands for where it is written on its own, looked up in the decided order. */
+    internal BoundExpression BindCalledName(NamedFunctionCallStatement call)
+    {
+        ArgumentNullException.ThrowIfNull(call, nameof(call));
+        return BindSimpleName(CallBinder.GetCalledName(call));
     }
 
 
@@ -375,9 +392,8 @@ internal sealed class NameBinder
     private BoundExpression BindChainStart(IdentifiableAccessStatement first, IdentifiableAccessStatement next)
     {
         SimpleNameMeaning Meaning = LookUpSimpleName(first);
-        if ((first.GenericArguments.Length > 0) || (GetValueType(Meaning) is not DeclaredType ValueType)
-            || (ValueType.Declaration.SelfIdentifier.SourceCodeName != first.MemberIdentifier.SourceCodeName)
-            || !ValueType.Equals(ReadAsTypeName(first)))
+        DeclaredType? ValueType = GetColorColorType(first, Meaning);
+        if (ValueType == null)
         {
             return BindMeaning(first, Meaning);
         }
@@ -396,9 +412,74 @@ internal sealed class NameBinder
             }
             return new BoundBadExpression(first);
         }
-        bool IsTypeMeant = (Result.EnumConstant != null) || ((Result.SingleMember is FoundMember Found)
-            && (MemberRelations.IsType(Found.Member) || MemberRelations.IsStaticMember(Found.Member)));
+        bool IsTypeMeant = (Result.EnumConstant != null)
+            || (Result.IsFunctionGroup && Result.Members.All(found => MemberRelations.IsStaticMember(found.Member)))
+            || ((Result.SingleMember is FoundMember Found)
+                && (MemberRelations.IsType(Found.Member) || MemberRelations.IsStaticMember(Found.Member)));
         return IsTypeMeant ? new BoundTypeExpression(first, ValueType) : BindMeaning(first, Meaning);
+    }
+
+    /* The type a name on its own stands for when it also stands for a value of that very type, as C#'s "Color
+     * Color" rule has it, written without type arguments; null when it does not. */
+    private DeclaredType? GetColorColorType(IdentifiableAccessStatement name, SimpleNameMeaning meaning)
+    {
+        if ((name.GenericArguments.Length > 0) || (GetValueType(meaning) is not DeclaredType ValueType)
+            || (ValueType.Declaration.SelfIdentifier.SourceCodeName != name.MemberIdentifier.SourceCodeName)
+            || !ValueType.Equals(ReadAsTypeName(name)))
+        {
+            return null;
+        }
+        return ValueType;
+    }
+
+    /* What a call written after a name calls: the functions of its name in what the name stands for. A name which
+     * stands for both a value and its own type stands for the type when every function of the name is static, and
+     * for the value when none is; when some are, the call decides, as C# decides it, and the value's messages are
+     * held until it does. */
+    private BoundExpression BindCalledAfterName(IdentifiableAccessStatement first, NamedFunctionCallStatement call)
+    {
+        IdentifiableAccessStatement Called = CallBinder.GetCalledName(call);
+        SimpleNameMeaning Meaning = LookUpSimpleName(first);
+        DeclaredType? ValueType = GetColorColorType(first, Meaning);
+        MemberLookupResult? Result = (ValueType == null) ? null : _body.Context.Members.LookupInType(ValueType,
+            Called.MemberIdentifier.SourceCodeName, Called.GenericArguments.Length, _body.Member);
+        if ((Result == null) || !Result.IsFunctionGroup
+            || Result.Members.All(found => MemberRelations.IsStaticMember(found.Member))
+            || !Result.Members.Any(found => MemberRelations.IsStaticMember(found.Member)))
+        {
+            return BindMemberAccess(BindChainStart(first, Called), Called);
+        }
+
+        BoundExpression Value = _body.HoldMessages(() => _body.Expressions.CheckValue(BindMeaning(first, Meaning)),
+            out CompilerMessageCollection Held);
+        return new BoundMethodGroup(Called, ToFunctions(Result), Value, true, false, Held);
+    }
+
+    /* A member access or a call after a '.', in what the chain so far is. */
+    private BoundExpression BindChainLink(BoundExpression current, Statement link)
+    {
+        return (link is NamedFunctionCallStatement Call)
+            ? _body.Calls.BindCall(BindMemberAccess(current, CallBinder.GetCalledName(Call)), Call)
+            : BindMemberAccess(current, (IdentifiableAccessStatement)link);
+    }
+
+    private static bool IsChainLink(Statement component)
+    {
+        return component is IdentifiableAccessStatement or NamedFunctionCallStatement;
+    }
+
+    /* The name a link of a chain is written with: a member access's, or a call's. */
+    private static IdentifiableAccessStatement GetLinkName(Statement link)
+    {
+        return (link is NamedFunctionCallStatement Call) ? CallBinder.GetCalledName(Call)
+            : (IdentifiableAccessStatement)link;
+    }
+
+    /* The functions a lookup found, each with the type holding it as seen where they are named. */
+    private static IReadOnlyList<(PackFunction Function, DeclaredType? ContainingType)> ToFunctions(
+        MemberLookupResult result)
+    {
+        return result.Members.Select(found => ((PackFunction)found.Member, found.Holder)).ToList();
     }
 
     /* The type of what a name stands for, when it stands for a local, a parameter, a field or a property, as
@@ -489,7 +570,11 @@ internal sealed class NameBinder
                 : ReportNotFound(access, Result.InaccessibleMember, Result.OtherArityMember, null,
                     ErrorCreator.MemberNotFoundThroughType.CreateOptions(type.Type!.ToString(), Name));
         }
-        if ((Result.EnumConstant != null) || Result.IsFunctionGroup || Result.IsAmbiguous)
+        if (Result.IsFunctionGroup)
+        {
+            return new BoundMethodGroup(access, ToFunctions(Result), null, true, false, null);
+        }
+        if ((Result.EnumConstant != null) || Result.IsAmbiguous)
         {
             return BindUnusualResult(access, Result);
         }
@@ -513,7 +598,8 @@ internal sealed class NameBinder
     }
 
     /* An instance member of a value before a '.', which is read. A static member, or a type, is reached through
-     * its type instead, as C# reports. Through "base", the members are the base class's. */
+     * its type instead, as C# reports. Through "base", the members are the base class's. A call to a function
+     * returning nothing gives no value to reach a member of. */
     private BoundExpression BindInstanceMemberAccess(BoundExpression receiver, IdentifiableAccessStatement access)
     {
         BoundExpression Receiver = _body.Expressions.CheckValue(receiver);
@@ -527,12 +613,27 @@ internal sealed class NameBinder
                 : ErrorCreator.MemberAccessOnNull.CreateOptions(), access);
             return new BoundBadExpression(access, Receiver);
         }
+        if (Receiver.Type is VoidType)
+        {
+            _body.AddError(ErrorCreator.MemberAccessOnVoid.CreateOptions(), access);
+            return new BoundBadExpression(access, Receiver);
+        }
 
         string Name = access.MemberIdentifier.SourceCodeName;
+        SemanticType? ThroughType = (Receiver is BoundBaseReference) ? null : Receiver.Type;
         MemberLookupResult Result = _body.Context.Members.LookupInType(Receiver.Type, Name,
-            access.GenericArguments.Length, _body.Member);
+            access.GenericArguments.Length, _body.Member, ThroughType);
         if (!Result.IsFound && IsInheritanceUnknown(Receiver.Type, Receiver))
         {
+            return new BoundBadExpression(access, Receiver);
+        }
+        if (!Result.IsFound && Result.IsInaccessibleThroughType)
+        {
+            PackMember Inaccessible = Result.InaccessibleMember!;
+            PackMember AccessType = _body.Context.Members.FindProtectedAccessType(Inaccessible, _body.Member)!;
+            _body.AddError(ErrorCreator.ProtectedMemberThroughOtherType.CreateOptions(
+                MemberRelations.GetKindName(Inaccessible), MemberRelations.GetQualifiedDisplayName(Inaccessible),
+                Receiver.Type.ToString(), MemberRelations.GetDisplayName(AccessType)), access);
             return new BoundBadExpression(access, Receiver);
         }
         if (!Result.IsFound)
@@ -548,7 +649,11 @@ internal sealed class NameBinder
                 Result.EnumType!.ToString()), access);
             return new BoundBadExpression(access, Receiver);
         }
-        if (Result.IsFunctionGroup || Result.IsAmbiguous)
+        if (Result.IsFunctionGroup)
+        {
+            return new BoundMethodGroup(access, ToFunctions(Result), Receiver, false, false, null);
+        }
+        if (Result.IsAmbiguous)
         {
             return BindUnusualResult(access, Result);
         }
@@ -577,7 +682,14 @@ internal sealed class NameBinder
     private BoundExpression BindFoundAround(IdentifiableAccessStatement access, MemberLookupResult result,
         bool isInnermost)
     {
-        if ((result.EnumConstant != null) || result.IsFunctionGroup || result.IsAmbiguous)
+        if (result.IsFunctionGroup)
+        {
+            bool HasObject = isInnermost && !_body.IsStatic && !_body.IsInitializer;
+            BoundExpression? This = HasObject ? new BoundThisReference(access, _body.ContainingType!, true) : null;
+            return new BoundMethodGroup(access, ToFunctions(result), This, true, isInnermost && _body.IsInitializer,
+                null);
+        }
+        if ((result.EnumConstant != null) || result.IsAmbiguous)
         {
             return BindUnusualResult(access, result);
         }
@@ -613,17 +725,13 @@ internal sealed class NameBinder
         return MakeMemberAccess(access, new BoundThisReference(access, _body.ContainingType!, true), Found);
     }
 
-    /* What a lookup found which is not one field, property, event or type: an enum's constant or a group of
-     * functions, bound by later steps, or an ambiguity, which is reported. */
+    /* What a lookup found which is not one field, property, event, type or group of functions: an enum's
+     * constant, or an ambiguity, which is reported. */
     private BoundExpression BindUnusualResult(IdentifiableAccessStatement access, MemberLookupResult result)
     {
         if (result.EnumConstant != null)
         {
             return BindEnumConstant(access, result.EnumConstant, result.EnumType!);
-        }
-        if (!result.IsAmbiguous)
-        {
-            return new BoundNotYetSupported(access);
         }
         _body.AddError(ErrorCreator.AmbiguousMember.CreateOptions(access.MemberIdentifier.SourceCodeName,
             MemberRelations.GetQualifiedDisplayName(result.Members[0].Member),
@@ -687,7 +795,11 @@ internal sealed class NameBinder
     /* What a namespace holds belongs to no object, so it is reached as a static member is. */
     private BoundExpression BindFoundInNameSpace(IdentifiableAccessStatement access, MemberLookupResult result)
     {
-        if (result.IsFunctionGroup || result.IsAmbiguous)
+        if (result.IsFunctionGroup)
+        {
+            return new BoundMethodGroup(access, ToFunctions(result), null, true, false, null);
+        }
+        if (result.IsAmbiguous)
         {
             return BindUnusualResult(access, result);
         }
@@ -787,11 +899,36 @@ internal sealed class NameBinder
 
     /* Whether a member not found in a type may still be one it inherits, from a base which could not be resolved
      * or through a loop of bases, either of which has been reported, so that nothing more is. What "base" reaches
-     * is what the type around inherits. */
+     * is what the type around inherits, and what a generic parameter has comes from its constraints. */
     private bool IsInheritanceUnknown(SemanticType type, BoundExpression? receiver)
     {
+        if ((type is GenericParameterType Parameter) && (receiver is not BoundBaseReference))
+        {
+            return HasUnknownConstraint(Parameter.Parameter, new(ReferenceEqualityComparer.Instance));
+        }
         DeclaredType? Searched = (receiver is BoundBaseReference) ? _body.ContainingType : type as DeclaredType;
         return (Searched != null) && Resolution.Hierarchy.HasUnknownBases(Searched);
+    }
+
+    /* Whether a generic parameter is constrained to a type which could not be resolved, or one whose bases could
+     * not be, directly or through the generic parameters it is constrained to. */
+    private bool HasUnknownConstraint(GenericTypeParameter parameter, HashSet<GenericTypeParameter> followed)
+    {
+        if (!followed.Add(parameter))
+        {
+            return false;
+        }
+        foreach (TypeTargetIdentifier Constrained in parameter.Constraints.Select(
+            constraint => constraint.ConstrainedItemName).OfType<TypeTargetIdentifier>())
+        {
+            SemanticType? Type = Resolution.TypeReader.Read(Constrained);
+            if ((Type == null) || ((Type is DeclaredType Declared) && Resolution.Hierarchy.HasUnknownBases(Declared))
+                || ((Type is GenericParameterType Other) && HasUnknownConstraint(Other.Parameter, followed)))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /* A name which found nothing which can be used here: a member or a type it found which cannot be is reported
@@ -815,6 +952,12 @@ internal sealed class NameBinder
         {
             _body.AddError(ErrorCreator.WrongTypeArgumentCount.CreateOptions(Name, TypeArgumentCount,
                 InheritedMembers.GetArity(otherArity)), access);
+        }
+        else if ((otherArity is PackFunction Function) && (Function.GenericParameters.Count > 0))
+        {
+            _body.AddError(ErrorCreator.FunctionTypeArgumentCount.CreateOptions(
+                MemberRelations.GetQualifiedDisplayName(Function), Function.GenericParameters.Count,
+                TypeArgumentCount), access);
         }
         else if (otherArity != null)
         {

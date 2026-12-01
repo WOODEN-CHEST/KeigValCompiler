@@ -1,0 +1,29 @@
+namespace KGVL.Server;
+
+using KGVL.Text;
+
+/* The server the datapack runs in. As an audience, it is every player online when something is sent to it; the
+ * server's console is not one of them, since no command sends formatted text to it. There is one server, Instance;
+ * its members are static, so that they are used without it, and it is there to be given where an IAudience is
+ * expected. */
+public builtin sealed class MinecraftServer : IAudience
+{
+    // Constructors.
+    private MinecraftServer() { }
+
+
+    // Properties.
+    public static builtin MinecraftServer Instance { get; }
+
+
+    // Methods.
+    /* Shows a message in the chat of every player online. */
+    public static builtin void SendMessage(TextComponent message);
+
+    /* Shows a message above the hotbar of every player online. */
+    public static builtin void SendActionBar(TextComponent message);
+
+    void IAudience.SendMessage(TextComponent message) => SendMessage(message);
+
+    void IAudience.SendActionBar(TextComponent message) => SendActionBar(message);
+}

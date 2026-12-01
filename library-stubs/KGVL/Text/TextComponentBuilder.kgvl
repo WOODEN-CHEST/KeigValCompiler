@@ -1,0 +1,37 @@
+namespace KGVL.Text;
+
+/* Makes a TextComponent in steps. Its Set functions and Append change the builder and return it, so that calls can
+ * be chained, and Build makes the component. It is made by Create, by TextComponent.CreateBuilder, which takes the
+ * same arguments, or from a component by its ToBuilder, which starts from that component. */
+public builtin sealed class TextComponentBuilder
+{
+    // Methods.
+    /* A builder starting from plain text. */
+    public static builtin TextComponentBuilder Create(string text);
+
+    /* A builder starting from plain text of a colour. */
+    public static builtin TextComponentBuilder Create(string text, TextColor color);
+
+    /* Sets the colour, or as the parent's when null. */
+    public builtin TextComponentBuilder SetColor(TextColor? color);
+
+    /* Sets bold, not bold, or as the parent when null; and likewise for each decoration. */
+    public builtin TextComponentBuilder SetBold(bool? isBold);
+    public builtin TextComponentBuilder SetItalic(bool? isItalic);
+    public builtin TextComponentBuilder SetUnderlined(bool? isUnderlined);
+    public builtin TextComponentBuilder SetStrikethrough(bool? isStrikethrough);
+    public builtin TextComponentBuilder SetObfuscated(bool? isObfuscated);
+
+    /* Sets the text shift-clicking inserts in the chat box, or as the parent's when null. */
+    public builtin TextComponentBuilder SetInsertion(string? insertion);
+
+    /* Sets the text a translated text is shown as when the game knows no translation of its key, or none when
+     * null. Other kinds of component have none, and are left as they are. */
+    public builtin TextComponentBuilder SetFallback(string? fallback);
+
+    /* Adds a component as the last part, which is as the component built is in every style it does not set. */
+    public builtin TextComponentBuilder Append(TextComponent part);
+
+    /* The component built so far. */
+    public builtin TextComponent Build();
+}

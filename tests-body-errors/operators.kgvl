@@ -5,7 +5,7 @@
  *
  *     dotnet run --project KeigValCompiler -- <repository root>/tests-body-errors
  *
- * The whole directory gives 297 errors and 41 warnings. Expected from this
+ * The whole directory gives 390 errors and 43 warnings. Expected from this
  * file, 20 errors and 8 warnings:
  *
  *   line 61 EX error 85     long + ulong, which no operator takes; C# finds three, ambiguous (CS0034)

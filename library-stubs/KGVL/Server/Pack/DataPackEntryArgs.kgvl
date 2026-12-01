@@ -1,0 +1,7 @@
+namespace KGVL.Server.Pack;
+
+/* The arguments a datapack is started with, which its Main function may take. A datapack is started with none, so
+ * this has no members. */
+public sealed class DataPackEntryArgs
+{
+}

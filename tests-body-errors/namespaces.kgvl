@@ -6,18 +6,23 @@
  *
  *     dotnet run --project KeigValCompiler -- <repository root>/tests-body-errors
  *
- * The whole directory gives 297 errors and 41 warnings. Expected from this
- * file, 9 errors:
+ * The whole directory gives 390 errors and 43 warnings. Expected from this
+ * file, 14 errors:
  *
- *   line 37 RS error 3      a field two imported namespaces hold (CS0104)
- *   line 38 RS error 3      a type two imported namespaces hold, written as a type
- *   line 39 RS error 3      the same, before a '.'
- *   line 40 RS error 3      a field in one imported namespace and a type in another
- *   line 41 EX error 38     no such member in a namespace (CS0234)
- *   line 42 EX error 38     the same, in a nested namespace
- *   line 48 EX error 39     the type's instance field, found before the namespace's, in a static function (CS0120)
- *   line 76 RTMC error 18   init on a property a namespace holds, and nothing for assigning it
- *   line 82 EX error 76     a readonly field a namespace holds, assigned in a function
+ *   line 42 RS error 3      a field two imported namespaces hold (CS0104)
+ *   line 43 RS error 3      a type two imported namespaces hold, written as a type
+ *   line 44 RS error 3      the same, before a '.'
+ *   line 45 RS error 3      a field in one imported namespace and a type in another
+ *   line 46 EX error 38     no such member in a namespace (CS0234)
+ *   line 47 EX error 38     the same, in a nested namespace
+ *   line 53 EX error 39     the type's instance field, found before the namespace's, in a static function (CS0120)
+ *   line 81 RTMC error 18   init on a property a namespace holds, and nothing for assigning it
+ *   line 87 EX error 76     a readonly field a namespace holds, assigned in a function
+ *   line 101 EX error 38    a function a namespace does not hold, called through the namespace
+ *   line 102 EX error 96    a namespace's function given an argument which does not convert
+ *   line 103 EX error 97    a namespace's function given no argument for a parameter without a default
+ *   line 104 EX error 44    a namespace's function returning nothing as an int's starting value
+ *   line 105 EX error 95    a namespace's function given too many arguments
  */
 
 using Spaces.First;
@@ -81,5 +86,22 @@ public class User
     {
         Locked = 2;
         Initial = 3;
+    }
+}
+
+namespace Spaces.Functions;
+
+public int Twice(int value) => value * 2;
+public void Nothing() { }
+
+public class Caller
+{
+    public void Run()
+    {
+        Spaces.Functions.Missing();
+        Twice("text");
+        Spaces.Functions.Twice();
+        int none = Nothing();
+        Twice(1, 2);
     }
 }

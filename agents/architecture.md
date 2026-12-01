@@ -7,16 +7,15 @@ it compiles, see [`language.md`](language.md); for what the datapacks do, [`spec
 ## Stages
 
 ```
+kgvl-project.json + command line --read--> ProjectSettings
 .kgvl files --parse--> DataPack (the object model) --resolve--> DataPack, every body bound
+    --analyse--> the entry point --generate--> DatapackModel --write--> the datapack's files
 ```
 
 `Compiler.CompilePack` (`Main/Compiler.cs`) runs the stages on a thread of its own with a 64 MB stack, since every
 stage walks the tree by recursion. Each stage reports every message it found before the next one starts, and any error
 stops the compilation there: a stage run on what a failed one left behind only buries its errors under invented ones.
-`--parse-only` stops after parsing.
-
-Nothing is emitted. `RunStages` ends after resolution, nothing reads `CompilerOptions.DestinationDirectory`, which
-`--output` fills, and `kgvl-project.json` is not read.
+`--parse-only` stops after parsing and `--check-only` after resolution; neither reads the project's settings.
 
 
 ## Parsing (`Source/Parser/`)
@@ -85,7 +84,8 @@ What the checks share:
 - `InheritedMembers` and `DeclaredSignatureReader`: C#'s rules for overriding, hiding and explicit implementation,
   comparing members by their `DeclaredSignature`.
 - The type model, in `Semantician/Types/`. A `SemanticType` is a `DeclaredType` (a declaration with its type
-  arguments, and the type holding it for a nested one), a `GenericParameterType` or the `ErrorType`, compared by value.
+  arguments, and the type holding it for a nested one), a `GenericParameterType`, the `ErrorType`, or the `VoidType`
+  of a call to a function returning nothing, compared by value.
   `SemanticTypeReader` makes one from a resolved name, `TypeSubstitution` replaces generic parameters, `TypeHierarchy`
   answers bases, interfaces, value or reference type and `HasUnknownBases`, and `GenericConstraintReader` gives a
   generic parameter's constraints. `T[]` is `Array<T>` and a value type's `T?` is `Nullable<T>`; a reference type's
@@ -122,20 +122,27 @@ unlike in C#'s compiler. The binding:
 - `BodyBinder`: one body, with what its names depend on, its scopes (`BlockScope`, `ParameterScope`), and where its
   messages go.
 - `NameBinder` and `MemberLookup`: names in the order `language.md` gives, and C#'s member lookup, its "Color Color"
-  rule included.
+  rule and the rule for protected members reached through a value included. A function's name binds to a
+  `BoundMethodGroup`, which only a call takes; anywhere else it is a `BoundNotYetSupported`.
+- `CallBinder`: calls, as C# binds them. `ArgumentMatcher` finds each argument's parameter, by position or by name,
+  in a function's normal or expanded form, and `OverloadResolver.ResolveCall` chooses the function; a call which
+  finds none reports why in Roslyn's order. A `BoundCall` has an argument for each parameter, in the parameters'
+  order, default values and `params` arrays filled in, with the order the arguments are worked out in. A call to a
+  function returning nothing has the type `VoidType`, which converts to nothing.
 - `ExpressionBinder` and `StatementBinder`: values and statements.
 - `ConversionClassifier`: C#'s conversions, with the library's builtin conversion operators standing for C#'s
   predefined ones.
 - `OperatorResolver` and `OverloadResolver`: the operator a unary or binary operator runs, and the choice among
-  candidates.
+  operators and among functions, with C#'s tie-breakers.
 - `ConstantFolder`: constants through conversions and operators, integers as C# folds them and decimals as the
   datapack computes them.
 
-Not bound: calls and anything chained after one, `new`, indexing, lambdas, method groups, `nameof`, `typeof`, switch
-expressions, events, members reached through a generic parameter, and every statement but blocks, local declarations,
-expression statements and `return`, which in an iterator is not bound either. Each becomes a `BoundNotYetSupported` or
-a `BoundNotYetSupportedStatement`. These count as having errors, so nothing around them is reported and nothing in
-them is checked. There is no flow analysis, and no nullable warnings are given.
+Not bound: `new`, indexing, lambdas, method groups other than called, a call to a generic function written without
+type arguments, whose type arguments would be inferred, a call to a value of a delegate type, `nameof`, `typeof`,
+switch expressions, events, static members reached through a generic parameter, and every statement but blocks, local
+declarations, expression statements and `return`, which in an iterator is not bound either. Each becomes a
+`BoundNotYetSupported` or a `BoundNotYetSupportedStatement`. These count as having errors, so nothing around them is
+reported and nothing in them is checked. There is no flow analysis, and no nullable warnings are given.
 
 
 ## Standard library (`library-stubs/`, `Semantician/Library/`)
@@ -159,10 +166,34 @@ A `builtin` member is implemented by the compiler, which knows it by its signatu
   `PackFunction.Intrinsic` is its operation.
 - The table also holds well-known members (`WellKnownMember`): members the library writes in KGVL which the compiler
   relies on, such as string's `+`. They are found by signature in the same way, and one missing is an SL error.
+- The builtin operators and conversions of the types in `LibraryTypes.Predefined`, the numeric types, `bool`, `char`,
+  `string`, `object`, arrays and `Nullable<T>`, stand for C#'s predefined ones. Those of any other type, such as
+  `TextComponent`'s `+` and its conversion from a string, are that type's own, user-defined ones the compiler
+  implements.
+
+
+## Generation (`Analysis/`, `Generation/`, `Datapack/`)
+
+After resolution, `Compiler.GenerateDataPack` makes the datapack:
+- `EntryPointFinder` finds `Main`, as `spec/runtime.md` says, by the `main_class` setting or as the only one.
+- `DatapackGenerator` builds a `DatapackModel` with only what the code needs: `Main` as a `DatapackFunction`, which the
+  load tag runs. `FunctionLowerer` turns a bound body into commands, statement by statement. It handles a call sending
+  a message known when compiling to the server, and a `return` at the end; anything else is a GN message at its
+  line, and nothing is dropped.
+- `ValueEvaluator` works out the values known when compiling which constants are not: text components, builders and
+  colours the library's builtin text functions make from known values (`PackFunction.Intrinsic`).
+- `DatapackWriter` names the functions through `DatapackNames`, the name providers of `spec/naming.md`, and writes
+  the files of `spec/runtime.md`, emptying a directory it wrote before and refusing one it did not.
+
+The model is not text: a `DatapackCommand` writes itself, naming what it refers to through an
+`IDatapackNameResolver`, only when the datapack is written, so that later steps can rewrite the model first.
 
 
 ## Datapack pieces (`Datapack/`)
 
+- `Pack/`, `Commands/`, `Naming/`: the model of a datapack, its commands, and the name providers.
+- `Text/`: text components and colours known when compiling, and `TextComponentWriter`, which writes a component as
+  the SNBT the game's codec reads, quoting and escaping strings as the game's own `StringTag.quoteAndEscape` does.
 - `NumberProviders/`: a model of 26.3's number providers and predicates. It evaluates them with the game's exact
   semantics, and writes them as SNBT, or as JSON for a file, naming every datapack item through an
   `IProviderNameResolver`. Programs of `/compute` assignments and loops, and tables of constants, are made of them.
@@ -178,7 +209,9 @@ A `builtin` member is implemented by the compiler, which knows it by its signatu
 
 `Main/Commandline/` is a small framework for flags, options and positional arguments, each with a parser for its
 value. The compiler's arguments are registered in `CompilerArguments` and read into `CompilerOptions`, and `--help` is
-generated from them.
+generated from them. Each project setting (`Main/Project/ProjectSetting`) has an argument named after its key;
+`ProjectSettingsReader` reads `kgvl-project.json` with `Utf8JsonReader`, comments allowed, lets the arguments override
+it, and checks every value, a mistake being a PJ message naming the file or the argument that gave it.
 
 Every message is defined in `Error/ErrorRepository.cs`, in a category of `CompilerMessageCategory` with a number of its
 own, warnings numbered apart. A stage's messages go into one `CompilerMessageCollection`, which merges a message equal
@@ -189,7 +222,8 @@ to the one just before it, and are printed at the end of the stage. Messages hav
 
 - Not parsed: `checked` and `unchecked`, an event's `add` and `remove` accessors, a lambda parameter's default
   value, named and `ref` arguments in `: base(...)`, `: this(...)` and a record's base list, an unbound generic type
-  such as `typeof(List<>)`, and a `default:` label in a section with `case` labels.
+  such as `typeof(List<>)`, a `default:` label in a section with `case` labels, and a local declared in an argument,
+  as in `TryGet(out int value)`.
 - Accepted: a keyword as a local's name, such as `int static = 1;`. A declaration as the only statement of an `if` or a
   loop without braces (C#'s CS1023) cannot be reported, since the parse tree does not keep whether a body was braced.
 - Not given: C#'s CS0435 to CS0437, for a namespace and a type of one name on the two sides of the library's boundary,
@@ -200,5 +234,6 @@ to the one just before it, and are printed at the end of the stage. Messages hav
   the order of declarations, and the code is rejected either way. Thousands of classes each deriving from the next,
   declared from the far end, are slow: 3,000 take about 36 seconds.
 - In bodies, in code rejected either way: a loop of more than 100 constants is RS 67 rather than C#'s CS0110, type
-  arguments on a generic parameter (`T<int> x;`) are RS 2 where C# gives CS0307, and a second, independent mistake in
-  one statement is sometimes not reported.
+  arguments on a generic parameter (`T<int> x;`) are RS 2 where C# gives CS0307, a nested type called through a value
+  is reported as a type reached through a value where C# gives CS1955, and a second, independent mistake in one
+  statement is sometimes not reported.

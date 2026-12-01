@@ -9,6 +9,9 @@ internal static class LibraryTypes
     /* Namespaces, and the name of the one generic parameter each generic type here has. */
     private const string NAMESPACE_KGVL = "KGVL";
     private const string NAMESPACE_COLLECTIONS_GENERIC = "KGVL.Collections.Generic";
+    private const string NAMESPACE_SERVER = "KGVL.Server";
+    private const string NAMESPACE_SERVER_PACK = "KGVL.Server.Pack";
+    private const string NAMESPACE_TEXT = "KGVL.Text";
     private const string GENERIC_PARAMETER = "T";
 
     /* Built in types, which the compiler stores and works on itself. */
@@ -52,10 +55,28 @@ internal static class LibraryTypes
         new(NAMESPACE_KGVL, "NullReferenceException", null);
     internal static LibraryType OverflowException { get; } = new(NAMESPACE_KGVL, "OverflowException", null);
 
+    /* Types the datapack's start relies on: the arguments its Main function may take. */
+    internal static LibraryType DataPackEntryArgs { get; } =
+        new(NAMESPACE_SERVER_PACK, "DataPackEntryArgs", null);
+
+    /* Text, and the server it is sent through, which the compiler stores and works on itself. */
+    internal static LibraryType TextColor { get; } = new(NAMESPACE_TEXT, "TextColor", null);
+    internal static LibraryType TextComponent { get; } = new(NAMESPACE_TEXT, "TextComponent", null);
+    internal static LibraryType TextComponentBuilder { get; } = new(NAMESPACE_TEXT, "TextComponentBuilder", null);
+    internal static LibraryType MinecraftServer { get; } = new(NAMESPACE_SERVER, "MinecraftServer", null);
+
     /* Groups. These come last, since they are built from the types above. */
     internal static IReadOnlyList<LibraryType> Integers { get; } = new LibraryType[]
     {
         Int8, UInt8, Int16, UInt16, Int32, UInt32, Int64, UInt64
+    };
+
+    /* The types whose builtin operators and conversions stand for C#'s predefined ones, rather than for operators
+     * and conversions of their own the compiler implements. */
+    internal static IReadOnlyList<LibraryType> Predefined { get; } = new LibraryType[]
+    {
+        Object, Boolean, Char, Int8, UInt8, Int16, UInt16, Int32, UInt32, Int64, UInt64, Decimal, String, Array,
+        Nullable
     };
 
     internal static IReadOnlyList<LibraryType> All { get; } = new LibraryType[]
@@ -63,6 +84,7 @@ internal static class LibraryTypes
         Object, Boolean, Char, Int8, UInt8, Int16, UInt16, Int32, UInt32, Int64, UInt64, Decimal, String,
         Array, Nullable, IEnumerable, IEnumerator, Exception, ArgumentNullException,
         ArgumentOutOfRangeException, DivideByZeroException, FormatException, IndexOutOfRangeException,
-        InvalidCastException, InvalidOperationException, NullReferenceException, OverflowException
+        InvalidCastException, InvalidOperationException, NullReferenceException, OverflowException,
+        DataPackEntryArgs, TextColor, TextComponent, TextComponentBuilder, MinecraftServer
     };
 }

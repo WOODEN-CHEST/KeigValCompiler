@@ -81,11 +81,17 @@ internal sealed class OperatorResolver
 
     // Internal static methods.
     /* Whether an operator the library declares is one of C#'s predefined operators, rather than one its type
-     * declares for itself: a builtin one, or one of string's, which the library writes in KGVL. */
-    internal static bool IsPredefined(PackFunction function)
+     * declares for itself: a builtin one of a type standing for one of C#'s built-in types, or one of string's,
+     * which the library writes in KGVL. A builtin operator of another type, as text components' "+", is that
+     * type's own, which the compiler implements. */
+    internal static bool IsPredefined(PackFunction function, BuiltInTypeRegistry registry)
     {
         ArgumentNullException.ThrowIfNull(function, nameof(function));
-        return function.HasModifier(PackMemberModifiers.BuiltIn) || (function.WellKnown != null);
+        ArgumentNullException.ThrowIfNull(registry, nameof(registry));
+
+        return (function.WellKnown != null) || (function.HasModifier(PackMemberModifiers.BuiltIn)
+            && (MemberRelations.GetHoldingMember(function) is PackMember Holder)
+            && (registry.GetLibraryType(Holder) is LibraryType Type) && LibraryTypes.Predefined.Contains(Type));
     }
 
     /* Equality and the ordering comparisons. */
@@ -179,7 +185,7 @@ internal sealed class OperatorResolver
         TypeSubstitution Substitution = TypeSubstitution.Of(holder);
         foreach (OperatorOverload Overload in OperatorHolder.OperatorOverloads[kind])
         {
-            if (IsPredefined(Overload.Function) != isPredefined)
+            if (IsPredefined(Overload.Function, _context.Registry) != isPredefined)
             {
                 continue;
             }
@@ -256,7 +262,7 @@ internal sealed class OperatorResolver
         }
 
         List<OperatorCandidate> Candidates = new();
-        foreach (LibraryType Type in LibraryTypes.All)
+        foreach (LibraryType Type in LibraryTypes.Predefined)
         {
             if (_context.Registry.GetDeclaredType(Type) is PackMember Declaration)
             {

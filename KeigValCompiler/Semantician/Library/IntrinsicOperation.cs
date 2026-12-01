@@ -89,5 +89,37 @@ internal enum IntrinsicOperation
     /* Nullable values. */
     NewNullable,
     HasValue,
-    GetValue
+    GetValue,
+
+    /* Text components and their builders: making one of plain text, or of another kind, from a string, or by
+     * joining two; changing a style, or the fallback text, which a component's With functions do on a copy and a
+     * builder's Set functions on itself; appending a part; and turning one into the other. */
+    TextCreate,
+    TextCreateTranslatable,
+    TextCreateKeybind,
+    TextFromString,
+    TextJoin,
+    TextSetColor,
+    TextSetBold,
+    TextSetItalic,
+    TextSetUnderlined,
+    TextSetStrikethrough,
+    TextSetObfuscated,
+    TextSetInsertion,
+    TextSetFallback,
+    TextAppend,
+    TextToBuilder,
+    TextBuild,
+
+    /* Text colours: one of the game's named ones, one of given amounts, and each amount. */
+    ColorNamed,
+    ColorCreate,
+    ColorRed,
+    ColorGreen,
+    ColorBlue,
+
+    /* The server, and what audiences do. */
+    ServerInstance,
+    SendMessage,
+    SendActionBar
 }
