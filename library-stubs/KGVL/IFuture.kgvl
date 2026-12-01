@@ -1,0 +1,26 @@
+namespace KGVL;
+
+public builtin interface IFuture<T?>
+{   
+    // Fields.
+    public builtin FutureState State { get; }
+
+    public bool IsReady => State == FutureState.Ready;
+
+    public bool IsCancelled => State == FutureState.Cancelled;
+
+    public bool IsPending => State == FutureState.Pending;
+
+
+    // Methods.
+
+    /* Gets the value, throws an exception if it isn't ready. */
+    public builtin T? Get();
+
+    /* Tries to get the value. Returns true when it succeeds, false otherwise. */
+    public builtin bool TryGet(out T? result);
+
+    /* Blocks this call stack and waits until either the value is ready or the task was cancelled,
+    * then unblocks and returns. Returns true if the value was generated and task not cancelled, false otherwise. */
+    public builtin bool Wait(out T? result);
+}

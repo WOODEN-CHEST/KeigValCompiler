@@ -1,0 +1,7 @@
+namespace KGVL;
+
+/* Root class for event arguments, allows extension. */
+public builtin class EventArgs<T>
+{
+
+}

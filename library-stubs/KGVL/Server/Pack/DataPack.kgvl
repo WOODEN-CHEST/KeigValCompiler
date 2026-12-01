@@ -1,6 +1,6 @@
 namespace KGVL.Server.Pack;
 
-public sealed class DataPack
+public builtin sealed class DataPack
 {
     /* The file name of the datapack, as shown when doing `/datapack list`. */
     public string FileName { get; }

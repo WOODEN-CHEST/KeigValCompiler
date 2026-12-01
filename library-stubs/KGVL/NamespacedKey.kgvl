@@ -1,0 +1,21 @@
+namespace KGVL;
+
+public class NamespacedKey
+{
+    // Fields.
+    public builtin string Namespace { get; }
+
+    public builtin string Key { get; }
+
+
+    // Constructors.
+    private builtin NamespacedKey();
+
+
+    // Static methods.
+    public static builtin NamespacedKey Parse(string keyToParse);
+
+    public static builtin bool TryParse(string keyToParse, out NamespacedKey? result);
+
+    public static builtin NamespacedKey Create(string namespace, string key);
+}

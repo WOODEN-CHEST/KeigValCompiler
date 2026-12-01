@@ -1,0 +1,7 @@
+namespace KGVL.Server.Pack;
+
+public builtin enum DataPackState
+{
+    Disabled,
+    Enabled
+}

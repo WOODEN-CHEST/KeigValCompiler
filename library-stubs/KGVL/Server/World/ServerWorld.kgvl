@@ -1,0 +1,10 @@
+namespace KGVL.Server.World;
+
+using KGVL.Server;
+
+public builtin sealed class ServerWorld : IDefinable
+{
+    /* Returns the world's definition key. This task has a 1-tick delay because it reads command block output
+    * to determine the dimension. */
+    public builtin IFuture<NamespacedKey> GetDefinitionKey();
+}

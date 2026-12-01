@@ -27,3 +27,22 @@ double in NBT storage, without scaling (so it is scaled back down from the integ
 The scaling may also go into fractions, meaning scaling by `0.1`, `0.01`, `0.001` and so on, and that is handled too.
 The `Stopwatch` class and functions which cannot return accurate `TimeSpan`s also indicate in their documentation
 about their precision limits, to not confuse developers.
+
+
+## Timespan.
+
+The `Timespan` class represent some time interval. It is represented in NBT as a 
+compound containing the number of days, hours, minutes, seconds, milliseconds, microseconds and nanoseconds.
+
+It has operator overloads to do math with other timespans, multiply or divide by a value, and it has methods to add
+or subtract time intervals based on a time unit, such as `AddSeconds`.
+
+
+## TimeOnly.
+
+A 24-hour day time. Usually retrieved from either a command block's output or player profile skin data.
+
+
+## DateTime.
+
+A date and day time in a single class.

@@ -369,6 +369,21 @@ mulhi(x, y) = add[mul[x1, y1], floor_div(mul[x1, y0], 65536), floor_div(mul[x0, 
                                 floor_div(mul[x0, y0], 65536)], 65536)]
 ```
 
+In checked code, the product is worked out as above and then tested, before `a` and `b` are overwritten. A float
+estimate of the product decides first. It is off by less than a 2^-20 part of the product, so within 2^62 either way
+the product cannot have overflowed:
+
+```
+s(x) = add[mul[add[from_int(x.h), conditional(x.l < 0, 1.0f, 0.0f)], 4294967296.0f], from_int(x.l)]
+execute unless predicate float_value_check(value: mul[s(a), s(b)], test: {min: -2^62, max: 2^62}) run <exact test>
+```
+
+The bounds are the floats `-4611686018427387904.0f` and `4611686018427387904.0f`. `s(x)` reads the low half as
+signed, so that nothing cancels: from the halves as stored, a small negative `long` such as -5 would be
+`-2^32 + (2^32 - 5)`, which floats round to 0. Past 2^62, the exact test divides: the product overflowed unless `r / a`,
+divided as below, is `b`, and `-1 * MinValue` always overflows, its `r / a` wrapping around to `b` as well. Checked `*`
+runs 13 commands, 10.7 µs against 8.2 µs unchecked in the same run, and near the limit 78 commands, 38 µs.
+
 
 ### Negation.
 
@@ -449,3 +464,80 @@ A `ulong` uses all of the above, with these differences:
   unsigned overflow.
 * Division needs no signs, and `>>` shifts in zeros.
 * As in C#, a `ulong` has no unary `-`.
+
+
+## Bitwise operators.
+
+No number provider works on bits, so the bitwise operators are built from `floor_div`, `floor_mod`, `mul` and `add` on
+ints. As in C#, the smaller types are converted to `int` first. A `uint` has the bits of an `int`, and `long` and
+`ulong` apply the `int` forms to each half, except for shifts, which move bits between the halves. None of these
+operators can overflow, so checked and unchecked code compile them the same.
+
+Measured as for the tables above, in runs where `scoreboard players operation` took 0.26 µs:
+
+| Operation | Commands | µs |
+|---|---|---|
+| `r = x & 255`: a copy, then `%=` by a constant score | 2 | 0.58 |
+| `x & 0x00FF0000`, one run of 1s | 1 | 0.68 |
+| `x ^ 0x0F0F0F0F`, eight runs | 1 | 1.7 |
+| `a & b` of two variables | 1 | 3.4 to 5.8 |
+| `r = x << k` by a variable count: the power, a copy, `*=` | 3 | 1.5 |
+| `x >> k` by a variable count | 1 | 0.74 |
+| `x >>> k` by a variable count | 1 | 1.0 |
+
+
+### Fields.
+
+The bits of a mask fall into runs of 1s and runs of 0s. Bits `i` to `j - 1` of `x`, in place, are one field:
+`mul[floor_mod(floor_div(x, 2^i), 2^(j - i)), 2^i]`, or `mul[floor_div(x, 2^i), 2^i]` for the run that holds bit 31,
+which keeps `x`'s sign. Two runs would need 2^31, which is no int, so they test the sign instead: bit 31 alone is
+`conditional(x >= 0, 0, MinValue)`, and bits 0 to 30 are `conditional(x >= 0, x, add[x, MaxValue, 1])`. Fields of
+different runs share no bit, so one `add` node puts them together.
+
+
+### With a constant.
+
+With a constant mask `m`, each operator is one `compute` with a field for each run:
+* `x & m` adds `x`'s fields where `m` is 1.
+* `x | m` adds `x`'s fields where `m` is 0, and `m`.
+* `x ^ m` adds `x`'s fields where `m` is 0, and its complemented fields where `m` is 1:
+  `mul[sub(2^(j - i) - 1, floor_mod(floor_div(x, 2^i), 2^(j - i))), 2^i]`, or `mul[sub(-1, floor_div(x, 2^i)), 2^i]`
+  for the run that holds bit 31, with bit 31 alone as `conditional(x >= 0, MinValue, 0)` and bits 0 to 30 as
+  `sub(MaxValue, <bits 0 to 30 of x>)`.
+
+A mask of the low `k` bits needs no field: `x & (2^k - 1)` is `floor_mod(x, 2^k)`, or in place a scoreboard `%=` by a
+constant score of 2^k.
+
+
+### Two variables.
+
+`a & b` is one `compute`. For each of the 31 low bits it adds `conditional(<bit i of a is 1>, mul[<bit i of b>, 2^i],
+0)`, bit `i` of `x` being `floor_mod(floor_div(x, 2^i), 2)`, and for bit 31 it adds
+`conditional(all_of[a < 0, b < 0], MinValue, 0)`. Reading `b`'s bit only where `a` has a 1 makes it cheaper the fewer
+bits `a` has: 3.4 µs with 2 of the 31 set, 4.9 with 20 and 5.8 with all 31. Adding every pair of bits regardless took
+5.3 µs, and lookup tables of 4-bit pieces, nine commands, took 10.8 µs.
+
+`a | b` is `a + b - (a & b)` and `a ^ b` is `a + b - 2 * (a & b)`, as scoreboard operations, which wrap around where
+the sum does not fit. When range analysis bounds one operand to 0 to 2^k - 1, only the bits below `k` are needed, and
+with a constant operand the forms above apply.
+
+`~x` is `sub(-1, x)`, which cannot fail, or in place `*=` by a constant score of -1 and
+`scoreboard players remove <x> 1`.
+
+
+### Shifts.
+
+As in C#, a shift uses only the low 5 bits of its count, or the low 6 for a 64-bit integer. By a constant `k`:
+* `x << k` is `*=` by a constant score of 2^k, which wraps around, 2^31 being the score `MinValue`.
+* `x >> k` is `floor_div(x, 2^k)`, and for 31 the sign of `x`, 0 or -1.
+* `x >>> k`, and `>>` of a `uint`, is as for a half of a 64-bit integer, in "Shifts by a constant".
+
+By a variable count, `pow` gives the power of two. With `n = floor_mod(k, 32)`:
+* `x << k` is `*=` by `conditional(n == 31, MinValue, pow(2, n))`.
+* `x >> k` is `conditional(n == 31, <x's sign>, floor_div(x, pow(2, n)))`.
+* `x >>> k` is `floor_mod(floor_div(x, pow(2, n)), pow(2, sub(32, n)))`, with 0, 1 and 31 as for a constant.
+
+A 64-bit integer shifted by a variable count takes `n = floor_mod(k, 64)` and the forms of "Shifts by a constant",
+those below 32 or those from 32, picked by `execute if score <n> matches ..31` and `32..`, with the powers from `pow`
+of `floor_mod(n, 32)`. A count of 0 moves no bits across: the bits `a.l >>> (32 - n)` and the factor `2^(32 - n)` are
+0 there, as a shift by 32 would be read as a shift by 0.

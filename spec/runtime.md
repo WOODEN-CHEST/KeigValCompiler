@@ -36,6 +36,9 @@ The datapack initially defines 3 functions each in the load and tick tag of the 
 For both load and tick, the 3 functions are like start, execute and stop functions. The first one begins the operation,
 the second one executes it, and third one ends it.
 
+The following operation start, middle and end descriptions state that the mcfunction files do, not the KGVL code.
+
+
 ### Operation start.
 At the start of the operation, the goal is to ensure that the `max_command_sequence_length` gamerule allows executing all commands
 in the datapack without issue. 
@@ -50,24 +53,111 @@ The current sequence length is queried and stored in the main NBT storage's `Sav
 Using a macro, the score value is restored in the end function, and storage data deleted.
 
 **The fix to the 1st issue is to split the sequence length storing and updating into separate call stacks.**
-The split is done in the load and tick tags, as Minecraft creates a new call stack for each called function in a tag.
+The split is done in the load and tick tags, as Minecraft creates a new call stack for each called function in a tag.s
+
+At the very end of this function, a special scoreboard tag (also with a generated name) 
+is used to track if the main function completed its run without encountering a sequence limit.
+It's set to 0 to indicate false.
+
+
+### Operation middle.
+
+
+#### Load
+At the start of the `load` operation, it checks if the datapack is already running.
+This is controlled with a boolean scoreboard (also generated name). The scoreboard is set to 1 at this point UNLESS
+it already is non-zero. 
+
+If it's non-zero, the entire load function executes a different branch of code than normally,
+then returns and does nothing else, because the datapack already is running.**
+
+**The different branch of code does this, in the following orders:**
+* Invalidate the loaded datapack cache.
+
+**If the datapack wasn't already running and the flag wasn't non-zero, then the following is done:**
+* The `RunTime` stopwatch is created if it doesn't already exist. Measures duration of the current run.
+This measures time since the datapack last began running. Reloads don't reset it IF the datapack doesn't stop
+running between them.
+
+**For both branches, the following is done:**
+* The `LoadTime` stopwatch is removed if existing, then created. Measures load operation time.
+* The `TimeSinceLoad` stopwatch is removed if existing, then created. Measures time between reloads.
+
+Then the normal Main function code is executed. If a blocking function is entered while in the Main call stack,
+then the mcfunction code saves some marker to indicate where to continue from, and
+returns back to the root of the load call stack. The KGVL code, when unblocked, is continued later from a `tick` function.
+This is a KGVL abstraction.
+
+At the end of the operation, after normal code has ran, in the following order:
+* The `LoadTime` stopwatch is read into the main storage's `Timings.Load` NBT data as a timespan.
+
+
+#### Tick
+**At the start of the `tick` operation, before anything runs, the following is done:**
+* Results from command block operations are collected and the queue is emptied, command blocks removed.
+* The `TickTime` stopwatch is removed if existing, then created. Measures tick operation time.
+
+Then the middle operation executes all its normal code. If blocking code is entered, the mcfunction, just as load,
+saves a marker, returns to the root and executes the end of the middle operation. In KGVL, the code still stays
+at that blocking location.
+
+At the end of the `tick` operation, after normal code has ran, in the following order:
+* The `TickTime` stopwatch is read into the main storage's `Timings.Tick` NBT data as a timespan.
+
+
+#### Both.
+
+At the very end of the operation, after everything else,
+the sequence limit tracking scoreboard is set to 1 to indicate that the commands have ran.
 
 
 ### Operation end.
 
+The following is also done, before the sequence reset, in the following order:
+* Entity and block NBT cache is cleared.
+
 The sequence length is read again, and, using a macro, the sequence length is restored to the read value.
+
+Lastly, it checks the sequence limit scoreboard. If it's still 0, this means that the limit was reached.
+The datapack throws a `CommandSequenceLengthLimitReached` error, which goes uncaught, thus stopping the datapack.
 
 
 ### Main load function.
 
 The main load function creates all scoreboards, NBT data and other things needed by the datapack to exist.
-It then executes the `Main` function.s
+It then executes the `Main` function.
+
+
+### Blocking functions.
+
+A blocking function being called in either tick or main drastically changes what they do.
+A `blocking` function is similar to threading functions which sleep the thread until some event is raised
+and the thread comes back. In this context, the server keeps ticking and running until some criteria is met,
+when the control is returned to the datapack. This is not done by disabling or enabling the datapack, rather
+with simple control flow.
+
+A blocking function in something like the `load` function means that the load, in mcfunction, finishes running,
+but in KGVL it's still mid-operation and waiting for that unblock event. Because of this, the previously mentioned
+things like the datapack running scoreboard is kept true while the KGVL version of the `Main` function hasn't
+returned. The stopwatches for the `tick` and `load` operations are there for profiling reasons and thus work
+on the actual, real load and tick functions, not the KGVL abstractions.
+
+
+## Entire datapack end.
+
+When the whole datapack ends (Main function exits), all created scoreboard objectives are removed,
+all created NBT data is removed from the storage, all stopwatches are removed, the command queue is removed and cleared.
+The datapack running boolean scoreboard is cleared at the very end.
 
 ## Macro arguments.
 
 Macro arguments for a function call are kept under the main storage's `MacroArgs` tag.
 Under this tag, there are the `Const`, `Dynamic` and `DynamicObjectNumber` tags. Under the const and dynamic tags,
 there are [object name](/spec/naming.md) keyed compounds, each being a compound which contains the macro arguments for a function call.
+
+The macro arguments themselves get names like scoreboard objectives (such as `C39Db`). To avoid issues, each function gets unique
+names for their macro arguments, even if the macro argument compounds aren't shared. This means that if the name `a` is used
+in a macro argument, no other function may use that name again.
 
 The `DynamicObjectNumber` is an [object number](/spec/naming.md). It's the object name for the dynamic object keys.
 
@@ -147,3 +237,54 @@ and the teleported entity being this entity.
 shouldn't affect this,. because those come a tick late, though this needs more testing.
 * `Passengers`: The `ride` command is ran targeting this entity in some way.
 * `Inventory`: The `item` command or `clear` command is ran targeting this entity.
+
+
+## Objects.
+Objects in code are handles as NBT objects. In the main storage's `Objects` tag, which is a compound,
+each object is assigned an [object key](/spec/naming.md#object-names-in-code). The object key starts at 1
+and continues going up for the 128-bit (technically 124-bit) number. A name can easily be generated with
+a macro. Each object is an NBT compound in the `Objects` tag. In the compound, they store whatever data is needed.
+
+Primitives such as integers, floats, decimals, strings and booleans simply store their value in the `Value` tag.
+Complex classes use their member's names for their objects, and primitives are stored directly as values in them.
+
+For example, a `Person` class that has the names `Age` and `Name` may be stored as
+```NBT
+{
+    "Age": 37,
+    "Name:": "Ben"
+}
+```
+
+Members of a class which are complex CLASS types and not primitives store references to the object key of that object.
+That means that if this `Person` class were to have an `Address` member, and the address was of type `HomeAddress`,
+then a separate object would be created for the `Address` member, and the `Person` class would contain a reference to
+that object. The way it is done is by having the value b a compound, and in that compound have the key `#ref` be
+the object ID.
+
+So in this case:
+```NBT
+{
+    "Age": 37,
+    "Name:": "Ben",
+    "Address": {
+        "#ref": "0039678"
+    }
+}
+```
+
+Then, in the main `Objects` compound:
+```NBT
+"0039678": {
+    "Street": "Amogus",
+    "HouseNumber": "60"
+}
+```
+
+Structs are different in the fact that they are stored by value, not by reference, so the full object values
+are embedded into the tag's value. Structs are also passed by value, just as in C#.
+
+
+
+## Function arguments.
+Function arguments, when passed like objects, are placed together with macro arguments.

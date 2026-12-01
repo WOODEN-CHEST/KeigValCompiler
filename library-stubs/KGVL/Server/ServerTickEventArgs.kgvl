@@ -1,0 +1,11 @@
+namespace KGVL.Server;Server
+
+public builtin class ServerTickEventArgs
+{
+    // Fields.
+    public int Tick { get; }
+
+
+    // Constructors.
+    public builtin ServerTickEventArgs(int tick);
+}

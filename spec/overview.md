@@ -64,29 +64,24 @@ The following is a small overview on how certain concepts are handled in the lan
 concepts or Minecraft concepts. Details are available in the spec files themselves.
 
 ### Integers.
-Integers up to and 32-bits are either scoreboards or NBT integers, but with limits enforced.
-
-Divisions use number providers with the compute command, because regular scoreboard division rounds down, while
-number provider division rounds towards 0 like normal.
-
+See [integers.md](/spec/integers.md).
 
 
 ### Booleans.
 Either NBT bytes or scoreboards.
 
 
-
-
 ### Strings.
+NBT strings.
 
 
 ### Characters.
-
+Also NBT strings, just single character ones.
 
 
 
 ### Decimals.
-Decimals
+Decimals made with two integers, one the mantissa and one exponent.
 
 
 ### Floats.
@@ -94,7 +89,7 @@ Floats are saved as 32-bit floats in NBT, and math is done with them using numbe
 
 
 ### Objects.
-
+NBT objects, each with a unique key, sort of like a pointer address, except static.
 
 
 ### Recursion.

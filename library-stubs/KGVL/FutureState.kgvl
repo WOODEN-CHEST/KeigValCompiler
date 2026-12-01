@@ -1,0 +1,8 @@
+namespace KGVL;
+
+public builtin enum FutureState
+{
+    Pending,
+    Cancelled,
+    Ready
+}

@@ -1,0 +1,38 @@
+namespace KGVL.Server;
+
+using KGVL;
+using KGVL.Server.World;
+using KGVL.Server.Pack;
+
+
+public static builtin sealed class ServerWorld
+{
+    // Static fields.
+
+    public static builtin ServerWorld? Overworld { get; }
+
+    public static builtin ServerWorld? TheNether { get; }
+
+    public static builtin ServerWorld? TheEnd { get; }
+
+    public static event EventHandler<ServerTickEventArgs> TickStartEvent { get; }
+
+
+
+    // Static methods.
+    public static builtin ServerWorld? GetWorld(NamespacedKey key);
+
+    public static builtin bool DoesWorldExist(NamespacedKey key);
+
+    /* Gets the list of datapacks by filename. Is in a group with GetDataPacks methods, where
+    * the first call to any function in this group after a datapack reload has a 1-tick delay. */
+    public static builtin IFuture<DataPack> GetDataPack(string filePath);
+
+    /* Gets the list of datapacks in the server. Is in a group with GetDataPacks and GetDataPack methods, where
+    * the first call to any function in this group after a datapack reload has a 1-tick delay. */
+    public static builtin IFuture<DataPack[]> GetDataPacks();
+
+    /* Gets the list of datapacks by state. Is in a group with GetDataPacks and GetDataPack methods, where
+    * the first call to any function in this group after a datapack reload has a 1-tick delay. */
+    public static builtin IFuture<DataPack[]> GetDataPacks(DataPackState state);
+}

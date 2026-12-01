@@ -1,0 +1,11 @@
+namespace KGVL;
+
+/* Interface for registry objects which have definition keys.
+* It IS allowed to extend this interface in user-code and use it however is needed. */
+public builtin interface IDefinable
+{
+    /* Gets the definition key of the definable item.
+    * Some items in Minecraft may require operations which cannot be instantly completed to query their
+    * definitions, thus this returns a future. However, most shouldn't. Check the docs for the item in question. */
+    public builtin IFuture<NamespacedKey> GetDefinitionKey();
+}
