@@ -6,8 +6,19 @@ This describes how the compiled datapack behaves at runtime.
 
 ## Datapack structure.
 
+The datapack is written into a directory of its own, named after the project, in the project's output directory (see
+the [project's config](/spec/kgvl-project-json.md)). Beside its `pack.mcmeta`, the compiler writes a `kgvl-build.json`
+file, which the game does not read, holding the version of the compiler. Before writing, the compiler empties a
+directory which holds that file, so that nothing of an older build is left behind, such as a tick tag which would keep
+running its functions. It refuses to write into a directory which is not empty and does not hold that file, so that
+it never deletes files it did not write.
+
 The generated datapack's directory gets a `pack.mcmeta` file which contains meta data about the datapack.
-It always defines the min and max formats of the datapack as the ones the compiler targets.
+It always defines the min and max formats of the datapack as the ones the compiler targets, 121 for Minecraft 26.3,
+and its description is the project's:
+```JSON
+{"pack":{"description":"<the project's description>","min_format":121,"max_format":121}}
+```
 
 Then, in the `data` directory, there are 2+ directories: the `minecraft` data directory, and the
 `{project_namespace}_main` directory which is the main module of the generated packs.
@@ -18,6 +29,10 @@ The generated pack omits all data and functionality which the user code does not
 user does not use any math functions in their code, the datapack will contain no math function implementations, even if they
 are in the standard library.
 
+The same holds for the runtime this file describes: each part of it is only generated when the code needs it. A pack
+whose code needs none of it, such as one whose `Main` only sends a message, is its `pack.mcmeta`, its load tag and one
+function.
+
 
 ## Load and tick.
 
@@ -26,12 +41,20 @@ The function called by load is the source code's `Main` function, not the tick o
 the user must subscribe to the server's tick event.
 
 The main function can be placed in any class. It has to be called `Main`, 
-be static and has a single parameter of type `DatapackEntryArgs`.
-The `DatapackEntryArgs` contains arguments for that specific datapack.
-Which class contains the `Main` function is specified by the [project's config](/spec/kglv-project-json.md).
+be static, and have either no parameters or a single parameter of type `DataPackEntryArgs`.
+The `DataPackEntryArgs` class, in the `KGVL.Server.Pack` namespace, contains arguments for that specific datapack.
+There are none, so it has no members.
+Which class contains the `Main` function is specified by the [project's config](/spec/kgvl-project-json.md).
+If the config names no class, it is the class holding the only `Main` function of the project's code, and it is an
+error if there is none or more than one.
 
 
 The datapack initially defines 3 functions each in the load and tick tag of the `minecraft` namespace, not replacing existing ones.
+The tags are `data/minecraft/tags/function/load.json` and `tick.json`.
+
+Like the rest of the runtime, each of these functions is only generated when what it does is needed. The command limit
+is only raised when the compiler cannot show that the operation stays within it, and the tick tag only exists when
+something runs every tick.
 
 For both load and tick, the 3 functions are like start, execute and stop functions. The first one begins the operation,
 the second one executes it, and third one ends it.

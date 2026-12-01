@@ -14,7 +14,7 @@ Integer arithmetic overflows as in C#. Code is either unchecked or checked:
 Code is unchecked by default, and checked when it is written inside a `checked` expression or statement,
 `checked(a * b)` or `checked { ... }`. Inside checked code, `unchecked(...)` and `unchecked { ... }` make code
 unchecked again. A project can make checked the default with the `checked_arithmetic` option of its
-[config file](/spec/kglv-project-json.md). As in C#, the context covers only the operators written inside it, not the
+[config file](/spec/kgvl-project-json.md). As in C#, the context covers only the operators written inside it, not the
 bodies of the functions called from there.
 
 The context decides what an overflow does for `+`, `-`, `*`, unary `-`, `++`, `--`, their compound assignments, and

@@ -95,6 +95,7 @@ values to sixty digits.
 | File | Read it when |
 |---|---|
 | [`agents/code-style.md`](agents/code-style.md) | Before writing or editing any C#. Always. |
+| [`agents/architecture.md`](agents/architecture.md) | You are changing the compiler: where each stage and part lives, and the rules between them. |
 | [`agents/language.md`](agents/language.md) | You are touching language syntax, semantics, or the datapack target. |
 | [`agents/minecraft-quirks.md`](agents/minecraft-quirks.md) | Implementing the writing of Minecraft commands (it specified things to know about them.) |
 

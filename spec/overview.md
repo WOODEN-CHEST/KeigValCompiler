@@ -92,6 +92,14 @@ Floats are saved as 32-bit floats in NBT, and math is done with them using numbe
 NBT objects, each with a unique key, sort of like a pointer address, except static.
 
 
+### Text components.
+See [text.md](/spec/text.md).
+
+
+### Audiences.
+See [audiences.md](/spec/audiences.md).
+
+
 ### Recursion.
 Recursion, if required, created local scoreboards by using macros to create unique scoreboard
 names for each iteration. It deletes the scoreboards after the recursive function ends.
@@ -103,14 +111,17 @@ NBT data may also be created for the recursive functions and deleted afterwards.
 
 ## Project structure.
 
-Each KGVL project is placed in a directory. The directory must have a `kgvl-project.json` config file which tells
-the settings with which the project is built. See [config file specification](/spec/kglv-project-json.md)
+Each KGVL project is placed in a directory. The directory has a `kgvl-project.json` config file which tells
+the settings with which the project is built. See [config file specification](/spec/kgvl-project-json.md)
+The settings can also be given on the command line, which overrides the file, or gives every setting when there is
+no file. See [arguments](/spec/arguments.md).
 
 In this directory, the datapack creator may freely place source code files ending in `.kgvl` and other files.
 They may be nested in directories too.
 
 When compiling, the datapack gets outputted into its own directory, which is placed under the project's `build` directory.
-The `build` directory may be changed to any other directory by modifying the project's config file.
+The `build` directory may be changed to any other directory by modifying the project's config file, or by the
+command line.
 
 
 

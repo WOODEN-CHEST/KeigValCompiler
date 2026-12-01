@@ -1,0 +1,204 @@
+# Architecture
+
+How the compiler is built: its stages, where each part lives, and the rules that hold between them. For the language
+it compiles, see [`language.md`](language.md); for what the datapacks do, [`spec/`](../spec/).
+
+
+## Stages
+
+```
+.kgvl files --parse--> DataPack (the object model) --resolve--> DataPack, every body bound
+```
+
+`Compiler.CompilePack` (`Main/Compiler.cs`) runs the stages on a thread of its own with a 64 MB stack, since every
+stage walks the tree by recursion. Each stage reports every message it found before the next one starts, and any error
+stops the compilation there: a stage run on what a failed one left behind only buries its errors under invented ones.
+`--parse-only` stops after parsing.
+
+Nothing is emitted. `RunStages` ends after resolution, nothing reads `CompilerOptions.DestinationDirectory`, which
+`--output` fills, and `kgvl-project.json` is not read.
+
+
+## Parsing (`Source/Parser/`)
+
+```
+PackParser                walks a directory for *.kgvl, the standard library's before the user's
+  SourceFileParser        one file
+    CommentStripper       removes comments, aware of interpolated strings
+    SourceFileRootParser  namespaces and using directives
+      MemberParser        types and their members
+        StatementParser   function bodies, with ExpressionParser for values
+```
+
+`SourceDataParser` is the cursor over a file's text that every parser reads through, and `AbstractParserBase` gives
+each one the shared `PackParsingContext`.
+
+Every place the parsers recurse, and every link of a chain they build in a loop, enters a nesting level
+(`NestingDepth`, through a `NestingLevel` held in a `using`). Past 512 levels the file is given up with SF 5
+(`SourceFileAbortException`), which keeps every later stage within its stack.
+
+Recovery is panic-mode: an error unwinds to the nearest loop over a repeatable construct, which records it and skips to
+where the next one could start. Those loops are the file loop in `PackParser`, `SourceFileRootParser.ParseBase`, the
+member loop in `MemberParser.ParseExtendableType`, `MemberParser.ParseEnumValues`, and
+`StatementParser.ParseStatementBody`, which starts again after the next `;`. Recovery promises only that it ends, that
+a file's first error is accurate, and that the code after an error is still read.
+
+The object model is in `Semantician/Member/` (`PackClass`, `PackStruct`, `PackFunction`, `PackField`, ...), with
+statements and values in `Member/Code/`. An `Identifier` has the `SourceCodeName` written and, after resolution, a
+`ResolvedName` and a `Target`. Resolved names use separators of their own, from `KGVL.cs`: `!` before a function's
+parameter types, `&` for an accessor, `%` for an operator, `` ` `` for generic arity and `#` for a generic parameter,
+so `Foo` and `Foo<T>` differ. `KGVL.cs` holds every keyword and symbol of the syntax.
+
+
+## Resolution (`Semantician/Resolver/`)
+
+`FullPackResolver` runs these passes in a fixed order, each relying on what the ones before it set:
+
+1. `NameSpaceResolver`: each namespace, and each member's namespace.
+2. `ParentItemResolver`: each member's `ParentItem`, the member holding it.
+3. `TypeDeclarationResolver`: names each type and its generic parameters, and reports two types of one name and
+   generic parameter count in one place.
+4. `KnownTypeResolver`: finds each `LibraryTypes` entry among the library's files and records it in
+   `BuiltInTypeRegistry`, which is how `int` finds `KGVL.Int32`.
+5. `SignatureResolver`: resolves every type written in a declaration, pointing its `Identifier.Target` at the type or
+   generic parameter it names. A type's base list is resolved when first needed, and while it is being resolved the
+   type has no bases, as in C#. Base lists waiting on each other more than 100 deep stop resolution with RS 66
+   (`ResolutionStoppedException`). `TypeSearcher` looks names up in C#'s order, and `TypeNameResolver` holds the
+   lookup and its errors, shared with bodies.
+6. `MemberIdentifierResolver`: names every other member. A function's name carries its parameter types.
+7. `LibraryBindingResolver`: binds the library's builtin members; see "Standard library".
+8. `RecordPropertyResolver`: gives each record a property for each positional parameter it keeps nowhere else.
+
+Then the checks of declarations against C#'s rules: `ModifierChecker`, `ImportChecker`, `MemberPlacementChecker`,
+`MemberBodyChecker`, `ParameterChecker`, `OperatorDeclarationChecker`, `InheritanceChecker`, `DeclarationNameChecker`,
+`InheritedConstraintResolver` (links an override's or explicit implementation's generic parameters to the constraints
+they inherit), `DuplicateSignatureChecker`, `OperatorTypeChecker`, `OverrideChecker`, `InterfaceImplementationChecker`,
+`ConstraintChecker`, `FieldTypeChecker`, `StaticClassUsageChecker` and `AccessibilityChecker`. `ModifierChecker` runs
+first: a modifier a member may not have is reported and moved to `PackMember.RejectedModifiers`, so that the checks
+after it see only what the member may have. Last, `BodyResolver` binds every body.
+
+What the checks share:
+- `MemberRelations`: what holds a member, its kind, its access with C#'s defaults applied (`GetEffectiveAccess`),
+  whether it is abstract (`IsAbstract`), its parameters and bases, and how messages name it.
+- `AccessDomains`: whether a member can be reached from somewhere, and Roslyn's `IsAsRestrictive`. It reads bases
+  through an `IBaseTypeSource`: `SignatureResolver` while signatures are resolved, `ResolvedBaseTypes` afterwards.
+- `InheritedMembers` and `DeclaredSignatureReader`: C#'s rules for overriding, hiding and explicit implementation,
+  comparing members by their `DeclaredSignature`.
+- The type model, in `Semantician/Types/`. A `SemanticType` is a `DeclaredType` (a declaration with its type
+  arguments, and the type holding it for a nested one), a `GenericParameterType` or the `ErrorType`, compared by value.
+  `SemanticTypeReader` makes one from a resolved name, `TypeSubstitution` replaces generic parameters, `TypeHierarchy`
+  answers bases, interfaces, value or reference type and `HasUnknownBases`, and `GenericConstraintReader` gives a
+  generic parameter's constraints. `T[]` is `Array<T>` and a value type's `T?` is `Nullable<T>`; a reference type's
+  `?` is kept as an annotation and plays no part in whether two types are the same.
+
+What holds after resolution:
+- `PackMember.Modifiers` holds only the written modifiers the member may have. Implied ones, such as a default access
+  or a `const`'s `static`, are never added: `MemberRelations` answers them.
+- A type name that did not resolve keeps a null `Target`, and has been reported. Later passes skip it.
+- `PackMember` and `Identifier` compare by `ResolvedName`. Key sets and dictionaries of them by
+  `ReferenceEqualityComparer.Instance`, or compare `SemanticType`s.
+- A name found through a base keeps the bases the lookup went through, `TypeTargetIdentifier.InheritedThrough` and
+  `InheritedPath`, which the type reader needs. Code that resolves type names has to set them as `SignatureResolver`
+  does.
+
+
+## Function bodies (`Semantician/Bound/`, `Semantician/Binding/`)
+
+Resolution makes a separate bound tree from each body, and the parse tree stays as written. A `BoundExpression` has a
+`SemanticType`, or none for `null` and `default` alone, and a `ConstantValue` when it is a constant. Every bound node
+keeps the parse tree's statement it came from, for its line. A node in which a mistake was reported has errors, and
+nothing more is reported about it, and `ErrorType` is the type of a value that could not be bound, so that one mistake
+makes one message. A local is a `LocalSymbol`; parameters stay `FunctionParameter`s.
+
+Results are kept on the members: `PackFunction.BoundBody`, `PackField.BoundInitialValue` and `ConstantValue`,
+`PackProperty.BoundInitialValue`, `PackEnumerationConstant.Value` and `FunctionParameter.BoundDefaultValue`.
+
+`BodyResolver` binds constant fields first, then enum constants, then parameters' default values, then every other
+body, the library's included, which must bind without errors. Bodies are bound even when declarations have errors,
+unlike in C#'s compiler. The binding:
+
+- `BodyBindingContext`: what every body shares, and constants, each worked out when first needed. Constants may wait
+  on each other at most 100 deep (`MAX_CONSTANT_DEPTH`).
+- `BodyBinder`: one body, with what its names depend on, its scopes (`BlockScope`, `ParameterScope`), and where its
+  messages go.
+- `NameBinder` and `MemberLookup`: names in the order `language.md` gives, and C#'s member lookup, its "Color Color"
+  rule included.
+- `ExpressionBinder` and `StatementBinder`: values and statements.
+- `ConversionClassifier`: C#'s conversions, with the library's builtin conversion operators standing for C#'s
+  predefined ones.
+- `OperatorResolver` and `OverloadResolver`: the operator a unary or binary operator runs, and the choice among
+  candidates.
+- `ConstantFolder`: constants through conversions and operators, integers as C# folds them and decimals as the
+  datapack computes them.
+
+Not bound: calls and anything chained after one, `new`, indexing, lambdas, method groups, `nameof`, `typeof`, switch
+expressions, events, members reached through a generic parameter, and every statement but blocks, local declarations,
+expression statements and `return`, which in an iterator is not bound either. Each becomes a `BoundNotYetSupported` or
+a `BoundNotYetSupportedStatement`. These count as having errors, so nothing around them is reported and nothing in
+them is checked. There is no flow analysis, and no nullable warnings are given.
+
+
+## Standard library (`library-stubs/`, `Semantician/Library/`)
+
+The library is KGVL source in `library-stubs/`, a directory per namespace and a file per type. The build copies it
+beside the compiler, where it is read from unless `--library` names another directory. It is parsed into the same
+`DataPack` before the user's code, each file marked by its `SourceFileKind`, and only its files may use `builtin`. Its
+errors are reported as usual, with one more saying that the library is at fault.
+
+`library-drafts/` holds library files in the same layout which the compiler does not read: types the compiler does not
+implement. A file moves into `library-stubs/` together with the compiler's bindings for it.
+
+A `builtin` member is implemented by the compiler, which knows it by its signature:
+- `LibraryTypes` lists every type the compiler knows by name, one line each, with its keyword alias. A builtin member
+  can only be on one of them, and `builtin` is not allowed on enums, interfaces or their members.
+- `Bindings/` holds a file per family of types, each listed in `DefaultLibraryBindings`, which maps signatures
+  (`MemberSignature`, written with `SignatureBuilder`) to an `IntrinsicOperation`. Operand types come from the
+  signature, so one operation, such as `Add`, serves every integer type.
+- `LibraryBindingTable` holds the bindings, and `LibraryBindingResolver` matches them against the library both ways: a
+  builtin member nothing binds, and a binding no member matches, are each an SL error. A matched function's
+  `PackFunction.Intrinsic` is its operation.
+- The table also holds well-known members (`WellKnownMember`): members the library writes in KGVL which the compiler
+  relies on, such as string's `+`. They are found by signature in the same way, and one missing is an SL error.
+
+
+## Datapack pieces (`Datapack/`)
+
+- `NumberProviders/`: a model of 26.3's number providers and predicates. It evaluates them with the game's exact
+  semantics, and writes them as SNBT, or as JSON for a file, naming every datapack item through an
+  `IProviderNameResolver`. Programs of `/compute` assignments and loops, and tables of constants, are made of them.
+- `DecimalRuntime/`: `decimal`'s operations and functions as such programs, and the tables they read.
+  `TwoIntDecimal`, in `Semantician/`, runs them to fold decimal constants, so the compiler and a datapack compute the
+  same values. Every program keeps four rules: it is made only of the model's nodes; no command fails and no predicate
+  swallows an error, on any operand, and running a program throws when one does; floats only estimate, while exact integer
+  arithmetic decides every result; and rounding is half away from zero, with no negative zero. `TwoIntDecimal`'s
+  parsing and printing, which only turn literals into constants and back, are plain C#.
+
+
+## Command line and messages
+
+`Main/Commandline/` is a small framework for flags, options and positional arguments, each with a parser for its
+value. The compiler's arguments are registered in `CompilerArguments` and read into `CompilerOptions`, and `--help` is
+generated from them.
+
+Every message is defined in `Error/ErrorRepository.cs`, in a category of `CompilerMessageCategory` with a number of its
+own, warnings numbered apart. A stage's messages go into one `CompilerMessageCollection`, which merges a message equal
+to the one just before it, and are printed at the end of the stage. Messages have a line but no column.
+
+
+## Known differences from C#
+
+- Not parsed: `checked` and `unchecked`, an event's `add` and `remove` accessors, a lambda parameter's default
+  value, named and `ref` arguments in `: base(...)`, `: this(...)` and a record's base list, an unbound generic type
+  such as `typeof(List<>)`, and a `default:` label in a section with `case` labels.
+- Accepted: a keyword as a local's name, such as `int static = 1;`. A declaration as the only statement of an `if` or a
+  loop without braces (C#'s CS1023) cannot be reported, since the parse tree does not keep whether a body was braced.
+- Not given: C#'s CS0435 to CS0437, for a namespace and a type of one name on the two sides of the library's boundary,
+  though the name finds what C# finds.
+- Declaration rules not checked: `notnull` constraints, constructor chains which loop (CS0516, CS0768), and what a
+  record's copy constructor runs first (CS8868) and its access (CS8878).
+- Two base lists which each need what the other's type inherits give fewer errors than Roslyn, which ones depending on
+  the order of declarations, and the code is rejected either way. Thousands of classes each deriving from the next,
+  declared from the far end, are slow: 3,000 take about 36 seconds.
+- In bodies, in code rejected either way: a loop of more than 100 constants is RS 67 rather than C#'s CS0110, type
+  arguments on a generic parameter (`T<int> x;`) are RS 2 where C# gives CS0307, and a second, independent mistake in
+  one statement is sometimes not reported.

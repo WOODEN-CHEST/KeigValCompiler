@@ -21,7 +21,7 @@ A provider offers two operations:
 
 The counter value is turned into text as each kind below describes. A smaller value never gets a longer name.
 
-The project's namespace is part of every name. It comes from the project's [configuration](/spec/kglv-project-json.md).
+The project's namespace is part of every name. It comes from the project's [configuration](/spec/kgvl-project-json.md).
 It must be a valid identifier namespace: lowercase letters, digits, `_`, `-` and `.`.
 
 
@@ -41,14 +41,15 @@ Example: with the namespace `abcd`, the 13th objective requested has the counter
 ## Definable items
 
 ```
-<namespace>:<counter in base 36>
+<module namespace>:<counter in base 36>
 ```
 
-These are entries in a registry, named by an identifier. The `kgvl.` and namespace prefixes are dropped from the
-name itself, and only lowercase letters and digits are used, because identifiers are lowercase.
+These are entries in a registry, named by an identifier. Each belongs to a module of the datapack, and its namespace
+is that module's: `<namespace>_main` for the main module (see [runtime](/spec/runtime.md)). The `kgvl.` prefix is
+dropped from the name itself, and only lowercase letters and digits are used, because identifiers are lowercase.
 
-The base-36 digits are `0`–`9`, then `a`–`z`. So the 1st item requested is `abcd:0`, the 11th is `abcd:a`, the
-36th is `abcd:z` and the 37th is `abcd:10`.
+The base-36 digits are `0`–`9`, then `a`–`z`. So the 1st item requested in the main module is `abcd_main:0`, the
+11th is `abcd_main:a`, the 36th is `abcd_main:z` and the 37th is `abcd_main:10`.
 
 
 
