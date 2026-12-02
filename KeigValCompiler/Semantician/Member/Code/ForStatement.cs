@@ -9,38 +9,43 @@ namespace KeigValCompiler.Semantician.Member.Code;
 internal class ForStatement : Statement
 {
     // Internal fields.
-    internal Statement Assignment { get; set; }
+    /* The first part, in the order written: the declaration of the loop's locals alone, or values standing as
+     * statements. Empty when the part is left out. */
+    internal StatementCollection Initializers { get; } = new();
+
+    /* Null when the condition is left out. */
     internal Statement? Condition { get; set; }
-    internal Statement Increment { get; set; }
+
+    /* The last part, in the order written: values standing as statements. Empty when the part is left out. */
+    internal StatementCollection Iterators { get; } = new();
     internal StatementCollection Body { get; } = new();
+
+    /* Whether the body is written in braces, rather than as a single statement, which C# checks further. */
+    internal bool IsBodyBraced { get; set; } = false;
 
 
     // Constructors.
-    internal ForStatement(Statement assignment,
-        Statement? condition,
-        Statement increment)
+    internal ForStatement(Statement? condition)
     {
-        Assignment = assignment;
         Condition = condition;
-        Increment = increment;
     }
 
 
     // Inherited fields.
-    internal override IEnumerable<Statement> Children => (Condition == null
-        ? new Statement[] { Assignment, Increment }
-        : new Statement[] { Assignment, Condition, Increment }).Concat(Body);
+    internal override IEnumerable<Statement> Children => Initializers
+        .Concat((Condition == null) ? Array.Empty<Statement>() : new Statement[] { Condition })
+        .Concat(Iterators).Concat(Body);
 
 
     // Inherited methods.
     internal override void TransformChildren(Func<Statement, Statement> transform)
     {
-        Assignment = transform(Assignment);
+        Initializers.TransformAll(transform);
         if (Condition != null)
         {
             Condition = transform(Condition);
         }
-        Increment = transform(Increment);
+        Iterators.TransformAll(transform);
         Body.TransformAll(transform);
     }
 }

@@ -7,50 +7,57 @@
  * It lives outside tests/ because the compiler reads a source directory recursively, and tests/ has
  * to keep parsing cleanly.
  *
- * Expected output, 40 errors and 2 warnings:
+ * Expected output, 47 errors and 2 warnings:
  *
- *   line 57 SFR warning 1   duplicate using directive
- *   line 61 MM  error 1     duplicate member modifier
- *   line 65 MM  error 2     builtin is reserved
- *   line 69 SFR error 3     stray closing bracket at the root of the file
- *   line 75 ID  error 1     invalid identifier 1Bad
- *   line 76 ID  error 1     invalid identifier 2Bad
- *   line 83 EN  error 8     no enum constant where the comma promised one
- *   line 85 EN  error 8     trailing comma after the last enum constant
- *   line 89 GE  error 4     empty generic parameter list
- *   line 95 ST  error 25    constant field without a value
- *   line 100 ST error 25    constant local without a value
- *   line 101 ST error 26    no declaration after const
- *   line 110 RTMC error 9   && cannot be overloaded
- *   line 111 RTMC error 9   operator true cannot be overloaded
- *   line 119 RTMC error 12  field named with an interface
- *   line 123 LI error 15    \u with too few digits in a char
- *   line 124 LI error 1     \x with too many digits in a char
- *   line 125 LI error 15    \u with too few digits in a string, whose reading carries on
- *   line 125 LI error 2     unknown escape \q later in the same string
- *   line 132 GE error 10    a second where clause for the same generic parameter
- *   line 134 RTMC error 13  a second get accessor
- *   line 135 RTMC error 13  an init accessor after a set accessor
- *   line 144 EX error 3     no type after "as"
- *   line 145 EX error 26    a throw expression where its value is needed
- *   line 146 LI error 17    a \U code point too wide for a char
- *   line 147 LI error 16    a \U code point above 10FFFF in a string
- *   line 148 EX error 1     a misplaced throw with nothing to throw, reported as that alone
- *   line 149 EX error 27    nameof of "this" alone
- *   line 150 EX error 4     nameof of a keyword after a '.'
- *   line 151 EX warning 1   a switch after an as test, which switches on the whole test
- *   line 152 EX error 1     a comma after a call's last argument, with no argument after it
- *   line 153 ST error 1     a declaration as a for loop's condition, which is a value
- *   line 153 EX error 1     the rest of that header, read as a statement once the parser recovers
- *   line 154 ST error 1     a declaration as a for loop's last part, which is a value
- *   line 155 EX error 9     "checked" without brackets around a value
- *   line 156 EX error 10    "unchecked(" not closed before the end of the statement
- *   line 157 EX error 1     a declaration with no value inside an "unchecked" block, whose next statement is read
- *   line 162 RE error 11    base arguments on a record without a parameter list
- *   line 163 RE error 12    base arguments after an interface rather than first
- *   line 164 RE error 14    base arguments in an interface's base list
- *   line 165 RE error 14    base arguments in a record structure's base list, which has no base class
- *   line 172 TMC error 3    unclosed class body, found at the end of the file
+ *   line 64 SFR warning 1   duplicate using directive
+ *   line 68 MM  error 1     duplicate member modifier
+ *   line 72 MM  error 2     builtin is reserved
+ *   line 76 SFR error 3     stray closing bracket at the root of the file
+ *   line 82 ID  error 1     invalid identifier 1Bad
+ *   line 83 ID  error 1     invalid identifier 2Bad
+ *   line 90 EN  error 8     no enum constant where the comma promised one
+ *   line 92 EN  error 8     trailing comma after the last enum constant
+ *   line 96 GE  error 4     empty generic parameter list
+ *   line 102 ST  error 25   constant field without a value
+ *   line 107 ST error 25    constant local without a value
+ *   line 108 ST error 26    no declaration after const
+ *   line 117 RTMC error 9   && cannot be overloaded
+ *   line 118 RTMC error 9   operator true cannot be overloaded
+ *   line 126 RTMC error 12  field named with an interface
+ *   line 130 LI error 15    \u with too few digits in a char
+ *   line 131 LI error 1     \x with too many digits in a char
+ *   line 132 LI error 15    \u with too few digits in a string, whose reading carries on
+ *   line 132 LI error 2     unknown escape \q later in the same string
+ *   line 139 GE error 10    a second where clause for the same generic parameter
+ *   line 141 RTMC error 13  a second get accessor
+ *   line 142 RTMC error 13  an init accessor after a set accessor
+ *   line 151 EX error 3     no type after "as"
+ *   line 152 EX error 26    a throw expression where its value is needed
+ *   line 153 LI error 17    a \U code point too wide for a char
+ *   line 154 LI error 16    a \U code point above 10FFFF in a string
+ *   line 155 EX error 1     a misplaced throw with nothing to throw, reported as that alone
+ *   line 156 EX error 27    nameof of "this" alone
+ *   line 157 EX error 4     nameof of a keyword after a '.'
+ *   line 158 EX warning 1   a switch after an as test, which switches on the whole test
+ *   line 159 EX error 1     a comma after a call's last argument, with no argument after it
+ *   line 160 ST error 1     a declaration as a for loop's condition, which is a value
+ *   line 160 EX error 1     the rest of that header, read as a statement once the parser recovers
+ *   line 161 ST error 38    a declaration as a for loop's last part, which holds only values
+ *   line 162 EX error 1     a comma in a for loop's first part with no value after it
+ *   line 162 EX error 1     the rest of that header, read as a statement once the parser recovers
+ *   line 163 EX error 1     a comma after the last value of a for loop's last part
+ *   line 164 ST error 38    two values in a for loop's first part with no comma between them
+ *   line 164 EX error 1     the rest of that header, read as a statement once the parser recovers
+ *   line 165 ST error 1     a value after a comma in a for loop's first part which declares locals
+ *   line 165 EX error 1     the rest of that header, read as a statement once the parser recovers
+ *   line 166 EX error 9     "checked" without brackets around a value
+ *   line 167 EX error 10    "unchecked(" not closed before the end of the statement
+ *   line 168 EX error 1     a declaration with no value inside an "unchecked" block, whose next statement is read
+ *   line 173 RE error 11    base arguments on a record without a parameter list
+ *   line 174 RE error 12    base arguments after an interface rather than first
+ *   line 175 RE error 14    base arguments in an interface's base list
+ *   line 176 RE error 14    base arguments in a record structure's base list, which has no base class
+ *   line 183 TMC error 3    unclosed class body, found at the end of the file
  */
 
 using KGVL;
@@ -152,6 +159,10 @@ public class BadValues
         Values(x,);
         for (; int declared; ) ;
         for (; ; int declared) ;
+        for (x = null, ; ; ) ;
+        for (; ; x = null, ) ;
+        for (x = null x = null; ; ) ;
+        for (int first = 0, x++; ; ) ;
         int noBrackets = checked;
         int unclosed = unchecked(1 + 2;
         unchecked { int broken = ; int fine = 1; }

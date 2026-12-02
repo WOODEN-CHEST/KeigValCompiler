@@ -136,7 +136,11 @@ unlike in C#'s compiler. The binding:
   a function returning nothing has the type `VoidType`, which converts to nothing.
 - `ExpressionBinder` and `StatementBinder`: values and statements. A condition, of an `if`, a loop or `?:`, converts
   to `bool` as C#'s boolean expressions do (`ExpressionBinder.BindCondition`). The body of an `if` or a loop is a
-  `BoundBlock` of its own, braced or not, and a `for` loop's locals are in a scope of their own around its body. A
+  `BoundBlock` of its own, braced or not, and a `for` loop's locals are in a scope of their own around its body. A body
+  written without braces, which the parse tree records, is a single statement, checked as C# checks it: a declaration
+  there is an error (C#'s CS1023), and a lone `;` is warned about (C#'s CS0642) after `if`, `else` and `do`, and after
+  the header of a `while` or a `for` only when a block follows it. The values separated by commas in a `for` loop's
+  first part, when it declares nothing, and in its last part are bound in the order written, each as a statement. A
   loop's node and the `break` and `continue` statements naming it share its `LoopLabel`, made before its body is
   bound; outside every loop, a jump is a `BoundBadStatement`. As C# binds them, `checked(e)` and `unchecked(e)`
   are e itself, a variable given a value or passed by reference included, and `checked { ... }` is a `BoundBlock`.
@@ -266,12 +270,8 @@ stages' messages have a line only.
 - Not parsed: an event's `add` and `remove` accessors, a lambda parameter's default value, named and `ref`
   arguments in `: base(...)`, `: this(...)` and a record's base list, an unbound generic type such as
   `typeof(List<>)`, a `default:` label in a section with `case` labels, a local declared in an argument, as in
-  `TryGet(out int value)`, values separated by commas in a `for` loop's first or last part, as in
-  `for (i = 0, j = 0; ; i++, j++)`, and a call of a function named inside `checked` or `unchecked`, as in
-  `checked(F)(1)`.
-- Accepted: a keyword as a local's name, such as `int static = 1;`. A declaration as the only statement of an `if` or a
-  loop without braces (C#'s CS1023) cannot be reported, and neither can a lone `;` there (C#'s warning CS0642, as in
-  `if (c);`), since the parse tree does not keep whether a body was braced.
+  `TryGet(out int value)`, and a call of a function named inside `checked` or `unchecked`, as in `checked(F)(1)`.
+- Accepted: a keyword as a local's name, such as `int static = 1;`.
 - Not given: C#'s CS0435 to CS0437, for a namespace and a type of one name on the two sides of the library's boundary,
   though the name finds what C# finds.
 - Declaration rules not checked: `notnull` constraints, constructor chains which loop (CS0516, CS0768), and what a

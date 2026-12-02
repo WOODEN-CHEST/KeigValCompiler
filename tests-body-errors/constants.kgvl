@@ -5,7 +5,7 @@
  *
  *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-body-errors
  *
- * The whole directory gives 619 errors and 73 warnings. Expected from this
+ * The whole directory gives 654 errors and 87 warnings. Expected from this
  * file, 9 errors:
  *
  *   line 26 EX error 67     two constants from each other, reported at the first (CS0110)

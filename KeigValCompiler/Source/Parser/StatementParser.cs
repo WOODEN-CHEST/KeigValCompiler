@@ -86,11 +86,13 @@ internal class StatementParser : AbstractParserBase
         return Statements;
     }
 
-    /* The body of an "if" or a loop, which is either a braced run of statements or a single one. */
-    internal StatementCollection ParseVariableLengthStatement()
+    /* The body of an "if" or a loop, which is either a braced run of statements or a single one. Whether it is
+     * braced is given, as C# checks a single one further. */
+    internal StatementCollection ParseVariableLengthStatement(out bool isBraced)
     {
         Parser.SkipUntilNonWhitespace(null);
-        if (Parser.GetCharAtDataIndex() == KGVL.OPEN_CURLY_BRACKET)
+        isBraced = Parser.GetCharAtDataIndex() == KGVL.OPEN_CURLY_BRACKET;
+        if (isBraced)
         {
             return ParseStatementBody();
         }
@@ -111,10 +113,17 @@ internal class StatementParser : AbstractParserBase
         /* Captured before anything is consumed so that the origin points at the statement's start. */
         SourceFileOrigin Origin = new(Parser.Line);
 
+        /* A lone ';' does nothing. Whether a block comes right after it is kept, as C# warns of one after a loop
+         * whose body is a lone ';'. */
         if (Parser.GetCharAtDataIndex() == stopChar)
         {
             Parser.IncrementDataIndex();
-            return new EmptyStatement() { Origin = Origin };
+            Parser.SkipUntilNonWhitespace(null);
+            return new EmptyStatement()
+            {
+                Origin = Origin,
+                IsFollowedByBlock = Parser.GetCharAtDataIndex() == KGVL.OPEN_CURLY_BRACKET
+            };
         }
 
         /* A block needs no terminator, as there is none after the closing bracket of an "if" either. */
@@ -415,8 +424,9 @@ internal class StatementParser : AbstractParserBase
         Statement Condition = ParseSimpleCondition();
 
         Parser.SkipUntilNonWhitespace(null);
-        StatementCollection IfBody = ParseVariableLengthStatement();
+        StatementCollection IfBody = ParseVariableLengthStatement(out bool IsIfBodyBraced);
         StatementCollection? ElseBody = null;
+        bool IsElseBodyBraced = false;
 
         Parser.SkipUntilNonWhitespace(null);
         int StartIndex = Parser.DataIndex;
@@ -426,14 +436,18 @@ internal class StatementParser : AbstractParserBase
         if (Keyword == KGVL.KEYWORD_ELSE)
         {
             Parser.SkipUntilNonWhitespace(null);
-            ElseBody = ParseVariableLengthStatement();
+            ElseBody = ParseVariableLengthStatement(out IsElseBodyBraced);
         }
         else
         {
             Parser.DataIndex = StartIndex;
         }
 
-        IfStatement TargetStatement = new(Condition);
+        IfStatement TargetStatement = new(Condition)
+        {
+            IsIfBodyBraced = IsIfBodyBraced,
+            IsElseBodyBraced = IsElseBodyBraced
+        };
         TargetStatement.IfBody.SetFrom(IfBody);
         TargetStatement.ElseBody = ElseBody;
         return TargetStatement;
@@ -467,11 +481,12 @@ internal class StatementParser : AbstractParserBase
         Statement Condition = ParseSimpleCondition();
 
         Parser.SkipUntilNonWhitespace(null);
-        StatementCollection Body = ParseVariableLengthStatement();
+        StatementCollection Body = ParseVariableLengthStatement(out bool IsBodyBraced);
 
         WhileStatement TargetStatement = new(Condition)
         {
-            IsPairedWithDoStatement = false
+            IsPairedWithDoStatement = false,
+            IsBodyBraced = IsBodyBraced
         };
         TargetStatement.Body.SetFrom(Body);
         return TargetStatement;
@@ -481,7 +496,7 @@ internal class StatementParser : AbstractParserBase
     private WhileStatement ParseDoWhileStatement()
     {
         Parser.SkipUntilNonWhitespace(null);
-        StatementCollection Body = ParseVariableLengthStatement();
+        StatementCollection Body = ParseVariableLengthStatement(out bool IsBodyBraced);
 
         Parser.SkipUntilNonWhitespace(null);
         if (!Parser.IsIdentifierFirstChar(Parser.GetCharAtDataIndex())
@@ -495,7 +510,8 @@ internal class StatementParser : AbstractParserBase
 
         WhileStatement TargetStatement = new(Condition)
         {
-            IsPairedWithDoStatement = true
+            IsPairedWithDoStatement = true,
+            IsBodyBraced = IsBodyBraced
         };
         TargetStatement.Body.SetFrom(Body);
         return TargetStatement;
@@ -510,45 +526,101 @@ internal class StatementParser : AbstractParserBase
         }
         Parser.IncrementDataIndex();
 
-        Statement Assignment = ParseForSection(KGVL.SEMICOLON, true);
-        Statement? Condition = ParseForSection(KGVL.SEMICOLON, false);
-        Statement Increment = ParseForSection(KGVL.CLOSE_PARENTHESIS, false);
-
-        if (Condition is EmptyStatement)
-        {
-            Condition = null;
-        }
+        StatementCollection Initializers = ParseForInitializers();
+        Statement? Condition = ParseForCondition();
+        StatementCollection Iterators = ParseForValues(KGVL.CLOSE_PARENTHESIS);
 
         Parser.SkipUntilNonWhitespace(null);
-        StatementCollection Body = ParseVariableLengthStatement();
+        StatementCollection Body = ParseVariableLengthStatement(out bool IsBodyBraced);
 
-        ForStatement TargetStatement = new(Assignment, Condition, Increment);
+        ForStatement TargetStatement = new(Condition)
+        {
+            IsBodyBraced = IsBodyBraced
+        };
+        TargetStatement.Initializers.SetFrom(Initializers);
+        TargetStatement.Iterators.SetFrom(Iterators);
         TargetStatement.Body.SetFrom(Body);
         return TargetStatement;
     }
 
-    /* One of the three parts of a for loop's header. Any of them may be left out entirely. Only the first may
-     * declare locals; the condition and the last part are values. */
-    private Statement ParseForSection(char stopChar, bool isDeclarationAllowed)
+    /* A for loop's first part, up to and including its ';': the declaration of the loop's locals, which may
+     * declare several, as in "int i = 0, j = 0", or values separated by commas, as in "i = 0, j = 0", or nothing.
+     * As in C#, the two cannot be mixed. */
+    private StatementCollection ParseForInitializers()
     {
         Parser.SkipUntilNonWhitespace(null);
         SourceFileOrigin Origin = GetCurrentOrigin();
+        if (!TryParseVariableDeclaration(out VariableDeclarationStatement? Declaration))
+        {
+            return ParseForValues(KGVL.SEMICOLON);
+        }
+        Declaration!.Origin = Origin;
+        ReadForPartEnd(KGVL.SEMICOLON, ErrorCreator.ExpectedStatementEnd.CreateOptions(KGVL.SEMICOLON));
+
+        StatementCollection Initializers = new();
+        Initializers.AddStatement(Declaration);
+        return Initializers;
+    }
+
+    /* A for loop's condition, a value, up to and including its ';', or null when it is left out. */
+    private Statement? ParseForCondition()
+    {
+        Parser.SkipUntilNonWhitespace(null);
+        if (Parser.GetCharAtDataIndex() == KGVL.SEMICOLON)
+        {
+            Parser.IncrementDataIndex();
+            return null;
+        }
+
+        Statement Condition = ParseForValue();
+        ReadForPartEnd(KGVL.SEMICOLON, ErrorCreator.ExpectedStatementEnd.CreateOptions(KGVL.SEMICOLON));
+        return Condition;
+    }
+
+    /* Values separated by commas, up to and including the stopChar which ends them: a for loop's first part when
+     * it declares nothing, or its last part. They may be left out, but as in C#, a comma is followed by another
+     * value. */
+    private StatementCollection ParseForValues(char stopChar)
+    {
+        StatementCollection Values = new();
+        Parser.SkipUntilNonWhitespace(null);
         if (Parser.GetCharAtDataIndex() == stopChar)
         {
             Parser.IncrementDataIndex();
-            return new EmptyStatement() { Origin = Origin };
+            return Values;
         }
 
-        Statement Section = isDeclarationAllowed ? ParseNonKeywordStatement() : _expressionParser.ParseExpression();
-        Section.Origin = Origin;
+        Values.AddStatement(ParseForValue());
+        Parser.SkipUntilNonWhitespace(null);
+        while (Parser.GetCharAtDataIndex() == KGVL.COMMA)
+        {
+            Parser.IncrementDataIndex();
+            Values.AddStatement(ParseForValue());
+            Parser.SkipUntilNonWhitespace(null);
+        }
+        ReadForPartEnd(stopChar, ErrorCreator.ExpectedForPartEnd.CreateOptions(stopChar));
+        return Values;
+    }
 
+    /* One value of a for loop's header, which keeps the line it starts on. */
+    private Statement ParseForValue()
+    {
+        Parser.SkipUntilNonWhitespace(null);
+        SourceFileOrigin Origin = GetCurrentOrigin();
+        Statement Value = _expressionParser.ParseExpression();
+        Value.Origin = Origin;
+        return Value;
+    }
+
+    /* The stopChar ending a part of a for loop's header, which is reported as the given error when missing. */
+    private void ReadForPartEnd(char stopChar, ErrorCreateOptions error)
+    {
         Parser.SkipUntilNonWhitespace(null);
         if (Parser.GetCharAtDataIndex() != stopChar)
         {
-            throw new SourceFileReadException(Parser, ErrorCreator.ExpectedStatementEnd.CreateOptions(stopChar));
+            throw new SourceFileReadException(Parser, error);
         }
         Parser.IncrementDataIndex();
-        return Section;
     }
 
     private ForEachStatement ParseForEachStatement()
@@ -586,13 +658,14 @@ internal class StatementParser : AbstractParserBase
         Parser.IncrementDataIndex();
 
         Parser.SkipUntilNonWhitespace(null);
-        StatementCollection Body = ParseVariableLengthStatement();
+        StatementCollection Body = ParseVariableLengthStatement(out bool IsBodyBraced);
 
         ForEachStatement TargetStatement = new(ElementName, EnumeratorProvider)
         {
             /* The "var" keyword leaves the element type to be inferred. */
             ElementType = ((ElementType.Qualifier == null)
-                && (ElementType.MainTarget.SourceCodeName == KGVL.KEYWORD_VAR)) ? null : ElementType
+                && (ElementType.MainTarget.SourceCodeName == KGVL.KEYWORD_VAR)) ? null : ElementType,
+            IsBodyBraced = IsBodyBraced
         };
         TargetStatement.Body.SetFrom(Body);
         return TargetStatement;

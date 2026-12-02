@@ -13,6 +13,9 @@ internal class WhileStatement : Statement
     internal StatementCollection Body { get; } = new();
     internal bool IsPairedWithDoStatement { get; set; } = false;
 
+    /* Whether the body is written in braces, rather than as a single statement, which C# checks further. */
+    internal bool IsBodyBraced { get; set; } = false;
+
 
     // Constructors.
     internal WhileStatement(Statement condition)

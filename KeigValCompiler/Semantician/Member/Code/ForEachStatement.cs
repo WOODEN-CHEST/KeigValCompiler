@@ -15,6 +15,9 @@ internal class ForEachStatement : Statement
     internal Statement EnumeratorProvider { get; set; }
     internal StatementCollection Body { get; } = new();
 
+    /* Whether the body is written in braces, rather than as a single statement, which C# checks further. */
+    internal bool IsBodyBraced { get; set; } = false;
+
 
     // Constructors.
     public ForEachStatement(Identifier elementName, Statement enumeratorGetter)

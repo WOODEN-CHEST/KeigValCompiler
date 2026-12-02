@@ -6,71 +6,120 @@
  *
  *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-body-errors
  *
- * The whole directory gives 619 errors and 73 warnings. Expected from this
- * file, 51 errors and 11 warnings:
+ * The whole directory gives 654 errors and 87 warnings. Expected from this
+ * file, 86 errors and 25 warnings:
  *
- *   line 96 EX error 44     an int as an if's condition (CS0029)
- *   line 97 EX error 45     a bool? as a condition, which needs a cast (CS0266)
- *   line 98 EX error 44     an int given to a field as a condition (CS0029)
- *   line 99 EX error 47     null as a condition (CS0037)
- *   line 100 EX error 45    an object as a condition, which needs a cast (CS0266)
- *   line 101 EX error 44    a string as a condition (CS0029)
- *   line 102 EX error 45    a class converting to bool only explicitly as a condition (CS0266)
- *   line 103 EX error 44    a call to a function returning nothing as a condition (CS0029)
- *   line 104 EX error 29    a type as a condition (CS0119)
- *   line 105 EX error 28    a name nothing declares as a condition, and nothing more (CS0103)
- *   line 106 EX error 91    a ?: of an int and null, which has no type, as a condition (CS0173)
- *   line 107 EX error 91    a ?: of a bool and an int, which has no type, as a condition (CS0173)
- *   line 108 EX error 91    a ?: of null and default, which has no type, as a condition (CS0173)
- *   line 109 EX error 44    a ?: of type int as a condition (CS0029)
- *   line 110 EX error 45    true given to a bool? as a condition, which needs a cast, with no warning (CS0266)
- *   line 111 EX error 44    an int as an else if's condition (CS0029)
- *   line 112 EX error 44    an int as a while's condition (CS0029)
- *   line 113 EX error 45    an object as a do's condition (CS0266)
- *   line 114 EX error 44    a string as a for's condition (CS0029)
- *   line 115 EX error 91    a ?: with no type as the condition of a ?: (CS0173)
- *   line 120 EX warning 15  true given to a bool field as a condition (CS0665)
- *   line 121 EX warning 15  false given to it (CS0665)
- *   line 122 EX warning 15  the assignment in brackets (CS0665)
- *   line 123 EX warning 15  the literal in brackets (CS0665)
- *   line 124 EX warning 15  true given to a bool property (CS0665)
- *   line 125 EX warning 15  true given to a static bool field (CS0665)
- *   line 126 EX warning 15  false given to a field through this (CS0665)
- *   line 127 EX warning 15  true given to a bool as a while's condition (CS0665)
- *   line 128 EX warning 15  false given to it as a do's condition (CS0665)
- *   line 129 EX warning 15  true given to it as a for's condition (CS0665)
- *   line 130 EX warning 15  true given to it as the condition of a ?: (CS0665)
- *   line 131 EX error 55    true given to a property with no setter, reported alone (CS0200)
- *   line 139 ST error 37    break outside every loop (CS0139)
- *   line 140 ST error 37    continue outside every loop (CS0139)
- *   line 141 ST error 37    break as an if's body outside every loop (CS0139)
- *   line 142 ST error 37    continue and break as an if's bodies outside every loop, each reported (CS0139)
- *   line 142 ST error 37    continue and break as an if's bodies outside every loop, each reported (CS0139)
- *   line 144 ST error 37    break after a loop (CS0139)
- *   line 152 ST error 29    a local of a for's body named like the for's local (CS0136)
- *   line 153 ST error 29    a for's local named like a local the block around it declares after it (CS0136)
- *   line 156 ST error 29    a for's local named like a local declared before it (CS0136)
- *   line 157 ST error 29    a for's local named like a parameter (CS0136)
- *   line 158 ST error 28    two locals of one name in a for's first part (CS0128)
- *   line 160 EX error 28    a for's local used after the loop (CS0103)
- *   line 161 ST error 29    a local of an if's body named like a local the block around it declares after it (CS0136)
- *   line 163 ST error 29    a local of a while's body named like a parameter (CS0136)
- *   line 164 EX error 28    a local of a do's body used in its condition (CS0103)
- *   line 165 ST error 29    a for without braces in a for's body, declaring the outer for's local (CS0136)
- *   line 166 EX error 50    a for's local used in its first part before its declaration (CS0841)
- *   line 167 ST error 29    a constant of a for's body named like the for's local (CS0136)
- *   line 172 ST error 30    a for's local named like the function's generic parameter (CS0412)
- *   line 185 ST error 27    a number as a for's first part (CS0201)
- *   line 186 ST error 27    a number as a for's last part (CS0201)
- *   line 187 ST error 27    an addition as a for's first part (CS0201)
- *   line 188 ST error 27    a field as a for's last part (CS0201)
- *   line 189 ST error 27    an increment in brackets as a for's last part (CS0201)
- *   line 190 ST error 32    two locals declared with var in a for's first part (CS0819)
- *   line 191 ST error 33    a for's local declared with var from null (CS0815)
- *   line 200 EX error 44    a string returned in an else branch of a function returning int (CS0029)
- *   line 201 FN error 14    return without a value in a while's body, in a function returning int (CS0126)
- *   line 207 FN error 15    return with a value in a while's body, in a function returning nothing (CS0127)
- *   line 212 FN error 15    return with a value in a do's body, in a constructor (CS0127)
+ *   line 145 EX error 44    an int as an if's condition (CS0029)
+ *   line 146 EX error 45    a bool? as a condition, which needs a cast (CS0266)
+ *   line 147 EX error 44    an int given to a field as a condition (CS0029)
+ *   line 148 EX error 47    null as a condition (CS0037)
+ *   line 149 EX error 45    an object as a condition, which needs a cast (CS0266)
+ *   line 150 EX error 44    a string as a condition (CS0029)
+ *   line 151 EX error 45    a class converting to bool only explicitly as a condition (CS0266)
+ *   line 152 EX error 44    a call to a function returning nothing as a condition (CS0029)
+ *   line 153 EX error 29    a type as a condition (CS0119)
+ *   line 154 EX error 28    a name nothing declares as a condition, and nothing more (CS0103)
+ *   line 155 EX error 91    a ?: of an int and null, which has no type, as a condition (CS0173)
+ *   line 156 EX error 91    a ?: of a bool and an int, which has no type, as a condition (CS0173)
+ *   line 157 EX error 91    a ?: of null and default, which has no type, as a condition (CS0173)
+ *   line 158 EX error 44    a ?: of type int as a condition (CS0029)
+ *   line 159 EX error 45    true given to a bool? as a condition, which needs a cast, with no warning (CS0266)
+ *   line 160 EX error 44    an int as an else if's condition (CS0029)
+ *   line 161 EX error 44    an int as a while's condition (CS0029)
+ *   line 162 EX error 45    an object as a do's condition (CS0266)
+ *   line 163 EX error 44    a string as a for's condition (CS0029)
+ *   line 164 EX error 91    a ?: with no type as the condition of a ?: (CS0173)
+ *   line 169 EX warning 15  true given to a bool field as a condition (CS0665)
+ *   line 170 EX warning 15  false given to it (CS0665)
+ *   line 171 EX warning 15  the assignment in brackets (CS0665)
+ *   line 172 EX warning 15  the literal in brackets (CS0665)
+ *   line 173 EX warning 15  true given to a bool property (CS0665)
+ *   line 174 EX warning 15  true given to a static bool field (CS0665)
+ *   line 175 EX warning 15  false given to a field through this (CS0665)
+ *   line 176 EX warning 15  true given to a bool as a while's condition (CS0665)
+ *   line 177 EX warning 15  false given to it as a do's condition (CS0665)
+ *   line 178 EX warning 15  true given to it as a for's condition (CS0665)
+ *   line 179 EX warning 15  true given to it as the condition of a ?: (CS0665)
+ *   line 180 EX error 55    true given to a property with no setter, reported alone (CS0200)
+ *   line 188 ST error 37    break outside every loop (CS0139)
+ *   line 189 ST error 37    continue outside every loop (CS0139)
+ *   line 190 ST error 37    break as an if's body outside every loop (CS0139)
+ *   line 191 ST error 37    continue and break as an if's bodies outside every loop, each reported (CS0139)
+ *   line 191 ST error 37    continue and break as an if's bodies outside every loop, each reported (CS0139)
+ *   line 193 ST error 37    break after a loop (CS0139)
+ *   line 201 ST error 29    a local of a for's body named like the for's local (CS0136)
+ *   line 202 ST error 29    a for's local named like a local the block around it declares after it (CS0136)
+ *   line 205 ST error 29    a for's local named like a local declared before it (CS0136)
+ *   line 206 ST error 29    a for's local named like a parameter (CS0136)
+ *   line 207 ST error 28    two locals of one name in a for's first part (CS0128)
+ *   line 209 EX error 28    a for's local used after the loop (CS0103)
+ *   line 210 ST error 29    a local of an if's body named like a local the block around it declares after it (CS0136)
+ *   line 212 ST error 29    a local of a while's body named like a parameter (CS0136)
+ *   line 213 EX error 28    a local of a do's body used in its condition (CS0103)
+ *   line 214 ST error 29    a for without braces in a for's body, declaring the outer for's local (CS0136)
+ *   line 215 EX error 50    a for's local used in its first part before its declaration (CS0841)
+ *   line 216 ST error 29    a constant of a for's body named like the for's local (CS0136)
+ *   line 221 ST error 30    a for's local named like the function's generic parameter (CS0412)
+ *   line 234 ST error 27    a number as a for's first part (CS0201)
+ *   line 235 ST error 27    a number as a for's last part (CS0201)
+ *   line 236 ST error 27    an addition as a for's first part (CS0201)
+ *   line 237 ST error 27    a field as a for's last part (CS0201)
+ *   line 238 ST error 27    an increment in brackets as a for's last part (CS0201)
+ *   line 239 ST error 32    two locals declared with var in a for's first part (CS0819)
+ *   line 240 ST error 33    a for's local declared with var from null (CS0815)
+ *   line 249 EX error 44    a string returned in an else branch of a function returning int (CS0029)
+ *   line 250 FN error 14    return without a value in a while's body, in a function returning int (CS0126)
+ *   line 256 FN error 15    return with a value in a while's body, in a function returning nothing (CS0127)
+ *   line 261 FN error 15    return with a value in a do's body, in a constructor (CS0127)
+ *   line 274 ST error 27    a number as the first value of a for's first part (CS0201)
+ *   line 275 ST error 27    a number as the second value of a for's first part (CS0201)
+ *   line 276 ST error 27    a field as the second value of a for's last part (CS0201)
+ *   line 277 ST error 27    an addition after a call in a for's last part (CS0201)
+ *   line 278 ST error 27    an addition as the first value of a for's first part, each value on a line of its own (CS0201)
+ *   line 279 ST error 27    a field as the second value of that part (CS0201)
+ *   line 280 ST error 27    an increment in brackets as the first value of a for's last part (CS0201)
+ *   line 281 ST error 27    a number as the second value of that part (CS0201)
+ *   line 282 EX error 44    a string given to an int as the first value of a for's first part (CS0029)
+ *   line 283 EX error 44    a string given to an int as the second value of a for's last part (CS0029)
+ *   line 284 EX error 28    a name nothing declares in the second value of a for's first part (CS0103)
+ *   line 285 EX error 28    a name nothing declares in the second value of a for's last part, which sees the loop's locals (CS0103)
+ *   line 293 ST error 39    a declaration as an if's body without braces (CS1023)
+ *   line 294 ST error 39    a declaration as an else's body without braces (CS1023)
+ *   line 295 ST error 39    a declaration as a while's body without braces (CS1023)
+ *   line 296 ST error 39    a declaration as a do's body without braces (CS1023)
+ *   line 297 ST error 39    a declaration as a for's body without braces (CS1023)
+ *   line 298 ST error 39    a declaration with var as an if's body without braces (CS1023)
+ *   line 299 ST error 39    a constant's declaration as an if's body without braces (CS1023)
+ *   line 300 ST error 39    a declaration of two locals as an if's body without braces, reported once (CS1023)
+ *   line 301 ST error 39    a declaration as an if's body without braces (CS1023), whose string does not convert to int (CS0029)
+ *   line 301 EX error 44    a declaration as an if's body without braces (CS1023), whose string does not convert to int (CS0029)
+ *   line 302 ST error 39    a declaration as an if's body without braces (CS1023), of a local with var from null (CS0815)
+ *   line 302 ST error 33    a declaration as an if's body without braces (CS1023), of a local with var from null (CS0815)
+ *   line 303 ST error 39    a constant's declaration as an if's body without braces (CS1023), given a value which is no constant (CS0133)
+ *   line 303 EX error 66    a constant's declaration as an if's body without braces (CS1023), given a value which is no constant (CS0133)
+ *   line 304 ST error 39    a declaration as the body of an if which is an if's body, both without braces, reported once (CS1023)
+ *   line 305 ST error 39    a declaration as the body of an else if without braces (CS1023)
+ *   line 307 ST error 39    a declaration as an if's body on the line after the if, reported at the declaration (CS1023)
+ *   line 308 ST error 39    a declaration as an if's body without braces (CS1023)
+ *   line 309 EX error 28    the local of that declaration used after the if, the body being its scope (CS0103)
+ *   line 310 ST error 39    a declaration as an if's body without braces (CS1023), named like a local the block around it declares after it (CS0136)
+ *   line 310 ST error 29    a declaration as an if's body without braces (CS1023), named like a local the block around it declares after it (CS0136)
+ *   line 312 ST error 39    a declaration as a for's body without braces (CS1023), named like the for's local (CS0136)
+ *   line 312 ST error 29    a declaration as a for's body without braces (CS1023), named like the for's local (CS0136)
+ *   line 320 ST warning 1   a lone ; as an if's body (CS0642)
+ *   line 321 ST warning 1   a lone ; as an else's body (CS0642)
+ *   line 322 ST warning 1   a lone ; as the body of an if followed by an else if (CS0642)
+ *   line 323 ST warning 1   a lone ; as the body of the else if (CS0642)
+ *   line 324 ST warning 1   a lone ; as the body of the last else (CS0642)
+ *   line 326 ST warning 1   a lone ; as an if's body on the line after the if, reported at the ; (CS0642)
+ *   line 327 ST warning 1   a lone ; as a while's body with a block after it (CS0642)
+ *   line 328 ST warning 1   a lone ; as a while's body with a block on the lines after it (CS0642)
+ *   line 331 ST warning 1   a lone ; as a do's body, warned about with no block after it (CS0642)
+ *   line 332 ST warning 1   a lone ; as a for's body with a block after it (CS0642)
+ *   line 333 ST warning 1   a lone ; as the body of a while which is an if's body, with a block after the if (CS0642)
+ *   line 335 ST warning 1   a lone ; as the body of an if which is a while's body (CS0642)
+ *   line 336 ST warning 1   a lone ; as the body of a for which is a for's body, with a block after both (CS0642)
+ *   line 338 ST warning 1   a lone ; as a while's body with a comment, then a block, after it (CS0642)
  */
 
 namespace ControlFlowErrors;
@@ -210,5 +259,82 @@ public class Returns
     public Returns(bool c)
     {
         do { return 1; } while (c);
+    }
+}
+
+public class CommaParts
+{
+    int field;
+
+    int Get() => 1;
+
+    public void Values(bool c)
+    {
+        int i = 0, j = 0;
+        for (5, i = 0; ; ) { break; }
+        for (i = 0, 5; ; ) { break; }
+        for (; ; i++, field) { break; }
+        for (; ; Get(), i + 1) { break; }
+        for (i + 1,
+            field; ; ) { break; }
+        for (; ; (i++),
+            5) { break; }
+        for (i = "a", j = 0; ; ) { break; }
+        for (; ; i++, j = "b") { break; }
+        for (i = 0, j = absent; ; ) { break; }
+        for (int k = 0, m = k; ; k++, m = missing) { break; }
+    }
+}
+
+public class UnbracedDeclarations
+{
+    public void Bodies(bool c, int n)
+    {
+        if (c) int a = 1;
+        if (c) { } else int b = 1;
+        while (c) int d = 1;
+        do int e = 1; while (c);
+        for (; c; ) int f = 1;
+        if (c) var g = 1;
+        if (c) const int h = 1;
+        if (c) int p = 1, q = 2;
+        if (c) int s = "text";
+        if (c) var r = null;
+        if (c) const int m = n;
+        if (c) if (c) int i = 1;
+        if (c) { } else if (c) int v = 1;
+        if (c)
+            int w = 1;
+        if (c) int y = 1;
+        y = 2;
+        if (c) int z = 1;
+        int z = 0;
+        for (int t = 0; ; ) int t = 1;
+    }
+}
+
+public class EmptyBodies
+{
+    public void Bodies(bool c, int n)
+    {
+        if (c) ;
+        if (c) { } else ;
+        if (c) ;
+        else if (n > 0) ;
+        else ;
+        if (c)
+            ;
+        while (c) ; { }
+        while (c) ;
+        {
+        }
+        do ; while (c);
+        for (; c; ) ; { n++; }
+        if (c) while (c) ;
+        { }
+        while (c) if (c) ;
+        for (; c; ) for (; c; ) ;
+        { }
+        while (c) ; /* the block after it is no part of the loop */ { }
     }
 }

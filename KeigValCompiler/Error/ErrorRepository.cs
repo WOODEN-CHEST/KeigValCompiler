@@ -1956,6 +1956,11 @@ internal class ErrorRepository
         $"Expected the type and name of a constant after \"{KGVL.KEYWORD_CONST}\", as in " +
         $"\"{KGVL.KEYWORD_CONST} {KGVL.KEYWORD_INT} limit {KGVL.ASSIGN} 5{KGVL.SEMICOLON}\"");
 
+    internal virtual ErrorDefinition ExpectedForPartEnd { get; } = new(38,
+        CompilerMessageCategory.Statement,
+        $"Expected '{{0}}' to end this part of a for loop's header, or '{KGVL.COMMA}' to continue it with " +
+        "another value");
+
     /* Statements in function bodies. */
     internal virtual ErrorDefinition ValueAsStatement { get; } = new(27,
         CompilerMessageCategory.Statement,
@@ -2009,6 +2014,11 @@ internal class ErrorRepository
         $"This \"{{0}}\" is not inside a loop, so there is no loop for it to leave or to start again. " +
         $"\"{KGVL.KEYWORD_BREAK}\" leaves the innermost loop or switch statement it is in, and " +
         $"\"{KGVL.KEYWORD_CONTINUE}\" starts the next round of the innermost loop it is in");
+
+    internal virtual ErrorDefinition DeclarationAsBody { get; } = new(39,
+        CompilerMessageCategory.Statement,
+        "A declaration cannot be the body of \"{0}\" written without braces: the locals it declares would belong " +
+        "to that body alone, where nothing could use them. Write the body in braces");
 
 
     /* Command line. */
@@ -2768,6 +2778,13 @@ internal class ErrorRepository
         "This condition gives a bool the constant {0}, so it is always {0}. To compare with {0} instead, write " +
         $"\"{KGVL.OPERATOR_EQUALS}\" rather than \"{KGVL.ASSIGN}\"",
         CompilerMessageCategory.Expression);
+
+    internal virtual WarningDefinition EmptyStatementAsBody { get; } = new(1,
+        WarningSeverity.Normal,
+        $"The body of this \"{{0}}\" is a lone '{KGVL.SEMICOLON}', which does nothing, and is likely a mistake: " +
+        $"what is written after the '{KGVL.SEMICOLON}' is not part of the body. To leave the body empty on " +
+        $"purpose, write \"{KGVL.OPEN_CURLY_BRACKET_IN_MESSAGE} {KGVL.CLOSE_CURLY_BRACKET_IN_MESSAGE}\" instead",
+        CompilerMessageCategory.Statement);
 
     internal virtual WarningDefinition UnusableDefaultOnExplicitImplementation { get; } = new(1,
         WarningSeverity.Normal,

@@ -489,6 +489,8 @@ public class StatementTests
 
         for (int i = 0; i < n; i++) { _count += i; }
         for (;;) { break; }
+        for (int i = 0, j = n; i < j; i++, j--) { _count += i; }
+        for (_count = 0, n = 1; ; _count++, n--) { break; }
         foreach (int item in new int[2]) { _count += item; }
         foreach (var item in new int[2]) { continue; }
         while (n > 0) { n--; }

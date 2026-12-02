@@ -48,7 +48,9 @@ Only the builder changes. A component's own methods are named `With`, such as `W
 An interpolated string converted to a `TextComponent` is made into a component part by part, rather than into a
 string first. The text between the values is a part, and so is each value, so
 `TextComponent message = $"Fibonacci({n}) = {result}";` is a component of four parts. A value which is a component
-stays one, with its own style.
+stays one, with its own style. Which values are components is decided by their types, so a component given as an
+`object` is put in as its text. Every other value is put in as the text its `ToString` gives, as an `int`'s digits or
+a `bool`'s `True` or `False`, and a null as nothing, as in an interpolated string.
 
 
 ## In the datapack.

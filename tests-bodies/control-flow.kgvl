@@ -1,15 +1,18 @@
 /* "if", loops, "break", "continue" and "return" in them, which the resolution stage has to accept, since C#
  * accepts them: "if" with and without "else", "else if" chains, an "else" belonging to the nearest "if", and bodies
  * written without braces or left empty; "while", "do ... while" and "for", a for loop's first part a declaration of
- * one local or two, with "var", or a value, any of its parts left out, and its locals seen by its condition, its last
- * part and its body; "break" and "continue" in every kind of loop, inside blocks and "if"s in it, each naming the
- * innermost loop; "return" inside each, a value converted to what the function returns, in functions, a getter, a
- * setter and a constructor; a loop in an iterator; conditions converting to bool: comparisons, "&&", "||" and "!", a
- * Nullable compared or given a default with "??", a class's implicit conversion to bool, "default" alone, a "?:" with
- * no type of its own whose values both convert to bool, and bools given values which are not a literal; blocks and
- * loops side by side declaring locals of one name, a loop's local named like a field it hides, and one named like a
- * loop's local in a block after the loop; and a "switch" inside a loop, its "break" and "continue" unchecked, as the
- * switch statement is not bound. */
+ * one local or two, with "var", or values separated by commas, its last part values separated by commas, each value
+ * a call, one after "?.", an assignment, a compound assignment, an increment or a decrement, any of its parts left
+ * out, and its locals seen by its condition, its last part and its body; "break" and "continue" in every kind of
+ * loop, inside blocks and "if"s in it, each naming the innermost loop; "return" inside each, a value converted to
+ * what the function returns, in functions, a getter, a setter and a constructor; a loop in an iterator; conditions
+ * converting to bool: comparisons, "&&", "||" and "!", a Nullable compared or given a default with "??", a class's
+ * implicit conversion to bool, "default" alone, a "?:" with no type of its own whose values both convert to bool,
+ * and bools given values which are not a literal; blocks and loops side by side declaring locals of one name, a
+ * loop's local named like a field it hides, and one named like a loop's local in a block after the loop; a "switch"
+ * inside a loop, its "break" and "continue" unchecked, as the switch statement is not bound; and the bodies C#
+ * neither rejects nor warns about: declarations and lone ';'s in braces, a "checked" block, an "if" or a loop
+ * without braces, and a lone ';' as the body of a "while" or a "for" with no block after it. */
 
 namespace ControlFlow;
 
@@ -149,5 +152,55 @@ public class ControlFlow
     void Reset()
     {
         count = 0;
+    }
+}
+
+public class Commas
+{
+    int count;
+
+    int Next() => count++;
+
+    void Reset()
+    {
+        count = 0;
+    }
+
+    public void Headers(bool c, int n, Commas other)
+    {
+        int i, j;
+        for (i = 0, j = 10; i < j; i++, j--) { count += i; }
+        for (Reset(), i = 0; i < n; i++, Reset()) { }
+        for (int a = 0, b = a + 1; a < b; a++, b--) { count = a + b; }
+        for (i = 0, j = Next(), count += 2; ; ) { break; }
+        for (; c; i++, --j, count -= 1, Next()) { c = false; }
+        for (other?.Reset(), i = 0; c; other?.Reset()) { c = false; }
+        for (i = n,
+            j = n; i > 0; i--,
+            j--) { }
+        for (int k = 0; k < n; k++, i = k) { }
+    }
+
+    public void Bodies(bool c, int n)
+    {
+        if (c) { ; }
+        if (c) { int local = n; }
+        while (c) { ; }
+        do { } while (c);
+        for (; c; ) { int local = n; }
+        while (c) ;
+        n++;
+        for (; c; ) ;
+        if (c) { } ;
+        if (c) while (c) ; else { }
+        do while (c) ; while (c);
+        while (c) ; ;
+        while (c) ; checked { n++; }
+        if (c) checked { int local = n; }
+        if (c) if (c) n++; else { }
+        if (c) n++; else if (n > 0) n--; else n = 0;
+        while (c) if (c) break;
+        for (; c; ) for (; c; ) break;
+        if (c) return;
     }
 }

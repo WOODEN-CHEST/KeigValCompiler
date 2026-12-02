@@ -6,7 +6,7 @@
  *
  *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-body-errors
  *
- * The whole directory gives 619 errors and 73 warnings. Expected from this
+ * The whole directory gives 654 errors and 87 warnings. Expected from this
  * file, 22 errors:
  *
  *   line 55 EX error 44     a non-constant interpolated string given to overloads taking a string or a component, which takes the component one, returning a bool (CS0029)

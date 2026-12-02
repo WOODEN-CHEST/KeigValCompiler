@@ -316,8 +316,14 @@ internal sealed class StatementBinder
     private BoundStatement BindIf(IfStatement statement)
     {
         BoundExpression Condition = _body.Expressions.BindCondition(statement.Condition);
+        CheckUnbracedBody(statement.IfBody, statement.IsIfBodyBraced, KGVL.KEYWORD_IF, false);
         BoundBlock Body = BindBlock(null, statement.IfBody);
-        BoundBlock? ElseBody = (statement.ElseBody == null) ? null : BindBlock(null, statement.ElseBody);
+        BoundBlock? ElseBody = null;
+        if (statement.ElseBody != null)
+        {
+            CheckUnbracedBody(statement.ElseBody, statement.IsElseBodyBraced, KGVL.KEYWORD_ELSE, false);
+            ElseBody = BindBlock(null, statement.ElseBody);
+        }
         return new BoundIf(statement, Condition, Body, ElseBody);
     }
 
@@ -325,6 +331,7 @@ internal sealed class StatementBinder
     private BoundStatement BindWhile(WhileStatement statement)
     {
         BoundExpression Condition = _body.Expressions.BindCondition(statement.Condition);
+        CheckUnbracedBody(statement.Body, statement.IsBodyBraced, KGVL.KEYWORD_WHILE, true);
         LoopLabel Label = new(statement);
         return new BoundWhile(statement, Condition, BindLoopBody(statement.Body, Label), Label);
     }
@@ -334,40 +341,66 @@ internal sealed class StatementBinder
     private BoundStatement BindDoWhile(WhileStatement statement)
     {
         LoopLabel Label = new(statement);
+        CheckUnbracedBody(statement.Body, statement.IsBodyBraced, KGVL.KEYWORD_DO, false);
         BoundBlock Body = BindLoopBody(statement.Body, Label);
         return new BoundDoWhile(statement, Body, _body.Expressions.BindCondition(statement.Condition), Label);
     }
 
-    /* "for", its parts in the order they are written: the first, a declaration of the loop's locals or a value
-     * standing as a statement; the condition, which may be left out, converted to bool; the last, a value standing
-     * as a statement; and the body. The loop's locals are in a scope of their own, around the body's, which every
-     * part sees. */
+    /* "for", its parts in the order they are written: the first, a declaration of the loop's locals or values
+     * standing as statements; the condition, which may be left out, converted to bool; the last, values standing as
+     * statements; and the body. The loop's locals are in a scope of their own, around the body's, which every part
+     * sees. */
     private BoundStatement BindFor(ForStatement statement)
     {
         BlockScope Scope = _body.PushBlock();
+        DeclareLocals(Scope, statement.Initializers.OfType<VariableDeclarationStatement>());
         List<BoundStatement> Initializers = new();
-        if (statement.Assignment is VariableDeclarationStatement Declaration)
+        foreach (Statement Initializer in statement.Initializers)
         {
-            DeclareLocals(Scope, new[] { Declaration });
-            Initializers.Add(BindLocalDeclarations(Declaration));
-        }
-        else if (statement.Assignment is not EmptyStatement)
-        {
-            Initializers.Add(BindExpressionStatement(statement.Assignment));
+            Initializers.Add((Initializer is VariableDeclarationStatement Declaration)
+                ? BindLocalDeclarations(Declaration) : BindExpressionStatement(Initializer));
         }
 
         BoundExpression? Condition = (statement.Condition == null) ? null
             : _body.Expressions.BindCondition(statement.Condition);
         List<BoundStatement> Iterators = new();
-        if (statement.Increment is not EmptyStatement)
+        foreach (Statement Iterator in statement.Iterators)
         {
-            Iterators.Add(BindExpressionStatement(statement.Increment));
+            Iterators.Add(BindExpressionStatement(Iterator));
         }
 
+        CheckUnbracedBody(statement.Body, statement.IsBodyBraced, KGVL.KEYWORD_FOR, true);
         LoopLabel Label = new(statement);
         BoundBlock Body = BindLoopBody(statement.Body, Label);
         _body.PopScope(Scope);
         return new BoundFor(statement, Scope.Locals, Initializers, Condition, Iterators, Body, Label);
+    }
+
+    /* C#'s checks of the body of an "if", an "else" or a loop, named by its keyword, written without braces, which
+     * is a single statement. It cannot be a declaration, as the locals declared would belong to the body alone,
+     * where nothing could use them. A lone ';' there is likely a mistake, and is warned about, though after the
+     * header of a "while" or a "for", whose empty body is common, only when a block follows it, as in
+     * "while (c) ; { ... }". */
+    private void CheckUnbracedBody(StatementCollection body,
+        bool isBraced,
+        string keyword,
+        bool isEmptyBodyCommon)
+    {
+        if (isBraced)
+        {
+            return;
+        }
+
+        ErrorRepository ErrorCreator = _body.Resolution.ErrorCreator;
+        Statement Written = body.Single();
+        if (Written is VariableDeclarationStatement Declaration)
+        {
+            _body.AddError(ErrorCreator.DeclarationAsBody.CreateOptions(keyword), Declaration);
+        }
+        else if ((Written is EmptyStatement Empty) && (!isEmptyBodyCommon || Empty.IsFollowedByBlock))
+        {
+            _body.AddWarning(ErrorCreator.EmptyStatementAsBody.CreateOptions(keyword), Empty);
+        }
     }
 
     /* A loop's body, a block of its own, in which "break" and "continue" name the loop, unless a loop inside it is

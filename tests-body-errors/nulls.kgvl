@@ -5,7 +5,7 @@
  *
  *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-body-errors
  *
- * The whole directory gives 619 errors and 73 warnings. Expected from this
+ * The whole directory gives 654 errors and 87 warnings. Expected from this
  * file, 13 errors and 26 warnings:
  *
  *   line 71 EX warning 13   "as" on null cast to string (CS0458)
