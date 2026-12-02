@@ -65,7 +65,8 @@ Compiled datapacks will not have hand-written files, so collision can be ignored
 Since the compiler removes all datapack data once the pack finishes running, there is no need for these generated
 names to be deterministic.
 
-All functions have generated names, even the load and tick functions.
+All functions have generated names, even the load and tick functions, except the
+[admin functions](/spec/runtime.md#admin-functions), which operators type, such as `<namespace>_admin:resume`.
 
 
 ## Object names in code.
@@ -79,7 +80,7 @@ so that an invalid object can use a zero array. The name thus becomes `"0001"`. 
 integer increases by one. When it reaches the integer limit and has to increase again, it increases the next integer by 1 and
 sets this one back to 0. This yields `((32 - 1) * 4)` AKA `124` bits to use for numbers of the object name.
 
-The object names are also sometimes used outside of just objects, such as for function macro argument root compounds.
+The object names are also sometimes used outside of just objects.
 
 
 
@@ -93,4 +94,4 @@ The NBT storage in use use "{project_namespace}:main".
 ## Non-generated names.
 
 In some rarer cases, non-generated names may be used. For example, the main NBT storage's properties used at runtime
-have normal root names, such as `MacroArgs` for macro arguments.
+have normal root names, such as `Stack` for the call stack.

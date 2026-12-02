@@ -10,10 +10,11 @@ using KeigValCompiler.Semantician.Types;
 namespace KeigValCompiler.Generation;
 
 /* Works out the values known when compiling which constants are not: the text components, builders and colours the
- * standard library's builtin text functions make from values known when compiling, as spec/text.md says a component
- * made only of such values is worked out by the compiler and written into the command itself. Constants are as the
- * constant folder worked them out. A value which cannot be worked out, as one read from a variable, gives nothing,
- * for the caller to report.
+ * standard library's builtin text functions make from values known when compiling, and the components interpolated
+ * strings are made into from runs of text, strings and such components, as spec/text.md says a component made only
+ * of such values is worked out by the compiler and written into the command itself. Constants are as the constant
+ * folder worked them out. A value which cannot be worked out, as one read from a variable, gives nothing, for the
+ * caller to report.
  *
  * What a value works out to is a string, an integer, a bool, a TextColorValue, a TextComponentValue, a
  * TextBuilderValue, a list for an array, or null for a value known to be null. A builder made and changed in one
@@ -79,6 +80,9 @@ internal sealed class ValueEvaluator
                     return true;
                 }
                 return false;
+
+            case BoundInterpolatedComponent Interpolated:
+                return TryEvaluateInterpolated(Interpolated, out value);
 
             case BoundArrayCreation Array:
                 List<object?> Elements = new();
@@ -240,6 +244,44 @@ internal sealed class ValueEvaluator
             default:
                 return false;
         }
+    }
+
+    /* An interpolated string made a component part by part: a component with no text and no style of its own,
+     * holding its parts in order, each run of text and each string as plain text, and each value of the type
+     * TextComponent as it is, with its own style. Any other value is put in as its text, which is not worked out
+     * here, and a null, which no command can hold, is a problem. */
+    private bool TryEvaluateInterpolated(BoundInterpolatedComponent interpolated, out object? value)
+    {
+        value = null;
+        List<TextComponentValue> Parts = new();
+        foreach (BoundExpression Part in interpolated.Parts)
+        {
+            if (!TryEvaluate(Part, out object? PartValue))
+            {
+                return false;
+            }
+            bool IsComponent = (Part.Type is DeclaredType PartType)
+                && (PartType.LibraryType == LibraryTypes.TextComponent);
+            switch (PartValue)
+            {
+                case string Text:
+                    Parts.Add(TextComponentValue.PlainText(Text));
+                    break;
+
+                case TextComponentValue Component when IsComponent:
+                    Parts.Add(Component);
+                    break;
+
+                case null:
+                    _problem = _errorCreator.MessageHasNull.CreateOptions();
+                    return false;
+
+                default:
+                    return false;
+            }
+        }
+        value = TextComponentValue.PlainText(string.Empty) with { Parts = Parts.ToArray() };
+        return true;
     }
 
     /* A call to one of the library's builtin text functions, every argument and the receiver worked out. */

@@ -1,0 +1,95 @@
+/* Body binding error test source file, for interpolated strings converted to TextComponent. Every error
+ * in here is deliberate, and was compared with what C# reports for the same code, whose code each
+ * description gives, where C# has the construct. The directory parses cleanly, and the point is that
+ * each mistake is reported once, where it is, without errors which only follow from others. Run the
+ * directory with:
+ *
+ *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-body-errors
+ *
+ * The whole directory gives 619 errors and 73 warnings. Expected from this
+ * file, 22 errors:
+ *
+ *   line 55 EX error 44     a non-constant interpolated string given to overloads taking a string or a component, which takes the component one, returning a bool (CS0029)
+ *   line 56 EX error 44     a constant one given to them, which is a string and takes the string one, returning an int (CS0029)
+ *   line 57 EX error 98     two non-constant ones given to overloads each taking a component for one of them, ambiguous (CS0121)
+ *   line 58 EX error 98     two constant ones given to them, which are strings, ambiguous (CS0121)
+ *   line 59 EX error 44     one cast to a component given to a string (CS0029)
+ *   line 60 EX error 44     one given to a type converting from a component, since making a component of it is no standard conversion (CS0029)
+ *   line 61 EX error 85     one compared with a component, which no operator takes (CS0019)
+ *   line 62 EX error 44     "?:" of one and an int, with no type of its own, given to a component (CS0029)
+ *   line 63 EX error 44     a call returning nothing in one given to a component, as in a string; C# reports its handler's argument (CS1503, or CS0411 when AppendFormatted is only generic)
+ *   line 64 EX error 44     the same in interpolated strings joined by "+" and cast to a component (CS1503, or CS0411 when AppendFormatted is only generic)
+ *   line 65 EX error 28     an unknown name in one given to a component (CS0103)
+ *   line 66 EX error 29     a type in one (CS0119)
+ *   line 67 EX error 30     a namespace in one (CS0118)
+ *   line 75 FN error 17     a constant one as a component parameter's default value, which is a string there (CS1750)
+ *   line 76 FN error 17     constant ones joined by "+" as one (CS1750)
+ *   line 77 FN error 17     a string as one (CS1750)
+ *   line 85 EX error 75     a constant of the component type given a constant interpolated string, which it is made from (CS0134)
+ *   line 86 EX error 66     one given constant interpolated strings joined by "+", in which Roslyn sees no constant (CS0133)
+ *   line 87 EX error 75     one given a constant one cast to a component (CS0134)
+ *   line 91 EX error 75     a constant local of the component type given a constant one (CS0134)
+ *   line 92 EX error 66     one given one which is no constant (CS0133)
+ *   line 93 EX error 66     one given constant ones joined by "+" (CS0133)
+ */
+
+using KGVL.Text;
+
+namespace TextInterpolationErrors;
+
+public class Wrapper
+{
+    public static implicit operator Wrapper(TextComponent component) => null;
+}
+
+public class Components
+{
+    public static int Choose(string text) => 0;
+    public static bool Choose(TextComponent component) => false;
+    public static int Both(TextComponent first, string second) => 0;
+    public static int Both(string first, TextComponent second) => 0;
+    public static void Speak() { }
+
+    public void Run(int whole, bool flag, TextComponent component)
+    {
+        int First = Choose($"{whole}");
+        bool Second = Choose($"constant");
+        int Third = Both($"{whole}", $"{whole}");
+        int Fourth = Both($"a", $"b");
+        string Fifth = (TextComponent)$"{whole}";
+        Wrapper Sixth = $"{whole}";
+        bool Seventh = $"{whole}" == component;
+        TextComponent Eighth = flag ? $"{whole}" : 5;
+        TextComponent Ninth = $"{Speak()}";
+        TextComponent Tenth = (TextComponent)($"{whole}" + $"{Speak()}");
+        TextComponent Eleventh = $"{Missing}";
+        TextComponent Twelfth = $"{Components}";
+        TextComponent Thirteenth = $"{TextInterpolationErrors}";
+    }
+}
+
+public class Defaults
+{
+    public const string Name = "name";
+
+    public void Run(TextComponent first = $"constant",
+        TextComponent second = $"{Name}" + $"b",
+        TextComponent third = "plain")
+    {
+    }
+}
+
+public class Constants
+{
+    public const string Name = "name";
+    public const TextComponent First = $"constant {Name}";
+    public const TextComponent Second = $"a" + $"b";
+    public const TextComponent Third = (TextComponent)$"cast";
+
+    public void Run(int whole)
+    {
+        const TextComponent Fourth = $"constant";
+        const TextComponent Fifth = $"{whole}";
+        const TextComponent Sixth = $"a" + $"{Name}";
+    }
+}

@@ -176,7 +176,9 @@ internal sealed class BodyBinder
     /* The value a constant is given, which has to be known at compile time. Null when it is not, which is
      * reported, or when the value has errors, which have been. As in C#, a constant of a reference type other
      * than string can only be null, which is reported apart when what is converted to it, through every
-     * conversion, is a constant other than null, as Roslyn reports it. */
+     * conversion, is a constant other than null, as Roslyn reports it: an interpolated string made a component is
+     * converted from the string it is, though interpolated strings joined by "+" are no constant there, as Roslyn
+     * sees them. */
     internal ConstantValue? GetConstantInitializerValue(BoundExpression value, string constantName,
         Statement where)
     {
@@ -193,6 +195,10 @@ internal sealed class BodyBinder
         while (Unconverted is BoundConversion Conversion)
         {
             Unconverted = Conversion.Operand;
+        }
+        if (Unconverted is BoundInterpolatedComponent { Interpolated: BoundInterpolatedString Interpolated })
+        {
+            Unconverted = Interpolated;
         }
         if ((Unconverted.ConstantValue is { Kind: not ConstantValueKind.Null }) && (value.Type != null)
             && Resolution.Hierarchy.IsReferenceType(value.Type)

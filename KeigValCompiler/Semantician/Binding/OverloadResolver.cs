@@ -459,13 +459,26 @@ internal sealed class OverloadResolver
         return IsBetterByValue(first, second, arguments);
     }
 
-    /* C#'s better conversion from an expression (§12.6.4.5): to a type it already has, rather than to one it does
-     * not, and failing that, to the better conversion target. */
+    /* C#'s better conversion from an expression (§12.6.4.5), with C# 10's rule for interpolated string handlers
+     * first: for an interpolated string which is not a constant, the conversion making a TextComponent of it part by
+     * part rather than any other; then to a type it already has, rather than to one it does not, and failing that,
+     * to the better conversion target. A constant interpolated string is a string like any other. */
     private bool IsBetterConversion(BoundExpression argument, SemanticType first, SemanticType second)
     {
         if (first.Equals(second))
         {
             return false;
+        }
+        if ((argument.ConstantValue == null) && ConversionClassifier.IsInterpolatedString(argument))
+        {
+            bool IsFirstInterpolated = _conversions.ClassifyImplicit(argument, first).Kind
+                == ConversionKind.InterpolatedString;
+            bool IsSecondInterpolated = _conversions.ClassifyImplicit(argument, second).Kind
+                == ConversionKind.InterpolatedString;
+            if (IsFirstInterpolated != IsSecondInterpolated)
+            {
+                return IsFirstInterpolated;
+            }
         }
         bool IsFirstExact = first.Equals(argument.Type);
         bool IsSecondExact = second.Equals(argument.Type);

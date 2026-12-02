@@ -1,0 +1,34 @@
+/* Interpolated strings made into text components part by part, which the compiler works out and writes into
+ * commands: a component with no text and no style of its own, holding each run of text and each string as plain
+ * text, and each component as it is, with its own style; one with no value, and the empty one, which holds nothing;
+ * one cast to TextComponent; interpolated strings joined by "+", which make one component; one joined with a
+ * component by "+", which holds the parts of both; ones given as a translated text's arguments and appended to a
+ * builder; an interpolated string in another; and text escaped as the game escapes it. A constant interpolated
+ * string given where a string is taken stays a string. */
+
+using KGVL.Server;
+using KGVL.Text;
+
+namespace Interpolation;
+
+public class Program
+{
+    public const string Name = "Steve";
+
+    public static void Main()
+    {
+        MinecraftServer.SendMessage($"Hello {Name}!");
+        MinecraftServer.SendMessage($"{TextComponent.Create("Gold", TextColor.Gold)} and "
+            + $"{TextComponent.Create("bold").WithBold(true)} after");
+        MinecraftServer.SendMessage($"plain");
+        MinecraftServer.SendMessage($"");
+        MinecraftServer.SendActionBar((TextComponent)$"cast {Name}");
+        MinecraftServer.SendMessage(TextComponent.Create("first", TextColor.Aqua) + $" then {Name}");
+        MinecraftServer.SendMessage(TextComponent.CreateTranslatable("chat.type.text", $"{Name}",
+            $"says {TextComponent.CreateKeybind("key.jump")}"));
+        MinecraftServer.SendMessage(TextComponentBuilder.Create("built ").Append($"{Name}").Build());
+        MinecraftServer.SendMessage(TextComponent.Create($"text of {Name}", TextColor.Green));
+        MinecraftServer.SendMessage($"{$"nested {Name}"}");
+        MinecraftServer.SendMessage($"quote \"{Name}\" back\\slash {{braces}}");
+    }
+}

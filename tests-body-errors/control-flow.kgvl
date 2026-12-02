@@ -6,7 +6,7 @@
  *
  *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-body-errors
  *
- * The whole directory gives 597 errors and 73 warnings. Expected from this
+ * The whole directory gives 619 errors and 73 warnings. Expected from this
  * file, 51 errors and 11 warnings:
  *
  *   line 96 EX error 44     an int as an if's condition (CS0029)

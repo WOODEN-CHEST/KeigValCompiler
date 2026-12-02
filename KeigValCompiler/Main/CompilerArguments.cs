@@ -65,7 +65,8 @@ internal class CompilerArguments
             + $"{KGVL.ENTRY_POINT_NAME} which the datapack runs when it is loaded, needed when the code has more "
             + "than one.");
         AddSetting(ProjectSetting.CheckedArithmetic, null, "true|false", "Whether integer arithmetic is checked "
-            + $"by default, as if all code were written inside \"{KGVL.KEYWORD_CHECKED}\".");
+            + $"by default, as if all of the project's code were written inside \"{KGVL.KEYWORD_CHECKED}\"; the "
+            + "standard library's code stays unchecked.");
         AddSetting(ProjectSetting.OptimizationLevel, 'O', "level", "How much the compiler optimizes, from 0, "
             + "nothing, to 2, everything it can.");
         AddSetting(ProjectSetting.SecurityLevel, 'S', "level", "How much the datapack checks for values it does "

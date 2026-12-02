@@ -250,6 +250,12 @@ Bodies follow C#, unless this section says otherwise.
   printed.
 - **No array covariance**: `string[]` does not convert to `object[]`, only to
   `object` and the interfaces `Array<T>` implements.
+- **Interpolated strings** converted to `TextComponent` are made into a
+  component part by part ([`spec/text.md`](../spec/text.md)), as C# 10 converts
+  one to an interpolated string handler, `TextComponent` being the one type
+  with such a conversion: constant or not, interpolated strings joined by `+`
+  as one, and, for one which is not a constant, chosen over a string by
+  overload resolution. Their values are what a string takes.
 - **Blocks** may be written as statements of their own, and keep their locals to
   themselves. A `switch` section's statements run on to the next label, as in C#.
 - A function returning nothing written with `=>` runs its value, which has to be

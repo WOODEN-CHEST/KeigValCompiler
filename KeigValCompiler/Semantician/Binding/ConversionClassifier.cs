@@ -15,8 +15,10 @@ namespace KeigValCompiler.Semantician.Binding;
  * nullable conversions lifted from numeric ones, references, boxing, enums, constants, the literal null and
  * "default", generic parameters, and user-defined conversions with their most specific operator, which follow
  * Roslyn where it differs from the specification, a generic parameter's constraints' static interface operators
- * included, and a "?:" with no type of its own, which converts to what both its values convert to. KGVL has no
- * array covariance, since T[] is the generic class Array<T>, and no variance on generic parameters.
+ * included, a "?:" with no type of its own, which converts to what both its values convert to, and an interpolated
+ * string, which converts to TextComponent part by part, as C# converts one to an interpolated string handler, the
+ * one type KGVL has such a conversion to. KGVL has no array covariance, since T[] is the generic class Array<T>, and
+ * no variance on generic parameters.
  *
  * A conversion involving the error type is never asked for: whoever asks has reported what made it. Nothing
  * converts to or from void, the type of a call to a function returning nothing, but void itself. */
@@ -38,10 +40,26 @@ internal sealed class ConversionClassifier
     }
 
 
+    // Internal static methods.
+    /* Whether a value is an interpolated string as C# converts one to an interpolated string handler: one written,
+     * or interpolated strings joined by "+", brackets around them included, which convert as one. A cast, of one to
+     * string included, makes a value which is no longer one. */
+    internal static bool IsInterpolatedString(BoundExpression value)
+    {
+        ArgumentNullException.ThrowIfNull(value, nameof(value));
+
+        return (value is BoundInterpolatedString)
+            || ((value is BoundBinaryOperator { Method.WellKnown: WellKnownMember.StringConcatenation } Joined)
+                && IsInterpolatedString(Joined.Left) && IsInterpolatedString(Joined.Right));
+    }
+
+
     // Internal methods.
     /* The implicit conversion of a value to a type: a standard one of its type's, one its being a constant
      * allows, or for a value with no type of its own, the one the literal null or "default" has, or a "?:"'s;
-     * failing those, a user-defined one, which may be ambiguous. */
+     * failing those, an interpolated string's to TextComponent, constant or not, as C# converts one to an
+     * interpolated string handler; failing that, a user-defined one, which may be ambiguous. As C#'s handler
+     * conversion, an interpolated string's is no standard conversion, so it comes before no user-defined one. */
     internal Conversion ClassifyImplicit(BoundExpression source, SemanticType target)
     {
         ArgumentNullException.ThrowIfNull(source, nameof(source));
@@ -52,7 +70,15 @@ internal sealed class ConversionClassifier
             return ClassifyConditional(Conditional, target);
         }
         Conversion BuiltIn = ClassifyImplicitBuiltIn(source, target);
-        return BuiltIn.DoesExist ? BuiltIn : ClassifyUserDefined(source, target, false);
+        if (BuiltIn.DoesExist)
+        {
+            return BuiltIn;
+        }
+        if (IsInterpolatedString(source) && NumericTypes.IsLibraryType(target, LibraryTypes.TextComponent))
+        {
+            return Conversion.InterpolatedString;
+        }
+        return ClassifyUserDefined(source, target, false);
     }
 
     /* The conversion only a cast can make, for a value with no implicit one: a built-in explicit conversion,

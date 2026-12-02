@@ -5,7 +5,7 @@
  *
  *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-body-errors
  *
- * The whole directory gives 597 errors and 73 warnings. Expected from this
+ * The whole directory gives 619 errors and 73 warnings. Expected from this
  * file, 16 errors and 16 warnings:
  *
  *   line 56 EX error 80     a string cast to int, with no conversion at all (CS0030)

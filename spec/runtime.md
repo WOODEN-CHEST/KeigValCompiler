@@ -23,7 +23,8 @@ and its description is the project's:
 Then, in the `data` directory, there are 2+ directories: the `minecraft` data directory, and the
 `{project_namespace}_main` directory which is the main module of the generated packs.
 
-Any additional modules may be added if needed.
+Any additional modules may be added if needed. The `{project_namespace}_admin` module holds the
+[admin functions](#admin-functions).
 
 The generated pack omits all data and functionality which the user code does not use. That means that, for example, if the
 user does not use any math functions in their code, the datapack will contain no math function implementations, even if they
@@ -60,6 +61,10 @@ For both load and tick, the 3 functions are like start, execute and stop functio
 the second one executes it, and third one ends it.
 
 The following operation start, middle and end descriptions state that the mcfunction files do, not the KGVL code.
+
+Each of the three functions first checks the main storage's `Stopped` tag. While it holds the identifier of this build
+of the datapack, the datapack has [stopped for good](/spec/exceptions.md), and the function does nothing more. The
+start function removes a `Stopped` tag which another build left.
 
 
 ### Operation start.
@@ -168,6 +173,33 @@ returned. The stopwatches for the `tick` and `load` operations are there for pro
 on the actual, real load and tick functions, not the KGVL abstractions.
 
 
+## Admin functions.
+
+The datapack's admin module, `{project_namespace}_admin`, holds functions for the server's operators to run with
+`/function`, which act on the datapack itself. The compiler writes them for the runtime: they are not functions of the
+KGVL code, which cannot call them, and they have plain names rather than [generated ones](/spec/naming.md), since
+operators type them. Like the rest of the runtime, each is only in the datapack when the datapack has what it acts on,
+so a datapack whose code needs no runtime, such as one whose `Main` only sends a message, has none.
+
+* `status` tells whether the datapack is running, has ended or is stopped, which uncaught exception stopped it, and the
+  identifier of its build.
+* `resume` removes the `Stopped` mark (see [exceptions](/spec/exceptions.md)) and starts the datapack at the next tick,
+  by scheduling the load operation's three functions in their order. A scheduled function runs as a top-level
+  execution of its own, as a function of the load tag does, so no datapack has to be reloaded.
+* `stop` asks the program to stop, as Ctrl+C asks a console program. The program is told by an event it can handle,
+  as C#'s `Console.CancelKeyPress` lets a console program handle Ctrl+C, and when it does not handle it, it stops as
+  with `kill`.
+* `kill` ends the program at once, whatever it is doing: none of its code runs after that, its scheduled functions are
+  cleared, and the runtime's shutdown code removes its data.
+* `uninstall` removes everything the datapack keeps in the world, its `Stopped` mark included, so that its files can be
+  deleted leaving nothing behind.
+
+`stop` and `kill` leave the `Stopped` mark, so the datapack stays stopped through reloads until `resume`.
+
+`status` answers the operator who ran it with `tellraw`, and returns a number for the state, which the server's console
+shows. The other functions also `say` what they did, which every player and the server's log see.
+
+
 ## Entire datapack end.
 
 When the whole datapack ends (Main function exits), all created scoreboard objectives are removed,
@@ -176,21 +208,14 @@ The datapack running boolean scoreboard is cleared at the very end.
 
 ## Macro arguments.
 
-Macro arguments for a function call are kept under the main storage's `MacroArgs` tag.
-Under this tag, there are the `Const`, `Dynamic` and `DynamicObjectNumber` tags. Under the const and dynamic tags,
-there are [object name](/spec/naming.md) keyed compounds, each being a compound which contains the macro arguments for a function call.
+A macro function reads its macro arguments from the compound holding its NBT parameters (see
+[function arguments](#function-arguments)): its frame on the stack, as in `function ... with storage <namespace>:main
+Stack[-1]`, when a call can lead back to it, and its place in the main storage otherwise. A value its commands need as
+text, such as a score, is copied there under its macro argument's name before the call.
 
 The macro arguments themselves get names like scoreboard objectives (such as `C39Db`). To avoid issues, each function gets unique
 names for their macro arguments, even if the macro argument compounds aren't shared. This means that if the name `a` is used
 in a macro argument, no other function may use that name again.
-
-The `DynamicObjectNumber` is an [object number](/spec/naming.md). It's the object name for the dynamic object keys.
-
-The difference is that the `Const` compound stored arguments for call sites without any detected recursion. This allows to save
-performance by hardcoding the argument path and not generating it. Functions which have recursion detected, or cannot be assured
-to not be recursive, use the `Dynamic` compound, which gets a argument number for each function call.
-
-Both constant and dynamic arg compounds for each function call are removed with the `data remove` command once the function has ended.
 
 
 ## Scoreboard holders.
@@ -312,4 +337,16 @@ are embedded into the tag's value. Structs are also passed by value, just as in 
 
 
 ## Function arguments.
-Function arguments, when passed like objects, are placed together with macro arguments.
+Arguments of the kinds kept in scores are passed in scores, as [control flow](/spec/control_flow.md#function-calls)
+describes. A `long`, a `ulong` and a `decimal` are each two ints, and so two scores.
+
+Values which scores cannot hold, such as strings, floats, structs, text components and references to objects, are kept
+in NBT, and are never made into objects to be passed. A function which no call can lead back to keeps its NBT
+parameters and local variables at a place of its own in the main storage, under a generated name. A function which a
+call can lead back to keeps them in its own frame on the [stack](/spec/control_flow.md#recursion): the caller pushes
+the frame with the arguments in it, and the frame is removed when the call returns, so these values need no saving
+around calls. Each argument is copied in with `data modify ... set from`: a struct whole, since it is passed by value,
+and an object as its reference.
+
+A result which is not one score, such as a string or a `long`, is given back in a [register](#registers), which the
+caller copies right after the call.

@@ -33,8 +33,9 @@ every mandatory setting.
                                                    // more than one.
 
     "checked_arithmetic": false, // Whether integer arithmetic is checked by default, throwing OverflowException when a result
-                                 // does not fit, as if all code were inside "checked". Code inside "unchecked" still wraps
-                                 // around. See spec/integers.md. Optional, defaults to false.
+                                 // does not fit, as if all of the project's code were inside "checked". Code inside
+                                 // "unchecked" still wraps around, and the standard library's code stays unchecked.
+                                 // See spec/integers.md. Optional, defaults to false.
 
     "optimization_level": 1, // The optimization level of the compiler, from 0 to 2. See spec/arguments.md.
                              // Optional, defaults to 1.

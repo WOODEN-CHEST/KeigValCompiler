@@ -6,7 +6,7 @@
  *
  *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-body-errors
  *
- * The whole directory gives 597 errors and 73 warnings. Expected from this
+ * The whole directory gives 619 errors and 73 warnings. Expected from this
  * file, 132 errors and 2 warnings:
  *
  *   line 165 EX error 43    an instance function called in an instance field's starting value (CS0236)

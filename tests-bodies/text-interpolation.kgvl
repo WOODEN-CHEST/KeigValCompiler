@@ -1,0 +1,79 @@
+/* Interpolated strings converted to the standard library's TextComponent, which the resolution stage has to accept,
+ * since C# accepts the same code with TextComponent an interpolated string handler appending a value of any type,
+ * and one of object. Converted to a TextComponent, an interpolated string is made one part by part, constant or not,
+ * wherever a value converts implicitly: a local's, a field's and a property's starting value, a value given to a
+ * variable or returned, an argument, an element of a "params" array, a cast, a value of "?:" whose other value is a
+ * component, the right value of "??" and "??=", and an operand of a component's "+", compound assignment included.
+ * Interpolated strings joined by "+" are made one, brackets around them included. A value substituted may be
+ * anything a string takes, a component among them, and one without a type of its own taking object, as in a string.
+ * Choosing between overloads, a component is better than a string or object for an interpolated string which is not
+ * a constant, and a constant one is the string it is, which a component is a better target than object for; each
+ * choice is checked by the type of what the chosen function returns. An interpolated string stays a string where one
+ * is taken, or a type it converts to: a "?:" of two of them, which converts to a component as a string does, the
+ * left value of "??", and a value of object. */
+
+using KGVL.Server;
+using KGVL.Text;
+
+namespace TextInterpolation;
+
+public class Holder
+{
+    public const string Name = "name";
+
+    public TextComponent Field = $"field {Name}";
+    public TextComponent Property { get; } = $"property {Name}";
+    public static TextComponent Expression => $"expression {Name}";
+
+    public static int Choose(string text) => 0;
+    public static bool Choose(TextComponent component) => false;
+    public static int Prefer(object value) => 0;
+    public static bool Prefer(TextComponent component) => false;
+    public static int Spread(params TextComponent[] components) => 0;
+
+    public TextComponent Return(int whole)
+    {
+        return $"Fib({whole})";
+    }
+
+    public void Convert(int whole, string text, bool flag, TextComponent component, TextComponent maybe,
+        object thing)
+    {
+        TextComponent First = $"Fib({whole}) = {text}";
+        TextComponent Second = $"{component} keeps its style, and {thing} and {flag} are text";
+        TextComponent Third = $"constant {Name}";
+        TextComponent Fourth = $"";
+        TextComponent Fifth = $"{null}{default}{(flag ? 1 : null)}{whole = 5}";
+        TextComponent Sixth = $"{$"inner {whole}"}";
+        First = $"again {whole}";
+        object Seventh = (TextComponent)$"cast {whole}";
+        TextComponent Eighth = flag ? $"{whole}" : component;
+        TextComponent Ninth = flag ? component : $"{whole}";
+        TextComponent Tenth = flag ? $"{whole}" : $"{text}";
+        TextComponent Eleventh = maybe ?? $"{whole}";
+        TextComponent Twelfth = $"{whole}" ?? component;
+        maybe ??= $"{whole}";
+        TextComponent Thirteenth = $"{whole}" + component;
+        TextComponent Fourteenth = component + $"{whole}";
+        component += $"{whole}";
+        TextComponent Fifteenth = $"a{whole}" + $"b{text}" + $"c";
+        TextComponent Sixteenth = ($"a{whole}" + $"b") + $"{component}" + component;
+        TextComponent Seventeenth = (TextComponent)($"a" + $"b");
+        string Eighteenth = $"{whole}";
+        object Nineteenth = $"{whole}";
+        MinecraftServer.SendMessage($"Fib({whole}) = {text}");
+        MinecraftServer.SendActionBar(TextComponent.CreateTranslatable("key", $"{whole}", $"{component}"));
+    }
+
+    public void Choices(int whole)
+    {
+        bool First = Choose($"{whole}");
+        int Second = Choose($"constant {Name}");
+        bool Third = Prefer($"{whole}");
+        bool Fourth = Prefer($"constant");
+        bool Fifth = Choose($"a" + $"{whole}");
+        int Sixth = Choose($"a" + $"b");
+        int Seventh = Spread($"{whole}", $"b");
+        int Eighth = Choose((string)$"{whole}");
+    }
+}

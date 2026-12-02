@@ -1,0 +1,37 @@
+/* Messages made of interpolated strings which the compiler does not write into commands. A value other than a
+ * string or a component is put in as its text, which the compiler does not work out, so the message is not known,
+ * and so is a component given as a value of another type; a null, which no command can hold, and a part which is
+ * itself a message no command can hold, are reported as what is wrong with them. A message of known parts, and a
+ * string given as an object, report nothing.
+ * Expected output, 8 errors:
+ *
+ *   line 27 GN error 3     an int put in as its text
+ *   line 28 GN error 3     a bool put in as its text
+ *   line 29 GN error 3     a colour put in as its text
+ *   line 30 GN error 3     a component given as an object, put in as its text
+ *   line 31 GN error 6     a null string
+ *   line 32 GN error 6     a null alone, which has no type of its own
+ *   line 33 GN error 6     a null component
+ *   line 34 GN error 5     a component of a colour out of range, after known parts
+ */
+
+using KGVL.Server;
+using KGVL.Text;
+
+namespace Interpolated;
+
+public class Program
+{
+    public static void Main()
+    {
+        MinecraftServer.SendMessage($"{5}");
+        MinecraftServer.SendMessage($"{true}");
+        MinecraftServer.SendMessage($"{TextColor.Gold}");
+        MinecraftServer.SendMessage($"{(object)TextComponent.Create("c")}");
+        MinecraftServer.SendMessage($"{(string)null}");
+        MinecraftServer.SendMessage($"{null}");
+        MinecraftServer.SendMessage($"a {(TextComponent)null}");
+        MinecraftServer.SendMessage($"a {"b"} {TextComponent.Create("c", TextColor.Create(0, 256, 0))}");
+        MinecraftServer.SendMessage($"known {"parts"} and {(object)"text"}");
+    }
+}

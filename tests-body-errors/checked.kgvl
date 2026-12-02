@@ -7,7 +7,7 @@
  *
  *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-body-errors
  *
- * The whole directory gives 597 errors and 73 warnings. Expected from this
+ * The whole directory gives 619 errors and 73 warnings. Expected from this
  * file, 66 errors and 1 warnings:
  *
  *   line 88 EX error 89     an enum constant's value overflowing int (CS0220)

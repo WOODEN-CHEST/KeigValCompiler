@@ -172,8 +172,9 @@ internal sealed class ExpressionBinder
      * value boxed, would be converted when the code runs, so a parameter of a reference type other than string
      * takes neither, and a Nullable's default value wraps no value of a structure. Each mistake is reported at the
      * value, in that order. A "?:" with no type of its own, which converts as a whole, is the value it chooses
-     * (GetConstantChoice). Null when there is a mistake, or when the value has one of its own, which has been
-     * reported. */
+     * (GetConstantChoice), and an interpolated string is the string it makes, which converts to TextComponent only by
+     * its user-defined conversion, as Roslyn has it. Null when there is a mistake, or when the value has one of its
+     * own, which has been reported. */
     internal BoundExpression? BindDefaultValue(FunctionParameter parameter)
     {
         ArgumentNullException.ThrowIfNull(parameter, nameof(parameter));
@@ -196,7 +197,9 @@ internal sealed class ExpressionBinder
             return null;
         }
 
-        Conversion Implicit = _body.Context.Conversions.ClassifyImplicit(Value, Type);
+        BoundExpression Source = ConversionClassifier.IsInterpolatedString(Value)
+            ? new BoundDefault(Syntax, Value.Type, null) : Value;
+        Conversion Implicit = _body.Context.Conversions.ClassifyImplicit(Source, Type);
         SemanticType? Underlying = _body.Context.Conversions.GetNullableUnderlying(Type);
         ErrorCreateOptions? Error = null;
         if (!Implicit.DoesExist || (Implicit.Kind == ConversionKind.ImplicitUserDefined))
@@ -259,7 +262,8 @@ internal sealed class ExpressionBinder
      * conversion which does not exist is reported, as C# reports it: a constant which does not fit, a
      * conversion which needs a cast, null where it cannot be, and a user-defined conversion with no best
      * operator. The value is still given the type then, so that nothing using it reports the mistake again. A
-     * value or a type which has errors is left as it is. */
+     * value or a type which has errors is left as it is. An interpolated string converted to a TextComponent is
+     * made one part by part (BoundInterpolatedComponent). */
     internal BoundExpression Convert(BoundExpression value, SemanticType target, Statement syntax)
     {
         ArgumentNullException.ThrowIfNull(value, nameof(value));
@@ -294,6 +298,10 @@ internal sealed class ExpressionBinder
         if (Implicit.Kind == ConversionKind.DefaultLiteral)
         {
             return new BoundDefault(syntax, target, GetDefaultConstant(target));
+        }
+        if (Implicit.Kind == ConversionKind.InterpolatedString)
+        {
+            return new BoundInterpolatedComponent(syntax, value, target);
         }
 
         ConstantValue? Constant = ConstantFolder.FoldImplicitConversion(value.ConstantValue, Implicit, target);
@@ -744,7 +752,9 @@ internal sealed class ExpressionBinder
     /* "(T)value", converted as C# casts it: by its implicit conversion when it has one, otherwise by an explicit
      * one, either of which may be user-defined. A cast which no conversion makes is reported as C# reports it,
      * and so is a constant cast to a numeric type or an enum it does not fit (FoldCast). A "?:" with no type of its
-     * own is given the type, as C# gives it since version 9, each of its values converted to it implicitly. */
+     * own is given the type, as C# gives it since version 9, each of its values converted to it implicitly, and an
+     * interpolated string cast to TextComponent is made one part by part, as C# makes an interpolated string handler
+     * of one cast to the handler's type. */
     private BoundExpression BindCast(CastStatement syntax)
     {
         SemanticType Target = _body.ReadType(syntax.TargetCastType, syntax);
@@ -773,6 +783,11 @@ internal sealed class ExpressionBinder
         if (Implicit.Kind == ConversionKind.DefaultLiteral)
         {
             return new BoundDefault(syntax, Target, GetDefaultConstant(Target));
+        }
+        if (Implicit.Kind == ConversionKind.InterpolatedString)
+        {
+            return new BoundConversion(syntax, new BoundInterpolatedComponent(syntax, Value, Target),
+                Conversion.Identity, Target, true, _body.OverflowContext, null);
         }
         if (Implicit.DoesExist)
         {
@@ -1671,7 +1686,8 @@ internal sealed class ExpressionBinder
      * own unless it is the literal null, and the type is, in order, a Nullable left value's value type when the
      * right value converts to it, the left value's type when the right value converts to it, or the right value's
      * type when the left value, or a Nullable's value, converts to it, which is all the literal null can give. The
-     * right value may be a throw, which gives the first two. */
+     * right value may be a throw, which gives the first two. An interpolated string on the left converts as a string
+     * does, never part by part, as C# makes it a string before it looks at the right value. */
     private BoundExpression BindNullCoalescing(BinaryOperatorStatement syntax)
     {
         BoundExpression Left = BindValue(syntax.Left);
@@ -1695,7 +1711,8 @@ internal sealed class ExpressionBinder
             return new BoundBadExpression(syntax, Left, Right);
         }
 
-        BoundExpression NonNullLeft = (Underlying != null) ? new BoundDefault(syntax, Underlying, null) : Left;
+        BoundExpression NonNullLeft = (Underlying != null) ? new BoundDefault(syntax, Underlying, null)
+            : (ConversionClassifier.IsInterpolatedString(Left) ? new BoundDefault(syntax, LeftType, null) : Left);
         SemanticType? Type = null;
         if ((Underlying != null) && IsImplicitlyConvertible(Right, Underlying))
         {
@@ -1725,7 +1742,8 @@ internal sealed class ExpressionBinder
 
     /* $"a{b}c", as C# binds it: a value substituted may be any value, which the code turns into text, one without a
      * type of its own taking object, as it would in C#; the whole is a string, and a constant when each value
-     * substituted is a constant string other than null, as in C# since version 10, which Roslyn's checks show. */
+     * substituted is a constant string other than null, as in C# since version 10, which Roslyn's checks show.
+     * Converted to a TextComponent, it is made one part by part instead (BoundInterpolatedComponent). */
     private BoundExpression BindInterpolatedString(InterpolatedStringStatement syntax)
     {
         SemanticType String = _body.GetLibraryType(LibraryTypes.String);

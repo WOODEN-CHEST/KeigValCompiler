@@ -59,7 +59,8 @@ internal static class LibraryTypes
     internal static LibraryType DataPackEntryArgs { get; } =
         new(NAMESPACE_SERVER_PACK, "DataPackEntryArgs", null);
 
-    /* Text, and the server it is sent through, which the compiler stores and works on itself. */
+    /* Text, and the server it is sent through, which the compiler stores and works on itself. An interpolated string
+     * converts to TextComponent part by part, as C# converts one to an interpolated string handler. */
     internal static LibraryType TextColor { get; } = new(NAMESPACE_TEXT, "TextColor", null);
     internal static LibraryType TextComponent { get; } = new(NAMESPACE_TEXT, "TextComponent", null);
     internal static LibraryType TextComponentBuilder { get; } = new(NAMESPACE_TEXT, "TextComponentBuilder", null);

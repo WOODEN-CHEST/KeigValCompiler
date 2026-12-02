@@ -140,10 +140,21 @@ unlike in C#'s compiler. The binding:
   loop's node and the `break` and `continue` statements naming it share its `LoopLabel`, made before its body is
   bound; outside every loop, a jump is a `BoundBadStatement`. As C# binds them, `checked(e)` and `unchecked(e)`
   are e itself, a variable given a value or passed by reference included, and `checked { ... }` is a `BoundBlock`.
+  An interpolated string is a `BoundInterpolatedString`, a string; converted to `TextComponent`, it is a
+  `BoundInterpolatedComponent` instead, never a constant, holding the same parts in order, each run of text as a
+  string literal and each value as bound, and the string it was made from (`Interpolated`). Its values are bound as
+  in a string, one with no type of its own converted to object, as C# binds them for a handler which also takes
+  object.
 - `ConversionClassifier`: C#'s conversions, with the library's builtin conversion operators standing for C#'s
-  predefined ones.
+  predefined ones. `ConversionKind.InterpolatedString` is C#'s interpolated string handler conversion, with
+  `TextComponent` the one type it goes to: an interpolated string, constant or not, or interpolated strings joined by
+  `+` (`ConversionClassifier.IsInterpolatedString`), converts to `TextComponent` by it before any user-defined
+  conversion, wherever an implicit conversion is made, casts included. As in C#, it is no standard conversion, and
+  where Roslyn gives an interpolated string its type first, the left value of `??` and a parameter's default value,
+  it converts as the string it is.
 - `OperatorResolver` and `OverloadResolver`: the operator a unary or binary operator runs, and the choice among
-  operators and among functions, with C#'s tie-breakers.
+  operators and among functions, with C#'s tie-breakers. As in C# 10, for an interpolated string which is not a
+  constant, the conversion to `TextComponent` is better than any other; a constant one is a string like any other.
 - `ConstantFolder`: constants through conversions and operators, integers as C# folds them, checked unless written
   inside `unchecked`, where they wrap around, and decimals as the datapack computes them.
 
@@ -201,9 +212,12 @@ After resolution, `Compiler.GenerateDataPack` makes the datapack:
   line, and nothing is dropped. So is what C# runs before `Main`, initializing the type holding it: its static
   constructor, and the starting values of its static fields and properties which are not constants.
 - `ValueEvaluator` works out the values known when compiling which constants are not: text components, builders and
-  colours the library's builtin text functions make from known values (`PackFunction.Intrinsic`). A message made of
-  known values which no command can hold, a colour's amount out of range or a null where text is needed, has a GN
-  message saying so, rather than the one for a message not known.
+  colours the library's builtin text functions make from known values (`PackFunction.Intrinsic`), and the component
+  an interpolated string is made into when each of its parts is a run of text, a known string or a known value of
+  the type `TextComponent`, which holds them as its parts, with no text and no style of its own. Any other value in
+  one, put in as its text, is not worked out. A message made of known values which no command can hold, a colour's
+  amount out of range or a null where text is needed, an interpolated string's included, has a GN message saying so,
+  rather than the one for a message not known.
 - `DatapackWriter` names the functions through `DatapackNames`, the name providers of `spec/naming.md`, and writes
   the files of `spec/runtime.md`, emptying a directory it wrote before, `kgvl-build.json` last, and refusing one it
   did not, and one which is or holds the project's or the library's directory, symbolic links followed one at a

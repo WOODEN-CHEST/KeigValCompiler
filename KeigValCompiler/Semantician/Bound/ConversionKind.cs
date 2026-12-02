@@ -38,6 +38,10 @@ internal enum ConversionKind
      * version 9. */
     ConditionalExpression,
 
+    /* An interpolated string, or interpolated strings joined by "+", to TextComponent, which makes a component of
+     * it part by part, as C# makes an interpolated string handler of one since version 10. */
+    InterpolatedString,
+
     ImplicitReference,
     ExplicitReference,
     Boxing,
