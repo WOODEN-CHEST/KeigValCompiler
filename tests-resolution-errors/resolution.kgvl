@@ -2,7 +2,7 @@
  * resolution runs at all, and the point is that resolution reports each mistake once, where it is,
  * without errors which only follow from others. Run it with:
  *
- *     dotnet run --project KeigValCompiler -- <repository root>/tests-resolution-errors
+ *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-resolution-errors
  *
  * Expected output, 9 errors:
  *

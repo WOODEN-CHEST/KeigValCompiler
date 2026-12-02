@@ -54,9 +54,14 @@ must report what its header lists. `tests-declaration-errors/` is a second
 error fixture for the resolver, for its checks of declarations, with each file's
 header listing what that file reports. `tests-bodies/` and `tests-body-errors/`
 are the pair for function bodies, each error compared with what C# reports. Those fixtures are compiled with
-`--check-only`, as they have no settings. `tests-projects/` holds whole projects: one with an `expected` directory
-has to compile into exactly the datapack that directory holds, file by file, and one without has to report what
-its files' headers list.
+`--check-only`, as they have no settings. `tests-projects/` holds whole projects, each compiled from a copy made in a
+temporary directory, at `tests-projects/<project>` there, so that nothing is written into the repository. A project
+has to report what the headers of its `.kgvl` files and its `kgvl-project.json` list, and nothing else; an entry with
+no line, as `PJ error 16`, lists a message with no place. One with an `expected` directory also has to compile into
+exactly the datapack that directory holds, file by file, written into `build/`, which may already hold what an older
+build left there, and one whose headers list an error has to leave every file as it was. A project's `arguments.txt`
+gives more command-line arguments, one a line; the compiler runs with the copy as its working directory, so a
+relative path among them stays in the copy (an absolute one would not).
 
 `KeigValCompilerTest` runs them all: it compiles each fixture directory in
 process and compares every message, by line, category and code, with what the

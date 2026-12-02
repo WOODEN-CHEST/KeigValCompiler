@@ -6,6 +6,9 @@ namespace KGVL.Text;
 public builtin sealed class TextComponentBuilder
 {
     // Methods.
+    /* A builder starting from the empty component, TextComponent.Empty. */
+    public static builtin TextComponentBuilder Create();
+
     /* A builder starting from plain text. */
     public static builtin TextComponentBuilder Create(string text);
 

@@ -1,7 +1,6 @@
 using KeigValCompiler.Error;
 using KeigValCompiler.Main;
 using KeigValCompiler.Main.Commandline;
-using KeigValCompiler.Main.Project;
 using KeigValCompiler.Semantician;
 using KeigValCompiler.Semantician.Resolver;
 using KeigValCompiler.Source;
@@ -48,21 +47,22 @@ internal static class TestCompilation
         return Messages;
     }
 
-    /* Every message of each stage of a whole compilation of a project, its datapack written into the output
-     * directory given, as "dotnet run" would have printed them. */
+    /* Every message of a whole compilation of a project, as "dotnet run" would have printed them, given the
+     * project's directory, the library's, and the arguments after them: the command line's own when it does not
+     * parse, as the compiler then stops, and each stage's otherwise. */
     internal static List<CompilerMessage> CompileProject(string projectDirectory,
         string libraryDirectory,
-        string outputDirectory)
+        IEnumerable<string> arguments)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory, nameof(projectDirectory));
         ArgumentNullException.ThrowIfNull(libraryDirectory, nameof(libraryDirectory));
-        ArgumentNullException.ThrowIfNull(outputDirectory, nameof(outputDirectory));
+        ArgumentNullException.ThrowIfNull(arguments, nameof(arguments));
 
         ErrorRepository ErrorCreator = new();
         CompilerArguments Arguments = new();
         CompilerMessageCollection CommandlineMessages = new();
-        string[] CommandLine = new[] { projectDirectory, Arguments.Library.DisplayName, libraryDirectory,
-            Arguments.Settings[ProjectSetting.OutputDirectory].DisplayName, outputDirectory };
+        List<string> CommandLine = new() { projectDirectory, Arguments.Library.DisplayName, libraryDirectory };
+        CommandLine.AddRange(arguments);
 
         CommandlineParsingContext ParsingContext = new()
         {
@@ -70,11 +70,10 @@ internal static class TestCompilation
             Messages = CommandlineMessages
         };
         CommandlineParseResult ParseResult = new CommandlineParser(Arguments.Repository, ParsingContext)
-            .Parse(CommandLine);
+            .Parse(CommandLine.ToArray());
         if (CommandlineMessages.HasErrors)
         {
-            throw new InvalidOperationException("The command line the tests built did not parse: "
-                + string.Join(" ", CommandlineMessages.Select(message => message.ToString())));
+            return CommandlineMessages.ToList();
         }
 
         List<CompilerMessage> Messages = new();

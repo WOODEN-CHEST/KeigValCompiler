@@ -91,9 +91,10 @@ internal enum IntrinsicOperation
     HasValue,
     GetValue,
 
-    /* Text components and their builders: making one of plain text, or of another kind, from a string, or by
-     * joining two; changing a style, or the fallback text, which a component's With functions do on a copy and a
-     * builder's Set functions on itself; appending a part; and turning one into the other. */
+    /* Text components and their builders: making an empty one, one of plain text, or of another kind, from a
+     * string, or by joining two; changing a style, or the fallback text, which a component's With functions do on a
+     * copy and a builder's Set functions on itself; appending a part; and turning one into the other. */
+    TextCreateEmpty,
     TextCreate,
     TextCreateTranslatable,
     TextCreateKeybind,

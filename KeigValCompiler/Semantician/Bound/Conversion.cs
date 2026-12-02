@@ -17,6 +17,7 @@ internal sealed class Conversion
     internal static Conversion ExplicitEnumeration { get; } = new(ConversionKind.ExplicitEnumeration);
     internal static Conversion NullLiteral { get; } = new(ConversionKind.NullLiteral);
     internal static Conversion DefaultLiteral { get; } = new(ConversionKind.DefaultLiteral);
+    internal static Conversion ConditionalExpression { get; } = new(ConversionKind.ConditionalExpression);
     internal static Conversion ImplicitReference { get; } = new(ConversionKind.ImplicitReference);
     internal static Conversion ExplicitReference { get; } = new(ConversionKind.ExplicitReference);
     internal static Conversion Boxing { get; } = new(ConversionKind.Boxing);
@@ -55,8 +56,8 @@ internal sealed class Conversion
     internal bool DoesExist => Kind != ConversionKind.None;
     internal bool IsImplicit => Kind is ConversionKind.Identity or ConversionKind.ImplicitNumeric
         or ConversionKind.ImplicitConstant or ConversionKind.ImplicitEnumeration or ConversionKind.ImplicitNullable
-        or ConversionKind.NullLiteral or ConversionKind.DefaultLiteral or ConversionKind.ImplicitReference
-        or ConversionKind.Boxing or ConversionKind.ImplicitUserDefined;
+        or ConversionKind.NullLiteral or ConversionKind.DefaultLiteral or ConversionKind.ConditionalExpression
+        or ConversionKind.ImplicitReference or ConversionKind.Boxing or ConversionKind.ImplicitUserDefined;
     internal bool IsExplicit => DoesExist && !IsImplicit;
     internal bool IsUserDefined => Kind is ConversionKind.ImplicitUserDefined
         or ConversionKind.ExplicitUserDefined;

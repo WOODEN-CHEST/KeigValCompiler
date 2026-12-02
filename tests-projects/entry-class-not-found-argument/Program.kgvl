@@ -1,0 +1,18 @@
+/* "--main-class", in arguments.txt, names a class the code does not declare, over the file's "main_class", which
+ * names the right one. Given on the command line, it is reported with no place.
+ * Expected output, 1 error:
+ *
+ *   PJ error 19    no class "Nope.Program"
+ */
+
+using KGVL.Server;
+
+namespace Argument;
+
+public class Program
+{
+    public static void Main()
+    {
+        MinecraftServer.SendMessage("Never sent");
+    }
+}

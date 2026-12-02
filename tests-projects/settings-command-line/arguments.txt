@@ -1,0 +1,11 @@
+--name
+a:b
+--version
+1..2
+--checked-arithmetic
+yes
+-O
+99999999999
+-S
+1.5
+--output-directory=

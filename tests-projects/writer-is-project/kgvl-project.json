@@ -1,0 +1,6 @@
+{
+    // The datapack's directory, "../writer-is-project", is the project's own, which holds a kgvl-build.json.
+    "name": "writer-is-project",
+    "namespace": "is",
+    "output_directory": ".."
+}

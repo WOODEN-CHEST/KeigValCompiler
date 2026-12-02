@@ -1,0 +1,13 @@
+/* A project whose file gives a description, which the command line empties: the datapack has none. */
+
+using KGVL.Server;
+
+namespace Empty;
+
+public class Program
+{
+    public static void Main()
+    {
+        MinecraftServer.SendMessage("No description");
+    }
+}

@@ -4,13 +4,17 @@
  * "base"; protected functions of the code's own type through a value of it; overloads chosen by the better
  * conversion, a string over object for null, an int over a decimal, a function of the most derived type over a
  * better one of its base, and C#'s tie-breakers: one using no default value, one taking by value what the other
- * takes "in", one in its normal form, and one of more specific parameter types; default values of constants,
- * enums, null and Nullables filled in; named arguments in any order, and one in its own position followed by one
- * without a name, named ones passed "ref" and "out" too; "params" parameters given an array, null, no value or
- * several; "ref", "out" and "in", "in" given a value too; a generic function given its type arguments; an
- * override's own parameter names; "?." calls, one returning nothing as a statement; a call on a literal; a name
- * which is both a value and its own type before static and instance calls, the call choosing when both are found;
- * and a function returning nothing written with "=>" running a call whose value it drops. */
+ * takes "in", one in its normal form, and one of more specific parameter types; Roslyn's rules where the
+ * conversions do not decide, or each is better for an argument: one filling as many parameters as there are
+ * arguments, one in its normal form, and one taking by value what the other takes "in"; default values of
+ * constants, enums, null and Nullables filled in, those written with a cast or as "default" of a type for Nullable
+ * parameters, and an enum's constant of a generic class's for one of its instantiations; named arguments in any
+ * order, and one in its own position followed by one without a name, named ones passed "ref" and "out" too;
+ * "params" parameters given an array, null, no value or several; "ref", "out" and "in", "in" given a value too; a
+ * generic function given its type arguments; an override's own parameter names, through a value of its class and
+ * of a generic parameter constrained to it; "?." calls, one returning nothing as a statement; a call on a literal;
+ * a name which is both a value and its own type before static and instance calls, the call choosing when both are
+ * found; and a function returning nothing written with "=>" running a call whose value it drops. */
 
 namespace Calls;
 
@@ -26,6 +30,7 @@ public class Animal
     public virtual string Speak() => "...";
     public virtual string Greet(string greeting) => greeting;
     public Animal Self() => this;
+    public void Feed() { }
     protected int Guarded() => 1;
 }
 
@@ -96,7 +101,7 @@ public class Tests
 {
     public int Field = Helper.Twice(2);
 
-    public void Run(Animal animal, Dog dog, IShape shape, Derived derived, Box<int> box, short small)
+    public void Run(Animal animal, Dog dog, IShape shape, Derived derived, Box<int> box, short small, int[] numbers)
     {
         int a = Helper.Add(Helper.Twice(1), 2);
         string b = animal.Speak();
@@ -137,9 +142,77 @@ public class Tests
         int ag = Helper.Twice(Field);
         Helper.Swap(b: ref x, a: ref y);
         Helper.Get(a: out x);
+        animal?.Feed();
+        int ah = Helper.Many(1, numbers);
     }
 
     public void Statement() => Helper.Twice(3);
     public int Expression() => Helper.Twice(3);
     public static int StaticCaller() => Helper.Twice(Helper.Add(1, 2));
+}
+
+public interface IFirst { }
+
+public interface ISecond { }
+
+public class Both : IFirst, ISecond { }
+
+public class Gate<T>
+{
+    public int Put(T a, int b = 0) => 0;
+    public string Put(int a, string c = "") => "";
+}
+
+public class Talker
+{
+    public virtual string Greet(string greeting, int times = 1) => greeting;
+}
+
+public class LoudTalker : Talker
+{
+    public override string Greet(string salute, int count = 2) => salute;
+}
+
+public enum Level { Low, High }
+
+public class Holder<T>
+{
+    public enum Kind { First, Second }
+
+    public static int Pick(Kind? kind = Kind.Second) => 1;
+}
+
+public class Resolution
+{
+    public static int Gated(IFirst a, int b = 0) => 0;
+    public static string Gated(ISecond a) => "";
+    public static int ByValue(IFirst a, in int b) => 0;
+    public static string ByValue(ISecond a, int b) => "";
+    public static int Filled(long a, int b, int c = 0) => 0;
+    public static string Filled(int a, long b) => "";
+    public static int Conflicting(long a, int b) => 0;
+    public static string Conflicting(int a, in long b) => "";
+    public static int Expanded(int a, params int[] rest) => 0;
+    public static string Expanded(int a, int b = 0, params int[] rest) => "";
+    public static int Casts(Level? level = (Level)1, int? whole = (int)5L, char? letter = (char)65) => 0;
+    public static int Typed(int? whole = default(int), bool? truth = (bool)default, decimal? cut = (int)5.7) => 0;
+    public static int Alone(int a) => a;
+
+    public static string Through<T>(T talker) where T : LoudTalker
+        => talker.Greet(salute: "hi") + talker.Greet("hi", count: 3);
+
+    public static string Deeper<T, U>(T talker) where T : U where U : LoudTalker => talker.Greet(salute: "hi");
+
+    public void Run(Both both, Gate<int> gate)
+    {
+        string a = Gated(both);
+        string b = ByValue(both, 1);
+        string c = gate.Put(1);
+        string d = Filled(1, 1);
+        int e = Conflicting(1, 1);
+        int f = Expanded(1);
+        string g = Expanded(1, 2);
+        int h = Casts() + Typed() + Holder<int>.Pick() + Holder<string>.Pick();
+        int i = Alone(2);
+    }
 }

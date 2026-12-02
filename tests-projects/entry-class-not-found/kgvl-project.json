@@ -1,0 +1,10 @@
+/* "main_class" names a class the code does not declare, reported at its line in this file.
+ * Expected output, 1 error:
+ *
+ *   line 9 PJ error 19     no class "Nope.Program"
+ */
+{
+    "name": "notfound",
+    "namespace": "notfound",
+    "main_class": "Nope.Program"
+}

@@ -14,6 +14,7 @@ public int Scaled(int value, int factor = 3) => value * factor;
 public string Scaled(string value) => value;
 public T Echo<T>(T value) => value;
 public int Level() => 1;
+public int Quadruple(int value) => Twice(Twice(value));
 
 namespace Tools.Inner;
 

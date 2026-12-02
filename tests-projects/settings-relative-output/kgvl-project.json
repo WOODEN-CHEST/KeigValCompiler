@@ -1,0 +1,7 @@
+{
+    // The output directory is given on the command line as a relative path, which is taken from the working
+    // directory: the tests run each project with its copy as the working directory, so the datapack is written
+    // into the copy's "build", where "expected" is compared with it.
+    "name": "relative",
+    "namespace": "relative"
+}

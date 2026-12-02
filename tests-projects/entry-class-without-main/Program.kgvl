@@ -1,0 +1,25 @@
+/* "main_class" names a class which holds no function named Main, reported at the class, though another class
+ * holds one.
+ * Expected output, 1 error:
+ *
+ *   line 12 PJ error 20    Holder has no Main
+ */
+
+using KGVL.Server;
+
+namespace Without;
+
+public class Holder
+{
+    public static void Start()
+    {
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        MinecraftServer.SendMessage("Never sent");
+    }
+}

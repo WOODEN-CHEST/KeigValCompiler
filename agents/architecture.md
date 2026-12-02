@@ -125,10 +125,14 @@ unlike in C#'s compiler. The binding:
   rule and the rule for protected members reached through a value included. A function's name binds to a
   `BoundMethodGroup`, which only a call takes; anywhere else it is a `BoundNotYetSupported`.
 - `CallBinder`: calls, as C# binds them. `ArgumentMatcher` finds each argument's parameter, by position or by name,
-  in a function's normal or expanded form, and `OverloadResolver.ResolveCall` chooses the function; a call which
-  finds none reports why in Roslyn's order. A `BoundCall` has an argument for each parameter, in the parameters'
-  order, default values and `params` arrays filled in, with the order the arguments are worked out in. A call to a
-  function returning nothing has the type `VoidType`, which converts to nothing.
+  in a function's normal or expanded form, and `OverloadResolver.ResolveCall` chooses the function in Roslyn's
+  order: the less derived set aside, then static or instance functions the call cannot reach, then failed
+  constraints, then the better function member with Roslyn's rules for parameters filled and its tie-breakers. A
+  call which finds none reports why in Roslyn's order. A `BoundCall` has an argument for each parameter, in the
+  parameters' order, default values and `params` arrays filled in, with the order the arguments are worked out in,
+  and how each is passed: an `in` parameter given a variable of its own type without `in` is given the variable, as
+  in C#. A default value with a mistake, reported at its declaration, is filled in as its type's default. A call to
+  a function returning nothing has the type `VoidType`, which converts to nothing.
 - `ExpressionBinder` and `StatementBinder`: values and statements.
 - `ConversionClassifier`: C#'s conversions, with the library's builtin conversion operators standing for C#'s
   predefined ones.
@@ -175,18 +179,24 @@ A `builtin` member is implemented by the compiler, which knows it by its signatu
 ## Generation (`Analysis/`, `Generation/`, `Datapack/`)
 
 After resolution, `Compiler.GenerateDataPack` makes the datapack:
-- `EntryPointFinder` finds `Main`, as `spec/runtime.md` says, by the `main_class` setting or as the only one.
+- `EntryPointFinder` finds `Main`, as `spec/runtime.md` says, by the `main_class` setting or as the only one a class
+  or a structure holds. When none does, each `Main` held by a namespace or an interface is reported where it is.
 - `DatapackGenerator` builds a `DatapackModel` with only what the code needs: `Main` as a `DatapackFunction`, which the
   load tag runs. `FunctionLowerer` turns a bound body into commands, statement by statement. It handles a call sending
   a message known when compiling to the server, and a `return` at the end; anything else is a GN message at its
-  line, and nothing is dropped.
+  line, and nothing is dropped. So is what C# runs before `Main`, initializing the type holding it: its static
+  constructor, and the starting values of its static fields and properties which are not constants.
 - `ValueEvaluator` works out the values known when compiling which constants are not: text components, builders and
-  colours the library's builtin text functions make from known values (`PackFunction.Intrinsic`).
+  colours the library's builtin text functions make from known values (`PackFunction.Intrinsic`). A message made of
+  known values which no command can hold, a colour's amount out of range or a null where text is needed, has a GN
+  message saying so, rather than the one for a message not known.
 - `DatapackWriter` names the functions through `DatapackNames`, the name providers of `spec/naming.md`, and writes
-  the files of `spec/runtime.md`, emptying a directory it wrote before and refusing one it did not.
+  the files of `spec/runtime.md`, emptying a directory it wrote before, `kgvl-build.json` last, and refusing one it
+  did not, and one which is or holds the project's or the library's directory, symbolic links followed one at a
+  time as the system follows them (more than 40 on one path is taken for a loop, PJ 26).
 
 The model is not text: a `DatapackCommand` writes itself, naming what it refers to through an
-`IDatapackNameResolver`, only when the datapack is written, so that later steps can rewrite the model first.
+`IDatapackNameResolver`, only when the datapack is written, so that the model can be changed before then.
 
 
 ## Datapack pieces (`Datapack/`)
@@ -194,6 +204,8 @@ The model is not text: a `DatapackCommand` writes itself, naming what it refers 
 - `Pack/`, `Commands/`, `Naming/`: the model of a datapack, its commands, and the name providers.
 - `Text/`: text components and colours known when compiling, and `TextComponentWriter`, which writes a component as
   the SNBT the game's codec reads, quoting and escaping strings as the game's own `StringTag.quoteAndEscape` does.
+  `TextSyntax` holds the game's side of it, its colours' names included. Which of the library's `TextColor`
+  properties is which colour is for `TextBindings` to say, so nothing here knows the library's members.
 - `NumberProviders/`: a model of 26.3's number providers and predicates. It evaluates them with the game's exact
   semantics, and writes them as SNBT, or as JSON for a file, naming every datapack item through an
   `IProviderNameResolver`. Programs of `/compute` assignments and loops, and tables of constants, are made of them.
@@ -208,14 +220,17 @@ The model is not text: a `DatapackCommand` writes itself, naming what it refers 
 ## Command line and messages
 
 `Main/Commandline/` is a small framework for flags, options and positional arguments, each with a parser for its
-value. The compiler's arguments are registered in `CompilerArguments` and read into `CompilerOptions`, and `--help` is
-generated from them. Each project setting (`Main/Project/ProjectSetting`) has an argument named after its key;
-`ProjectSettingsReader` reads `kgvl-project.json` with `Utf8JsonReader`, comments allowed, lets the arguments override
-it, and checks every value, a mistake being a PJ message naming the file or the argument that gave it.
+value. An empty value, as in `--description=`, is a value, which the option's parser takes or reports. The compiler's
+arguments are registered in `CompilerArguments` and read into `CompilerOptions`, and `--help` is generated from them.
+Each project setting (`Main/Project/ProjectSetting`) has an argument named after its key; `ProjectSettingsReader` reads
+`kgvl-project.json` with `Utf8JsonReader`, comments allowed, lets the arguments override it, and checks every value, a
+mistake being a PJ message naming the file, at the value's line, or the argument that gave it. Any mistake in the
+settings stops the compilation before the code is read.
 
 Every message is defined in `Error/ErrorRepository.cs`, in a category of `CompilerMessageCategory` with a number of its
 own, warnings numbered apart. A stage's messages go into one `CompilerMessageCollection`, which merges a message equal
-to the one just before it, and are printed at the end of the stage. Messages have a line but no column.
+to the one just before it, and are printed at the end of the stage. Parse messages have a line and a column; the later
+stages' messages have a line only.
 
 
 ## Known differences from C#
@@ -233,6 +248,8 @@ to the one just before it, and are printed at the end of the stage. Messages hav
 - Two base lists which each need what the other's type inherits give fewer errors than Roslyn, which ones depending on
   the order of declarations, and the code is rejected either way. Thousands of classes each deriving from the next,
   declared from the far end, are slow: 3,000 take about 36 seconds.
+- A parameter's default value written as `?:` with no type of its own, as in `int? a = true ? 1 : null`, is the
+  value it chooses, which a call leaving the argument out is given, where code Roslyn compiles is given null.
 - In bodies, in code rejected either way: a loop of more than 100 constants is RS 67 rather than C#'s CS0110, type
   arguments on a generic parameter (`T<int> x;`) are RS 2 where C# gives CS0307, a nested type called through a value
   is reported as a type reached through a value where C# gives CS1955, and a second, independent mistake in one

@@ -7,13 +7,15 @@ namespace KeigValCompiler.Semantician.Binding;
 /* A function a call could be to, as the call sees it: the types of its parameters and what it returns are read
  * through the type holding it, as seen where it is named, and with the type arguments written for its own generic
  * parameters. Its parameters' names and default values are those of the nearest override, from the type of what
- * it is called on, as in C#, which is the parameters' owner. What its type arguments do not satisfy of its generic
- * parameters' constraints is kept, for the call to report if it chooses no other function. */
+ * it is called on, as in C#, which is the parameters' owner, held by the type the call sees as ParameterOwnerType.
+ * What its type arguments do not satisfy of its generic parameters' constraints is kept, for the call to report if
+ * it chooses no other function. */
 internal sealed record CallCandidate(
     PackFunction Function,
     DeclaredType? ContainingType,
     IReadOnlyList<SemanticType> TypeArguments,
     PackFunction ParameterOwner,
+    DeclaredType? ParameterOwnerType,
     IReadOnlyList<FunctionParameter> Parameters,
     IReadOnlyList<SemanticType> ParameterTypes,
     IReadOnlyList<SemanticType> DeclaredParameterTypes,

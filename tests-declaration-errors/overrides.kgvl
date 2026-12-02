@@ -3,7 +3,7 @@
  * the point is that each mistake is reported once, where it is, without errors which only follow from
  * others. Run the directory with:
  *
- *     dotnet run --project KeigValCompiler -- <repository root>/tests-declaration-errors
+ *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-declaration-errors
  *
  * The whole directory gives 421 errors and 18 warnings. Expected from this
  * file, 21 errors and 9 warnings:

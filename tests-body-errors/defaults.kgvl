@@ -3,42 +3,44 @@
  * gives, where C# has the construct. The directory parses cleanly, and the point is that each mistake
  * is reported once, where it is, without errors which only follow from others. Run the directory with:
  *
- *     dotnet run --project KeigValCompiler -- <repository root>/tests-body-errors
+ *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-body-errors
  *
- * The whole directory gives 390 errors and 43 warnings. Expected from this
- * file, 31 errors:
+ * The whole directory gives 480 errors and 61 warnings. Expected from this
+ * file, 33 errors:
  *
- *   line 56 FN error 16     a static field as a default value, which is no constant (CS1736)
- *   line 57 FN error 16     an instance field as a default value, read through this (CS1736)
- *   line 58 FN error 16     this as a default value (CS1736)
- *   line 59 FN error 16     a string joined with an int, which C# makes no constant (CS1736)
- *   line 60 FN error 16     a constant cast to a Nullable, which is no constant (CS1736)
- *   line 61 FN error 16     a string cast to object, which is no constant (CS1736)
- *   line 62 FN error 17     a string for an int (CS1750)
- *   line 63 FN error 17     an int constant an unsigned byte cannot hold, so no conversion (CS1750)
- *   line 64 FN error 17     a long for an int, which converts only by a cast (CS1750)
- *   line 65 FN error 17     null for an int (CS1750)
- *   line 66 FN error 17     an int for a class it converts to only by the class's conversion operator (CS1750)
- *   line 67 FN error 17     null for a generic parameter not known to be a reference type (CS1750)
- *   line 68 FN error 17     a Nullable's default for its structure (CS1750)
- *   line 69 FN error 18     an int for object, which would be boxed (CS1763)
- *   line 70 FN error 18     a string for object (CS1763)
- *   line 71 FN error 18     a string for an interface it implements (CS1763)
- *   line 72 FN error 18     null cast to string, for object (CS1763)
- *   line 73 FN error 18     null cast to a Nullable, for object, which would be boxed (CS1763)
- *   line 74 FN error 19     a structure's default for its Nullable (CS1770)
- *   line 75 EX error 28     another parameter, which a default value cannot see (CS0103)
- *   line 76 EX error 31     this in a static function's default value (CS0026)
- *   line 77 EX error 39     an instance field in a static function's default value (CS0120)
- *   line 78 EX error 46     a cast of a constant an unsigned byte cannot hold (CS0221)
- *   line 79 EX error 90     a constant divided by zero (CS0020)
- *   line 80 FN error 16     this in a constructor's default value (CS1736)
- *   line 81 FN error 17     an int for an indexer's string parameter (CS1750)
- *   line 84 FN error 16     this in a delegate's default value, which is the delegate's own, as in C# (CS1736)
- *   line 85 FN error 17     an int for a delegate's string parameter (CS1750)
- *   line 86 FN error 16     this in the default value of a record's parameter (CS1736)
- *   line 92 EX error 39     an outer class's instance field in a nested delegate's default value (CS0120)
- *   line 96 EX error 39     an outer class's instance field, in a nested class's default value (CS0120)
+ *   line 58 FN error 16     a static field as a default value, which is no constant (CS1736)
+ *   line 59 FN error 16     an instance field as a default value, read through this (CS1736)
+ *   line 60 FN error 16     this as a default value (CS1736)
+ *   line 61 FN error 16     a string joined with an int, which C# makes no constant (CS1736)
+ *   line 62 FN error 16     a constant cast to a Nullable, which is no constant (CS1736)
+ *   line 63 FN error 16     a string cast to object, which is no constant (CS1736)
+ *   line 64 FN error 17     a string for an int (CS1750)
+ *   line 65 FN error 17     an int constant an unsigned byte cannot hold, so no conversion (CS1750)
+ *   line 66 FN error 17     a long for an int, which converts only by a cast (CS1750)
+ *   line 67 FN error 17     null for an int (CS1750)
+ *   line 68 FN error 17     an int for a class it converts to only by the class's conversion operator (CS1750)
+ *   line 69 FN error 17     null for a generic parameter not known to be a reference type (CS1750)
+ *   line 70 FN error 17     a Nullable's default for its structure (CS1750)
+ *   line 71 FN error 18     an int for object, which would be boxed (CS1763)
+ *   line 72 FN error 18     a string for object (CS1763)
+ *   line 73 FN error 18     a string for an interface it implements (CS1763)
+ *   line 74 FN error 18     null cast to string, for object (CS1763)
+ *   line 75 FN error 18     null cast to a Nullable, for object, which would be boxed (CS1763)
+ *   line 76 FN error 19     a structure's default for its Nullable (CS1770)
+ *   line 77 EX error 28     another parameter, which a default value cannot see (CS0103)
+ *   line 78 EX error 31     this in a static function's default value (CS0026)
+ *   line 79 EX error 39     an instance field in a static function's default value (CS0120)
+ *   line 80 EX error 46     a cast of a constant an unsigned byte cannot hold (CS0221)
+ *   line 81 EX error 90     a constant divided by zero (CS0020)
+ *   line 82 FN error 16     this in a constructor's default value (CS1736)
+ *   line 83 FN error 17     an int for an indexer's string parameter (CS1750)
+ *   line 86 FN error 16     this in a delegate's default value, which is the delegate's own, as in C# (CS1736)
+ *   line 87 FN error 17     an int for a delegate's string parameter (CS1750)
+ *   line 88 FN error 16     this in the default value of a record's parameter (CS1736)
+ *   line 94 EX error 39     an outer class's instance field in a nested delegate's default value (CS0120)
+ *   line 98 EX error 39     an outer class's instance field, in a nested class's default value (CS0120)
+ *   line 104 FN error 17    ?: with no type of its own as a default value, which does not convert to string (CS1750)
+ *   line 105 FN error 16    ?: with no type of its own as a default value, choosing a structure's default, no constant (CS1736)
  */
 
 using KGVL;
@@ -95,4 +97,10 @@ public class Outer
     {
         public void Run(int a = Field) { }
     }
+}
+
+public class Typeless
+{
+    public void WrongType(string a = true ? "x" : 5) { }
+    public void NotConstant(Point? a = true ? default(Point) : null) { }
 }

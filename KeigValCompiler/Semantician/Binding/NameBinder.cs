@@ -25,7 +25,7 @@ namespace KeigValCompiler.Semantician.Binding;
  *
  * A function's name stands for the group of the functions of the name found, which a call chooses among
  * (CallBinder). An event's name, a static member reached through a generic parameter, and an index in a chain
- * are bound by later steps, and are BoundNotYetSupported until then. */
+ * are not bound: each becomes BoundNotYetSupported. */
 internal sealed class NameBinder
 {
     // Private fields.
@@ -50,7 +50,7 @@ internal sealed class NameBinder
     }
 
     /* A chain of member accesses and calls, as "a.b.C().d", each name looked for in what the chain so far is. A
-     * chain with an index in it is bound by a later step. */
+     * chain with an index in it is not bound, and becomes BoundNotYetSupported. */
     internal BoundExpression BindChain(CompositeAccessStatement chain)
     {
         ArgumentNullException.ThrowIfNull(chain, nameof(chain));
@@ -87,8 +87,8 @@ internal sealed class NameBinder
 
 
     /* A name after a '.', a call, or a chain of them, looked for in a value given rather than in what is written
-     * before it, as the rest of a "?." chain is in the value before the "?.". A chain with an index in it is bound
-     * by a later step. */
+     * before it, as the rest of a "?." chain is in the value before the "?.". A chain with an index in it is not
+     * bound, and becomes BoundNotYetSupported. */
     internal BoundExpression BindAccessOn(BoundExpression receiver, Statement access)
     {
         ArgumentNullException.ThrowIfNull(receiver, nameof(receiver));
@@ -117,6 +117,27 @@ internal sealed class NameBinder
     {
         ArgumentNullException.ThrowIfNull(call, nameof(call));
         return BindSimpleName(CallBinder.GetCalledName(call));
+    }
+
+
+    // Private static methods.
+    private static bool IsChainLink(Statement component)
+    {
+        return component is IdentifiableAccessStatement or NamedFunctionCallStatement;
+    }
+
+    /* The name a link of a chain is written with: a member access's, or a call's. */
+    private static IdentifiableAccessStatement GetLinkName(Statement link)
+    {
+        return (link is NamedFunctionCallStatement Call) ? CallBinder.GetCalledName(Call)
+            : (IdentifiableAccessStatement)link;
+    }
+
+    /* The functions a lookup found, each with the type holding it as seen where they are named. */
+    private static IReadOnlyList<(PackFunction Function, DeclaredType? ContainingType)> ToFunctions(
+        MemberLookupResult result)
+    {
+        return result.Members.Select(found => ((PackFunction)found.Member, found.Holder)).ToList();
     }
 
 
@@ -463,25 +484,6 @@ internal sealed class NameBinder
             : BindMemberAccess(current, (IdentifiableAccessStatement)link);
     }
 
-    private static bool IsChainLink(Statement component)
-    {
-        return component is IdentifiableAccessStatement or NamedFunctionCallStatement;
-    }
-
-    /* The name a link of a chain is written with: a member access's, or a call's. */
-    private static IdentifiableAccessStatement GetLinkName(Statement link)
-    {
-        return (link is NamedFunctionCallStatement Call) ? CallBinder.GetCalledName(Call)
-            : (IdentifiableAccessStatement)link;
-    }
-
-    /* The functions a lookup found, each with the type holding it as seen where they are named. */
-    private static IReadOnlyList<(PackFunction Function, DeclaredType? ContainingType)> ToFunctions(
-        MemberLookupResult result)
-    {
-        return result.Members.Select(found => ((PackFunction)found.Member, found.Holder)).ToList();
-    }
-
     /* The type of what a name stands for, when it stands for a local, a parameter, a field or a property, as
      * declared, though using it may be wrong where it is. As in Roslyn, a local not declared yet has none, so
      * that using it is reported. */
@@ -572,7 +574,10 @@ internal sealed class NameBinder
         }
         if (Result.IsFunctionGroup)
         {
-            return new BoundMethodGroup(access, ToFunctions(Result), null, true, false, null);
+            return new BoundMethodGroup(access, ToFunctions(Result), null, true, false, null)
+            {
+                IsThroughType = true
+            };
         }
         if ((Result.EnumConstant != null) || Result.IsAmbiguous)
         {
@@ -599,13 +604,18 @@ internal sealed class NameBinder
 
     /* An instance member of a value before a '.', which is read. A static member, or a type, is reached through
      * its type instead, as C# reports. Through "base", the members are the base class's. A call to a function
-     * returning nothing gives no value to reach a member of. */
+     * returning nothing gives no value to reach a member of, and a value with no type of its own, null, "default"
+     * or "?:" with none, has no members. */
     private BoundExpression BindInstanceMemberAccess(BoundExpression receiver, IdentifiableAccessStatement access)
     {
         BoundExpression Receiver = _body.Expressions.CheckValue(receiver);
         if (Receiver.HasErrors)
         {
             return new BoundBadExpression(access, Receiver);
+        }
+        if (Receiver is BoundConditional { Type: null } Conditional)
+        {
+            return new BoundBadExpression(access, _body.Expressions.ReportConditionalWithoutType(Conditional));
         }
         if (Receiver.Type == null)
         {

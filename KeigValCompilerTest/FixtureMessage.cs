@@ -2,8 +2,8 @@ using KeigValCompiler.Error;
 
 namespace KeigValCompilerTest;
 
-/* A message as a fixture's header lists it: the line, the prefix of its category, whether it is an error,
- * and its code. The text is left out, so that rewording a message breaks no fixture. */
+/* A message as a fixture's header lists it: the line, or none, the prefix of its category, whether it is an
+ * error, and its code. The text is left out, so that rewording a message breaks no fixture. */
 internal sealed record FixtureMessage(int Line, string Prefix, bool IsError, int Code)
 {
     // Static fields.
@@ -24,6 +24,7 @@ internal sealed record FixtureMessage(int Line, string Prefix, bool IsError, int
     // Inherited methods.
     public override string ToString()
     {
-        return $"line {Line} {Prefix} {(IsError ? "error" : "warning")} {Code}";
+        string Place = (Line == CompilerMessageLocation.LINE_UNKNOWN) ? string.Empty : $"line {Line} ";
+        return $"{Place}{Prefix} {(IsError ? "error" : "warning")} {Code}";
     }
 }

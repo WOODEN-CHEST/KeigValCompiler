@@ -1,0 +1,11 @@
+/* A string which escapes half of a character, and so is not text, reported at its line as any other mistake in
+ * the file is.
+ * Expected output, 1 error:
+ *
+ *   line 10 PJ error 2     the escaped half of a character
+ */
+{
+    "name": "text",
+    "namespace": "text",
+    "description": "half of \ud800 a character"
+}

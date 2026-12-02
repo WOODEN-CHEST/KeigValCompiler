@@ -4,30 +4,57 @@
  * and the point is that each mistake is reported once, where it is, without errors which only follow
  * from others. Run the directory with:
  *
- *     dotnet run --project KeigValCompiler -- <repository root>/tests-body-errors
+ *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-body-errors
  *
- * The whole directory gives 390 errors and 43 warnings. Expected from this
- * file, 19 errors:
+ * The whole directory gives 480 errors and 61 warnings. Expected from this
+ * file, 46 errors:
  *
- *   line 50 EX error 46     += of a constant an unsigned byte cannot hold (CS0031)
- *   line 51 EX error 45     += on a char, whose int result does not convert back to char implicitly (CS0266)
- *   line 52 EX error 85     += of a bool and an int (CS0019)
- *   line 53 EX error 85     += of an int variable on a decimal, int reaching decimal by a cast only; C# has no error
- *   line 54 EX error 55     += on a property without a setter (CS0200)
- *   line 55 EX error 86     ++ of a bool (CS0023)
- *   line 56 EX error 55     ++ on a property without a setter (CS0200)
- *   line 57 EX error 92     ++ of a literal (CS1059)
- *   line 59 EX error 92     ++ of a constant local (CS1059)
- *   line 60 EX error 91     ?: of two classes neither converts to, with no type to take (CS0173)
- *   line 61 EX error 91     ?: of an int and null, with no type to take (CS0173)
- *   line 62 EX error 44     ?: with an int as its condition (CS0029)
- *   line 63 EX error 85     ?? on an int, which is never null (CS0019)
- *   line 64 EX error 85     ?? of a string and an int (CS0019)
- *   line 65 EX error 85     ??= on an int, which is never null (CS0019)
- *   line 66 EX error 45     ?. on a reference giving an int?, put in an int (CS0266)
- *   line 67 EX error 45     a throw of an object, which is not converted to Exception implicitly (CS0266)
- *   line 68 EX error 85     ?? of two constants (CS0019)
- *   line 69 EX error 86     ?. on an int, which is never null (CS0023)
+ *   line 77 EX error 46     += of a constant an unsigned byte cannot hold (CS0031)
+ *   line 78 EX error 45     += on a char, whose int result does not convert back to char implicitly (CS0266)
+ *   line 79 EX error 85     += of a bool and an int (CS0019)
+ *   line 80 EX error 85     += of an int variable on a decimal, int reaching decimal by a cast only; C# has no error
+ *   line 81 EX error 55     += on a property without a setter (CS0200)
+ *   line 82 EX error 86     ++ of a bool (CS0023)
+ *   line 83 EX error 55     ++ on a property without a setter (CS0200)
+ *   line 84 EX error 92     ++ of a literal (CS1059)
+ *   line 86 EX error 92     ++ of a constant local (CS1059)
+ *   line 87 EX error 91     ?: of two classes neither converts to, with no type to take (CS0173)
+ *   line 88 EX error 91     ?: of an int and null, with no type to take (CS0173)
+ *   line 89 EX error 44     ?: with an int as its condition (CS0029)
+ *   line 90 EX error 128    ?? on an int, which is never null (CS0019)
+ *   line 91 EX error 129    ?? of a string and an int (CS0019)
+ *   line 92 EX error 128    ??= on an int, which is never null (CS0019)
+ *   line 93 EX error 45     ?. on a reference giving an int?, put in an int (CS0266)
+ *   line 94 EX error 45     a throw of an object, which is not converted to Exception implicitly (CS0266)
+ *   line 95 EX error 128    ?? of two constants (CS0019)
+ *   line 96 EX error 128    ?. on an int, which is never null (CS0023)
+ *   line 114 EX error 44    ?: with no type of its own given to an int, whose string value does not convert (CS0029)
+ *   line 115 EX error 91    is on ?: with no type of its own (CS0173)
+ *   line 116 EX error 62    is on default written alone (CS8716)
+ *   line 117 EX error 62    as on default written alone (CS8716)
+ *   line 118 EX error 91    as on ?: with no type of its own (CS0173)
+ *   line 119 EX error 91    unary minus on ?: with no type of its own (CS0173)
+ *   line 120 EX error 91    ?? on ?: with no type of its own (CS0173)
+ *   line 121 EX error 91    ?. on ?: with no type of its own (CS0173)
+ *   line 122 EX error 91    a member of ?: with no type of its own (CS0173)
+ *   line 123 EX error 85    + of ?: with no type of its own, no operator taking both (CS0019, then Roslyn's CS0173)
+ *   line 124 EX error 85    += of ?: with no type of its own, whose values no operator takes both of (CS0019)
+ *   line 125 EX error 85    == of ?: of two classes with no type of its own and null (CS0019, then Roslyn's CS0173)
+ *   line 126 EX error 61    ?. on null (CS0023)
+ *   line 127 EX error 94    ?. on a call returning nothing (CS0023)
+ *   line 128 EX error 132   ?. reaching a value of an unconstrained generic parameter's type, used (CS8978)
+ *   line 129 EX error 129   ?? of null and an int, which null does not convert to (CS0019)
+ *   line 130 EX error 130   ??= of an int on a string (CS0019)
+ *   line 131 EX error 130   ??= of a long on an int? (CS0019)
+ *   line 132 EX error 91    ! on ?: with no type of its own (CS0173)
+ *   line 133 EX error 92    ++ of a constant field (CS1059)
+ *   line 134 EX error 92    -- of a constant field (CS1059)
+ *   line 144 EX error 44    ?: with no type of its own given to an int, a long and null (CS0029, CS0037)
+ *   line 144 EX error 47    ?: with no type of its own given to an int, a long and null (CS0029, CS0037)
+ *   line 145 EX error 44    ?: given to a ubyte, a constant too large and null (CS0029, CS0037)
+ *   line 145 EX error 47    ?: given to a ubyte, a constant too large and null (CS0029, CS0037)
+ *   line 146 EX error 47    += of ?: with null on an int, reported as the value's conversion (CS0037)
+ *   line 147 EX error 44    += of ?: with a long on an int?, reported as the value's conversion (CS0029)
  */
 
 namespace CompoundErrors;
@@ -67,5 +94,56 @@ public class CompoundErrors
         int notException = flag ? 1 : throw anything;
         int constants = 5 ?? 4;
         int? onValue = whole?.Field;
+    }
+}
+
+public class Limits
+{
+    public const int Limit = 1;
+}
+
+public class Box<T>
+{
+    public T Item;
+}
+
+public class Typeless
+{
+    public void Run<T>(bool flag, int? maybe, string text, Dog dog, Cat cat, Box<T> box)
+    {
+        int a = flag ? 1 : "a";
+        bool b = (flag ? 1 : null) is int;
+        bool c = default is int;
+        object d = default as object;
+        int? e = (flag ? 1 : null) as int?;
+        int? f = -(flag ? 1 : null);
+        int? g = (flag ? 1 : null) ?? 5;
+        string h = (flag ? dog : cat)?.ToString();
+        string i = (flag ? 1 : "a").ToString();
+        int? j = (flag ? 1 : "a") + 1;
+        maybe += flag ? 1 : "a";
+        bool k = (flag ? dog : cat) == null;
+        string l = null?.ToString();
+        string m = Nothing()?.ToString();
+        T n = box?.Item;
+        int? o = null ?? 5;
+        text ??= 5;
+        maybe ??= 5L;
+        bool p = !(flag ? true : null);
+        Limits.Limit++;
+        --Limits.Limit;
+    }
+
+    public void Nothing() { }
+}
+
+public class TypelessBranches
+{
+    public void Test(bool flag, long big, int whole, int? maybe)
+    {
+        int a = flag ? big : null;
+        ubyte b = flag ? 300 : null;
+        whole += flag ? 1 : null;
+        maybe += flag ? 1L : null;
     }
 }

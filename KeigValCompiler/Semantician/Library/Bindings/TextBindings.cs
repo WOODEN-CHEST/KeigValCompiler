@@ -8,6 +8,8 @@ namespace KeigValCompiler.Semantician.Library.Bindings;
 internal class TextBindings : ILibraryBindingProvider
 {
     // Static fields.
+    private const string NAME_EMPTY = "Empty";
+    private const string NAME_CREATE_EMPTY = "CreateEmpty";
     private const string NAME_CREATE = "Create";
     private const string NAME_CREATE_TRANSLATABLE = "CreateTranslatable";
     private const string NAME_CREATE_KEYBIND = "CreateKeybind";
@@ -32,22 +34,25 @@ internal class TextBindings : ILibraryBindingProvider
         ("Fallback", IntrinsicOperation.TextSetFallback)
     };
 
-    /* The names of TextColor's static properties for the game's named colours. */
-    private static readonly string[] _namedColors = new[]
+    /* TextColor's static properties for the game's 16 named colours, by name, with the colour each is, as 0xRRGGBB,
+     * the game's own for that name. */
+    private static readonly (string Name, int Rgb)[] _namedColors = new[]
     {
-        "Black", "DarkBlue", "DarkGreen", "DarkAqua", "DarkRed", "DarkPurple", "Gold", "Gray", "DarkGray", "Blue",
-        "Green", "Aqua", "Red", "LightPurple", "Yellow", "White"
+        ("Black", 0x000000), ("DarkBlue", 0x0000AA), ("DarkGreen", 0x00AA00), ("DarkAqua", 0x00AAAA),
+        ("DarkRed", 0xAA0000), ("DarkPurple", 0xAA00AA), ("Gold", 0xFFAA00), ("Gray", 0xAAAAAA),
+        ("DarkGray", 0x555555), ("Blue", 0x5555FF), ("Green", 0x55FF55), ("Aqua", 0x55FFFF), ("Red", 0xFF5555),
+        ("LightPurple", 0xFF55FF), ("Yellow", 0xFFFF55), ("White", 0xFFFFFF)
     };
 
 
-    // Inherited methods.
-    public void AddBindings(LibraryBindingTable table)
+    // Internal static methods.
+    /* The colour, as 0xRRGGBB, of TextColor's static property of this name, one of the game's named colours, or
+     * null when no such property is bound. */
+    internal static int? GetNamedColor(string propertyName)
     {
-        ArgumentNullException.ThrowIfNull(table, nameof(table));
-
-        AddColorBindings(table);
-        AddComponentBindings(table);
-        AddBuilderBindings(table);
+        ArgumentNullException.ThrowIfNull(propertyName, nameof(propertyName));
+        return _namedColors.Where(color => color.Name == propertyName).Select(color => (int?)color.Rgb)
+            .FirstOrDefault();
     }
 
 
@@ -55,7 +60,7 @@ internal class TextBindings : ILibraryBindingProvider
     private static void AddColorBindings(LibraryBindingTable table)
     {
         SignatureBuilder Color = new(LibraryTypes.TextColor);
-        foreach (string Name in _namedColors)
+        foreach (string Name in _namedColors.Select(color => color.Name))
         {
             table.AddIntrinsic(Color.StaticPropertyGetter(Name, Color.Self), IntrinsicOperation.ColorNamed);
         }
@@ -71,6 +76,10 @@ internal class TextBindings : ILibraryBindingProvider
     {
         SignatureBuilder Component = new(LibraryTypes.TextComponent);
         SignatureType Builder = SignatureType.Of(LibraryTypes.TextComponentBuilder);
+        table.AddIntrinsic(Component.StaticPropertyGetter(NAME_EMPTY, Component.Self),
+            IntrinsicOperation.TextCreateEmpty);
+        table.AddIntrinsic(Component.StaticMethod(NAME_CREATE_EMPTY, Component.Self),
+            IntrinsicOperation.TextCreateEmpty);
         table.AddIntrinsic(Component.StaticMethod(NAME_CREATE, Component.Self, LibraryTypes.String),
             IntrinsicOperation.TextCreate);
         table.AddIntrinsic(Component.StaticMethod(NAME_CREATE, Component.Self, LibraryTypes.String,
@@ -80,6 +89,7 @@ internal class TextBindings : ILibraryBindingProvider
             IntrinsicOperation.TextCreateTranslatable);
         table.AddIntrinsic(Component.StaticMethod(NAME_CREATE_KEYBIND, Component.Self, LibraryTypes.String),
             IntrinsicOperation.TextCreateKeybind);
+        table.AddIntrinsic(Component.StaticMethod(NAME_CREATE_BUILDER, Builder), IntrinsicOperation.TextCreateEmpty);
         table.AddIntrinsic(Component.StaticMethod(NAME_CREATE_BUILDER, Builder, LibraryTypes.String),
             IntrinsicOperation.TextCreate);
         table.AddIntrinsic(Component.StaticMethod(NAME_CREATE_BUILDER, Builder, LibraryTypes.String,
@@ -95,6 +105,7 @@ internal class TextBindings : ILibraryBindingProvider
     {
         SignatureBuilder Builder = new(LibraryTypes.TextComponentBuilder);
         SignatureType Component = SignatureType.Of(LibraryTypes.TextComponent);
+        table.AddIntrinsic(Builder.StaticMethod(NAME_CREATE, Builder.Self), IntrinsicOperation.TextCreateEmpty);
         table.AddIntrinsic(Builder.StaticMethod(NAME_CREATE, Builder.Self, LibraryTypes.String),
             IntrinsicOperation.TextCreate);
         table.AddIntrinsic(Builder.StaticMethod(NAME_CREATE, Builder.Self, LibraryTypes.String,
@@ -119,5 +130,16 @@ internal class TextBindings : ILibraryBindingProvider
             };
             table.AddIntrinsic(member.Method(prefix + Name, member.Self, Taken), Operation);
         }
+    }
+
+
+    // Inherited methods.
+    public void AddBindings(LibraryBindingTable table)
+    {
+        ArgumentNullException.ThrowIfNull(table, nameof(table));
+
+        AddColorBindings(table);
+        AddComponentBindings(table);
+        AddBuilderBindings(table);
     }
 }

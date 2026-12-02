@@ -1,4 +1,4 @@
-using KeigValCompiler.Main.Commandline;
+﻿using KeigValCompiler.Main.Commandline;
 using KeigValCompiler.Main.Project;
 
 namespace KeigValCompiler.Main;
@@ -54,16 +54,18 @@ internal class CompilerArguments
             + "named after.");
         AddSetting(ProjectSetting.Description, null, "text", "The project's description, which the datapack "
             + "shows in the game.");
-        AddSetting(ProjectSetting.Version, null, "version", "The project's version, one to four whole numbers "
-            + "separated by '.'.");
+        AddSetting(ProjectSetting.Version, null, "version", "The project's version, one to "
+            + $"{ProjectFileSyntax.VERSION_MAX_PARTS} whole numbers separated by "
+            + $"'{ProjectFileSyntax.VERSION_SEPARATOR}'.");
         AddSetting(ProjectSetting.NameSpace, null, "namespace", "The project's namespace, part of the name of "
             + "everything the datapack declares to the game.");
         AddSetting(ProjectSetting.OutputDirectory, 'o', "directory", "Directory the datapack's own directory is "
             + "written into, relative to the working directory here.");
         AddSetting(ProjectSetting.MainClass, null, "class", "Full name of the class holding the function named "
-            + "Main which the datapack runs when it is loaded, needed when the code has more than one.");
+            + $"{KGVL.ENTRY_POINT_NAME} which the datapack runs when it is loaded, needed when the code has more "
+            + "than one.");
         AddSetting(ProjectSetting.CheckedArithmetic, null, "true|false", "Whether integer arithmetic is checked "
-            + "by default, as if all code were written inside \"checked\".");
+            + $"by default, as if all code were written inside \"{KGVL.KEYWORD_CHECKED}\".");
         AddSetting(ProjectSetting.OptimizationLevel, 'O', "level", "How much the compiler optimizes, from 0, "
             + "nothing, to 2, everything it can.");
         AddSetting(ProjectSetting.SecurityLevel, 'S', "level", "How much the datapack checks for values it does "

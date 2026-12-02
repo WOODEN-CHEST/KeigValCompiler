@@ -1,0 +1,17 @@
+/* Code which declares no function named Main, reported with no place.
+ * Expected output, 1 error:
+ *
+ *   PJ error 16    no function named Main
+ */
+
+using KGVL.Server;
+
+namespace None;
+
+public class Program
+{
+    public static void Start()
+    {
+        MinecraftServer.SendMessage("Never sent");
+    }
+}

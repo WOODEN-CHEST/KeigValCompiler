@@ -31,7 +31,9 @@ internal sealed class BoundCall : BoundExpression
     internal IReadOnlyList<BoundExpression> Arguments { get; private init; }
 
     /* How each argument is passed, in the order of the parameters: by value, or as written with "ref", "out" or
-     * "in". An "in" parameter given a value written without "in" is given it by value. */
+     * "in". An "in" parameter given an argument written without "in" is given the variable itself, as C# gives
+     * it, when the argument is a variable "in" could pass, of the parameter's very type, and a copy of its value
+     * otherwise. */
     internal IReadOnlyList<FunctionParameterModifier> ArgumentPassing { get; private init; }
 
     /* The positions of the arguments, in the order they are worked out. */

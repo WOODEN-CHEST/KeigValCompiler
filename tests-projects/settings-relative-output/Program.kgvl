@@ -1,0 +1,13 @@
+/* A project whose output directory the command line gives as a relative path, taken from the working directory. */
+
+using KGVL.Server;
+
+namespace Relative;
+
+public class Program
+{
+    public static void Main()
+    {
+        MinecraftServer.SendMessage("Relative");
+    }
+}

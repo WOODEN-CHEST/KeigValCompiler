@@ -15,8 +15,8 @@ namespace KeigValCompiler.Semantician.Binding;
  * nullable conversions lifted from numeric ones, references, boxing, enums, constants, the literal null and
  * "default", generic parameters, and user-defined conversions with their most specific operator, which follow
  * Roslyn where it differs from the specification, a generic parameter's constraints' static interface operators
- * included. KGVL has no array covariance, since T[] is the generic class Array<T>, and no
- * variance on generic parameters.
+ * included, and a "?:" with no type of its own, which converts to what both its values convert to. KGVL has no
+ * array covariance, since T[] is the generic class Array<T>, and no variance on generic parameters.
  *
  * A conversion involving the error type is never asked for: whoever asks has reported what made it. Nothing
  * converts to or from void, the type of a call to a function returning nothing, but void itself. */
@@ -40,13 +40,17 @@ internal sealed class ConversionClassifier
 
     // Internal methods.
     /* The implicit conversion of a value to a type: a standard one of its type's, one its being a constant
-     * allows, or for a value with no type of its own, the one the literal null or "default" has; failing those,
-     * a user-defined one, which may be ambiguous. */
+     * allows, or for a value with no type of its own, the one the literal null or "default" has, or a "?:"'s;
+     * failing those, a user-defined one, which may be ambiguous. */
     internal Conversion ClassifyImplicit(BoundExpression source, SemanticType target)
     {
         ArgumentNullException.ThrowIfNull(source, nameof(source));
         ArgumentNullException.ThrowIfNull(target, nameof(target));
 
+        if (source is BoundConditional { Type: null } Conditional)
+        {
+            return ClassifyConditional(Conditional, target);
+        }
         Conversion BuiltIn = ClassifyImplicitBuiltIn(source, target);
         return BuiltIn.DoesExist ? BuiltIn : ClassifyUserDefined(source, target, false);
     }
@@ -245,6 +249,19 @@ internal sealed class ConversionClassifier
                 : Conversion.None;
         }
         return ClassifyConstant(source.Type, source.ConstantValue, target);
+    }
+
+    /* C#'s conditional expression conversion, since version 9: a "?:" with no type of its own converts to any type
+     * both its values convert to implicitly, a throw converting to every type, each value then being converted on
+     * its own. As in C#, nothing else converts such a "?:", which has no type for any other conversion to start
+     * from. */
+    private Conversion ClassifyConditional(BoundConditional conditional, SemanticType target)
+    {
+        bool IsTrueConvertible = (conditional.WhenTrue is BoundThrowExpression)
+            || ClassifyImplicit(conditional.WhenTrue, target).DoesExist;
+        bool IsFalseConvertible = (conditional.WhenFalse is BoundThrowExpression)
+            || ClassifyImplicit(conditional.WhenFalse, target).DoesExist;
+        return (IsTrueConvertible && IsFalseConvertible) ? Conversion.ConditionalExpression : Conversion.None;
     }
 
     /* What a constant's value allows beyond its type's conversions: a zero to an enum, and an integer to a

@@ -19,11 +19,6 @@ internal sealed record ArgumentMatch(
     // Internal fields.
     internal bool IsApplicable => Failure == CallFailure.None;
 
-    /* Whether a parameter is given no argument, so that its default value is used. The "params" parameter of the
-     * expanded form is given an array, empty or not, and so always counts as given one. */
-    internal bool IsDefaultUsed => Enumerable.Range(0, Candidate.Parameters.Count).Any(
-        position => !IsGivenArgument(position));
-
     /* How many parameters the call fills, as C# counts them to compare two candidates: in the expanded form,
      * the parameters before the "params" one and each value it is given, and in the normal form every parameter,
      * the ones left to their default values included. */
@@ -47,12 +42,6 @@ internal sealed record ArgumentMatch(
     {
         int Position = ParameterPositions[argument];
         return IsParamsElement(Position) ? FunctionParameterModifier.None : Candidate.GetPassing(Position);
-    }
-
-    internal bool IsGivenArgument(int parameter)
-    {
-        return (IsExpanded && (parameter == Candidate.Parameters.Count - 1))
-            || ParameterPositions.Contains(parameter);
     }
 
     internal bool IsParamsElement(int parameter)

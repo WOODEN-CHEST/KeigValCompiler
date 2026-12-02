@@ -1,0 +1,10 @@
+/* The second namespace's class, of the same name as the first's. */
+
+namespace Second;
+
+public class Program
+{
+    public static void Main()
+    {
+    }
+}

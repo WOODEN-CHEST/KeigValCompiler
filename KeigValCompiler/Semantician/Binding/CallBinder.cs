@@ -18,8 +18,8 @@ namespace KeigValCompiler.Semantician.Binding;
  *
  * A generic function is given the type arguments written for it, which have to satisfy its constraints. A call
  * to a generic function written without them, whose type arguments would be inferred, and a call to a value of a
- * delegate type, are bound by later steps. A call to what is no function, nor a value of a delegate type, is
- * reported as C# reports it. */
+ * delegate type, are not bound: each becomes BoundNotYetSupported. A call to what is no function, nor a value of a
+ * delegate type, is reported as C# reports it. */
 internal sealed class CallBinder
 {
     // Private fields.
@@ -64,7 +64,107 @@ internal sealed class CallBinder
     }
 
 
+    // Private static methods.
+    /* What the types a function's declaration names stand for as a call sees them: the generic parameters of the
+     * types around it, as the type holding it is seen, and its own, the type arguments written for them. */
+    private static TypeSubstitution GetSubstitution(PackFunction function, DeclaredType? holder,
+        IReadOnlyList<SemanticType> typeArguments)
+    {
+        TypeSubstitution Substitution = (holder != null) ? TypeSubstitution.Of(holder) : new();
+        foreach ((GenericTypeParameter Parameter, SemanticType Argument) in function.GenericParameters
+            .Zip(typeArguments))
+        {
+            Substitution.Add(Parameter, Argument);
+        }
+        return Substitution;
+    }
+
+    /* The element type of a function's "params" parameter's array, as the call sees it, or null for a function
+     * without one. */
+    private static SemanticType? GetParamsElementType(PackFunction function, DeclaredSignature signature)
+    {
+        FunctionParameter? Last = function.Parameters.LastOrDefault();
+        if ((Last == null) || !Last.Modifiers.HasFlag(FunctionParameterModifier.Params)
+            || (signature.ParameterTypes[^1] is not DeclaredType { TypeArguments.Count: 1 } ArrayType)
+            || (ArrayType.LibraryType != LibraryTypes.Array))
+        {
+            return null;
+        }
+        return ArrayType.TypeArguments[0];
+    }
+
+    /* Whether a function of the group can be reached where it is named: a static one where the name reaches
+     * static functions, and an instance one where there is an object for it to run on. */
+    private static bool IsReachable(BoundMethodGroup group, PackFunction function)
+    {
+        return MemberRelations.IsStaticMember(function) ? group.IsStaticReachable : (group.InstanceReceiver != null);
+    }
+
+    /* The array a "params" parameter given its values one by one is given. */
+    private static BoundExpression MakeParamsArray(Statement call, CallCandidate candidate,
+        List<BoundExpression> elements)
+    {
+        return new BoundArrayCreation(call, candidate.ParameterTypes[^1], candidate.ParamsElementType!, elements);
+    }
+
+    /* Whether an argument goes to no parameter because it is written without a name after one naming the
+     * "params" parameter. */
+    private static bool IsAfterNamedParams(ArgumentMatch match, List<CallArgument> arguments)
+    {
+        if (!match.Candidate.HasParamsArray)
+        {
+            return false;
+        }
+        string ParamsName = match.Candidate.Parameters[^1].SelfIdentifier.SourceCodeName;
+        return arguments.Take(match.FailingPosition).Any(argument => argument.Name == ParamsName);
+    }
+
+    /* A function as messages name it, with the types it takes as the call sees them. */
+    private static string Describe(CallCandidate candidate)
+    {
+        return Describe(candidate, candidate.Function);
+    }
+
+    /* A candidate as messages name it through one of its declarations, the function itself or the override whose
+     * parameters the call uses, which take the same types. */
+    private static string Describe(CallCandidate candidate, PackFunction declaration)
+    {
+        return MemberRelations.GetQualifiedDisplayName(declaration) + KGVL.OPEN_PARENTHESIS
+            + string.Join(KGVL.COMMA + " ", candidate.ParameterTypes.Select(type => type.ToString()))
+            + KGVL.CLOSE_PARENTHESIS;
+    }
+
+    /* A function with the type arguments written for it, as constraint messages name it. */
+    private static string DescribeWithTypeArguments(PackFunction function, SemanticType[] typeArguments)
+    {
+        return MemberRelations.GetQualifiedDisplayName(function) + KGVL.GENERIC_TYPE_START
+            + string.Join(KGVL.COMMA + " ", typeArguments.Select(type => type.ToString())) + KGVL.GENERIC_TYPE_END;
+    }
+
+    private static string GetPassingKeyword(FunctionParameterModifier passing)
+    {
+        return passing switch
+        {
+            FunctionParameterModifier.Ref => KGVL.KEYWORD_REF,
+            FunctionParameterModifier.Out => KGVL.KEYWORD_OUT,
+            FunctionParameterModifier.In => KGVL.KEYWORD_IN,
+            _ => throw new ArgumentException($"\"{passing}\" is no way of passing a variable.", nameof(passing))
+        };
+    }
+
+
     // Private methods.
+    /* A mistake in an argument which names its parameter, reported where the name is written. */
+    private void ReportAtName(ErrorCreateOptions error, CallArgument argument)
+    {
+        if (argument.NameOrigin is SourceFileOrigin Origin)
+        {
+            _body.AddError(error, Origin);
+            return;
+        }
+        _body.AddError(error, argument.Syntax);
+    }
+
     /* Each argument as written: its value, or the variable it passes "ref", "out" or "in". */
     private List<CallArgument> BindArguments(NamedFunctionCallStatement call)
     {
@@ -73,16 +173,18 @@ internal sealed class CallBinder
         {
             BoundExpression Value = (Argument.Modifier == FunctionParameterModifier.None)
                 ? _body.Expressions.BindValue(Argument.Value) : BindVariableArgument(Argument);
-            Arguments.Add(new(Argument.Value, Value, Argument.Name?.SourceCodeName, Argument.Modifier));
+            Arguments.Add(new(Argument.Value, Value, Argument.Name?.SourceCodeName, Argument.NameOrigin,
+                Argument.Modifier));
         }
         return Arguments;
     }
 
     /* An argument written with "ref", "out" or "in", which has to be a variable, as C# requires it, the function
      * being given the variable itself: a local which is not a constant, a parameter, a field which is not a
-     * constant, or a structure's "this" in code which may change it. "ref" and "out" let the function give it a
-     * value, so they take no parameter passed "in", and no readonly field outside the constructors making its
-     * object; "in" takes those, the function only reading it. */
+     * constant, of an object or of a value type's value which is itself such a variable, or a structure's "this".
+     * "ref" and "out" let the function give it a value, so they take no parameter passed "in", no readonly field
+     * outside the constructors making its object, nor a member of either, and no "this" or member of it in code
+     * which cannot change it; "in" takes those, the function only reading it. */
     private BoundExpression BindVariableArgument(FunctionArgument argument)
     {
         BoundExpression Value = _body.Expressions.BindExpression(argument.Value);
@@ -110,9 +212,10 @@ internal sealed class CallBinder
                 => ErrorCreator.ReferenceArgumentInParameter.CreateOptions(
                     Parameter.Parameter.SelfIdentifier.SourceCodeName),
             BoundParameter => null,
-            BoundFieldAccess Field => CheckFieldArgument(Field, IsIn, NotVariable),
+            BoundFieldAccess Field => CheckFieldArgument(Field, argument.Modifier, NotVariable),
             BoundPropertyAccess Property => IsIn ? NotVariable : ErrorCreator.ReferenceArgumentProperty.CreateOptions(
                 MemberRelations.GetQualifiedDisplayName(Property.Property)),
+            BoundThisReference This when IsIn && !This.Type!.IsValueType => NotVariable,
             BoundThisReference This when !IsIn && (!This.Type!.IsValueType || _body.IsThisReadOnly)
                 => ErrorCreator.ReferenceArgumentThis.CreateOptions(),
             BoundThisReference => null,
@@ -127,23 +230,79 @@ internal sealed class CallBinder
     }
 
     /* A field passed "ref", "out" or "in": not a constant, and for "ref" and "out" not readonly, unless it is
-     * being given its value where its object is made. */
-    private ErrorCreateOptions? CheckFieldArgument(BoundFieldAccess field, bool isIn, ErrorCreateOptions notVariable)
+     * being given its value where its object is made; then what it belongs to, as CheckFieldOwner checks it. */
+    private ErrorCreateOptions? CheckFieldArgument(BoundFieldAccess field,
+        FunctionParameterModifier passing,
+        ErrorCreateOptions notVariable)
     {
         PackField Field = field.Field;
+        bool IsIn = passing == FunctionParameterModifier.In;
         if (Field.HasModifier(PackMemberModifiers.Const))
         {
             return notVariable;
         }
-        if (isIn || !Field.HasModifier(PackMemberModifiers.Readonly)
+        if (IsIn || !Field.HasModifier(PackMemberModifiers.Readonly)
             || _body.Expressions.IsBeingMade(Field, field.Receiver, true))
         {
-            return null;
+            return CheckFieldOwner(field, passing);
         }
         string Name = MemberRelations.GetQualifiedDisplayName(Field);
         return MemberRelations.IsStaticMember(Field)
             ? ErrorCreator.ReferenceArgumentStaticReadOnlyField.CreateOptions(Name)
             : ErrorCreator.ReferenceArgumentReadOnlyField.CreateOptions(Name);
+    }
+
+    /* What a field passed "ref", "out" or "in" belongs to, link by link while it is a value type's value, as C#
+     * checks it: the field is a variable only when that value is stored in one, a local, a parameter, a field, or
+     * a structure's "this", and for "ref" and "out" one which can change, not a parameter passed "in", a readonly
+     * field outside the constructors making its object, or "this" in code which cannot change it. The field of an
+     * object is a variable. */
+    private ErrorCreateOptions? CheckFieldOwner(BoundFieldAccess field, FunctionParameterModifier passing)
+    {
+        bool IsIn = passing == FunctionParameterModifier.In;
+        BoundExpression? Current = field.Receiver;
+        while ((Current?.Type != null) && Current.Type.IsValueType)
+        {
+            switch (Current)
+            {
+                case BoundLocal:
+                    return null;
+
+                case BoundParameter Parameter when !IsIn
+                    && (Parameter.Parameter.Modifiers == FunctionParameterModifier.In):
+                    return ErrorCreator.ReferenceArgumentInParameterMember.CreateOptions(
+                        Parameter.Parameter.SelfIdentifier.SourceCodeName);
+
+                case BoundParameter:
+                    return null;
+
+                case BoundThisReference when !IsIn && _body.IsThisReadOnly:
+                    return ErrorCreator.ReferenceArgumentReadOnlyThisMember.CreateOptions(
+                        MemberRelations.GetQualifiedDisplayName(field.Field));
+
+                case BoundThisReference:
+                    return null;
+
+                case BoundFieldAccess Owner when !IsIn && Owner.Field.HasModifier(PackMemberModifiers.Readonly)
+                    && !_body.Expressions.IsBeingMade(Owner.Field, Owner.Receiver, true):
+                    string Name = MemberRelations.GetQualifiedDisplayName(Owner.Field);
+                    return MemberRelations.IsStaticMember(Owner.Field)
+                        ? ErrorCreator.ReferenceArgumentStaticReadOnlyFieldMember.CreateOptions(Name)
+                        : ErrorCreator.ReferenceArgumentReadOnlyFieldMember.CreateOptions(Name);
+
+                case BoundFieldAccess Owner:
+                    Current = Owner.Receiver;
+                    break;
+
+                case BoundPropertyAccess Property:
+                    return ErrorCreator.ReferenceArgumentPropertyMember.CreateOptions(
+                        MemberRelations.GetQualifiedDisplayName(Property.Property), GetPassingKeyword(passing));
+
+                default:
+                    return ErrorCreator.ReferenceArgumentValueMember.CreateOptions(GetPassingKeyword(passing));
+            }
+        }
+        return null;
     }
 
     /* A call to a group of functions, its arguments bound: to the function overload resolution chooses among
@@ -220,12 +379,7 @@ internal sealed class CallBinder
         List<CallCandidate> Candidates = new();
         foreach ((PackFunction Function, DeclaredType? Holder) in group.Functions)
         {
-            TypeSubstitution Substitution = (Holder != null) ? TypeSubstitution.Of(Holder) : new();
-            foreach ((GenericTypeParameter Parameter, SemanticType Argument) in Function.GenericParameters
-                .Zip(typeArguments))
-            {
-                Substitution.Add(Parameter, Argument);
-            }
+            TypeSubstitution Substitution = GetSubstitution(Function, Holder, typeArguments);
             DeclaredSignature Signature = Resolution.SignatureReader.Read(Function, Substitution);
             DeclaredSignature Declared = Resolution.SignatureReader.Read(Function, new());
             if (!Signature.IsComplete)
@@ -239,38 +393,29 @@ internal sealed class CallBinder
                 ConstraintChecker.CheckGivenArguments(Function, Holder, typeArguments,
                     DescribeWithTypeArguments(Function, typeArguments), Resolution, ConstraintErrors.Add);
             }
-            PackFunction Owner = FindNearestOverride(Function, Holder, group.InstanceReceiver?.Type);
-            Candidates.Add(new(Function, Holder, typeArguments, Owner, Owner.Parameters.ToList(),
+            (PackFunction Owner, DeclaredType? OwnerType) = FindNearestOverride(Function, Holder,
+                group.InstanceReceiver?.Type);
+            Candidates.Add(new(Function, Holder, typeArguments, Owner, OwnerType, Owner.Parameters.ToList(),
                 Signature.ParameterTypes, Declared.ParameterTypes, Signature.Type ?? VoidType.Instance,
                 ConstraintErrors, GetParamsElementType(Function, Signature)));
         }
         return Candidates;
     }
 
-    /* The element type of a function's "params" parameter's array, as the call sees it, or null for a function
-     * without one. */
-    private static SemanticType? GetParamsElementType(PackFunction function, DeclaredSignature signature)
+    /* The function itself, or for a virtual or abstract one called on a value of a class or a structure, or of a
+     * generic parameter whose effective base class is one, its nearest override, from that type back to the type
+     * declaring the function, with the type holding it as the call sees it: as in C#, a call names its parameters,
+     * and takes their default values, as that override declares them, and a call through "base" runs its body. */
+    private (PackFunction Function, DeclaredType? Holder) FindNearestOverride(PackFunction function,
+        DeclaredType? holder,
+        SemanticType? receiverType)
     {
-        FunctionParameter? Last = function.Parameters.LastOrDefault();
-        if ((Last == null) || !Last.Modifiers.HasFlag(FunctionParameterModifier.Params)
-            || (signature.ParameterTypes[^1] is not DeclaredType { TypeArguments.Count: 1 } ArrayType)
-            || (ArrayType.LibraryType != LibraryTypes.Array))
-        {
-            return null;
-        }
-        return ArrayType.TypeArguments[0];
-    }
-
-    /* The function itself, or for a virtual or abstract one called on a value of a class or a structure, its
-     * nearest override, from the value's type back to the type declaring the function: as in C#, a call names its
-     * parameters, and takes their default values, as that override declares them, and a call through "base" runs
-     * its body. */
-    private PackFunction FindNearestOverride(PackFunction function, DeclaredType? holder, SemanticType? receiverType)
-    {
-        if ((holder == null) || (receiverType is not DeclaredType { Declaration: PackClass or PackStruct } Receiver)
+        DeclaredType? ReceiverType = (receiverType is GenericParameterType Parameter)
+            ? _body.Context.Conversions.GetEffectiveBaseClass(Parameter) : receiverType as DeclaredType;
+        if ((holder == null) || (ReceiverType is not { Declaration: PackClass or PackStruct } Receiver)
             || !function.HasAnyModifier(PackMemberModifiers.Virtual, PackMemberModifiers.Abstract))
         {
-            return function;
+            return (function, holder);
         }
 
         foreach (DeclaredType Type in Resolution.Hierarchy.GetBaseClasses(Receiver).Prepend(Receiver))
@@ -285,10 +430,10 @@ internal sealed class CallBinder
                     && IsOverriding(candidate, Type, function));
             if (Override != null)
             {
-                return Override;
+                return (Override, Type);
             }
         }
-        return function;
+        return (function, holder);
     }
 
     /* Whether an override overrides a function, directly or through the overrides between them. */
@@ -315,13 +460,6 @@ internal sealed class CallBinder
         return false;
     }
 
-    /* Whether a function of the group can be reached where it is named: a static one where the name reaches
-     * static functions, and an instance one where there is an object for it to run on. */
-    private static bool IsReachable(BoundMethodGroup group, PackFunction function)
-    {
-        return MemberRelations.IsStaticMember(function) ? group.IsStaticReachable : (group.InstanceReceiver != null);
-    }
-
     /* The call to the function overload resolution chose: run on the object the group reaches, unless the
      * function is static, which as C# requires is not abstract when "base" reaches it; each argument converted to
      * its parameter's type, and the parameters given no argument filled in. */
@@ -346,8 +484,14 @@ internal sealed class CallBinder
                 return new BoundBadExpression(call, parts);
             }
         }
-        if ((Receiver is BoundBaseReference Base)
-            && MemberRelations.IsAbstract(FindNearestOverride(Function, Candidate.ContainingType, Base.Type)))
+        if (ExpressionBinder.IsStaticAbstractOrVirtual(Function))
+        {
+            _body.AddError(ErrorCreator.StaticAbstractMemberNotThroughParameter.CreateOptions(
+                MemberRelations.GetQualifiedDisplayName(Function)), call);
+            return new BoundBadExpression(call, parts);
+        }
+        if ((Receiver is BoundBaseReference Base) && MemberRelations.IsAbstract(
+            FindNearestOverride(Function, Candidate.ContainingType, Base.Type).Function))
         {
             _body.AddError(ErrorCreator.AbstractBaseMember.CreateOptions(
                 MemberRelations.GetQualifiedDisplayName(Function)), call);
@@ -380,7 +524,9 @@ internal sealed class CallBinder
             {
                 _body.AddWarning(ErrorCreator.RefForInArgument.CreateOptions(Index + 1), Argument.Syntax);
             }
-            bool IsByValue = Argument.Passing == FunctionParameterModifier.None;
+            bool IsByValue = (Argument.Passing == FunctionParameterModifier.None)
+                && ((ParameterPassing != FunctionParameterModifier.In)
+                    || !IsPassedAsVariable(Argument.Value, Candidate.ParameterTypes[Position]));
             Passing[Position] = IsByValue ? FunctionParameterModifier.None : ParameterPassing;
             Converted[Position] = IsByValue ? _body.Expressions.Convert(Argument.Value,
                 Candidate.ParameterTypes[Position], Argument.Syntax) : Argument.Value;
@@ -404,41 +550,50 @@ internal sealed class CallBinder
             Converted.Select(argument => argument!).ToArray(), Passing, RunOrder, Candidate.ReturnType);
     }
 
-    /* The array a "params" parameter given its values one by one is given. */
-    private static BoundExpression MakeParamsArray(Statement call, CallCandidate candidate,
-        List<BoundExpression> elements)
+    /* Whether a value given without "in" to an "in" parameter is given as the variable itself, as C# gives it:
+     * when it is a variable "in" could pass, of the parameter's very type. Any other value is given a copy. */
+    private bool IsPassedAsVariable(BoundExpression value, SemanticType parameterType)
     {
-        return new BoundArrayCreation(call, candidate.ParameterTypes[^1], candidate.ParamsElementType!, elements);
+        if ((value.Type == null) || !value.Type.Equals(parameterType))
+        {
+            return false;
+        }
+        return value switch
+        {
+            BoundLocal Local => !Local.Local.IsConstant,
+            BoundParameter => true,
+            BoundFieldAccess Field => !Field.Field.HasModifier(PackMemberModifiers.Const)
+                && (CheckFieldOwner(Field, FunctionParameterModifier.In) == null),
+            BoundThisReference This => This.Type!.IsValueType,
+            _ => false
+        };
     }
 
     /* The default value of a parameter given no argument, of the parameter's type as the call sees it: the
-     * constant it is, or the default value of the type, or a constant converted to it, as "int? a = 5" has. A
-     * default value with a mistake has been reported where it is written. */
+     * constant it is; or the value as written, before the conversion to the parameter's type binding it added,
+     * when that is a constant, converted to the type, as "int? a = 5" and "int? a = (int)5L" have; or else the
+     * default value of the type, which is what "default" through casts is. A default value with a mistake has been
+     * reported where it is written, as one needing its own value through a call is, and the call is given the
+     * type's default value in its place, as Roslyn gives it, so that nothing more is reported. */
     private BoundExpression MakeDefaultArgument(Statement call, CallCandidate candidate, int position)
     {
         _body.Context.BindDefaultValues(candidate.ParameterOwner);
         BoundExpression? Bound = candidate.Parameters[position].BoundDefaultValue;
         SemanticType Type = candidate.ParameterTypes[position];
-        if (Bound == null)
-        {
-            return new BoundBadExpression(call);
-        }
-        if (Bound.ConstantValue != null)
+        if (Bound?.ConstantValue != null)
         {
             return new BoundLiteral(call, Type, Bound.ConstantValue);
         }
 
-        BoundExpression Unconverted = Bound;
-        while (Unconverted is BoundConversion Conversion)
+        BoundExpression? Written = (Bound is BoundConversion { IsExplicitlyWritten: false } Added) ? Added.Operand
+            : Bound;
+        if (Written?.ConstantValue != null)
         {
-            Unconverted = Conversion.Operand;
+            SemanticType? WrittenType = Written.Type?.Substitute(GetSubstitution(candidate.ParameterOwner,
+                candidate.ParameterOwnerType, candidate.TypeArguments));
+            return _body.Expressions.Convert(new BoundLiteral(call, WrittenType, Written.ConstantValue), Type, call);
         }
-        if (Unconverted is BoundDefault)
-        {
-            return new BoundDefault(call, Type, _body.Expressions.GetDefaultConstant(Type));
-        }
-        return _body.Expressions.Convert(new BoundLiteral(call, Unconverted.Type, Unconverted.ConstantValue!), Type,
-            call);
+        return new BoundDefault(call, Type, _body.Expressions.GetDefaultConstant(Type));
     }
 
     /* Why no function of the group takes the call's arguments, reported as Roslyn reports it, weighing the reasons
@@ -505,6 +660,11 @@ internal sealed class CallBinder
                 _body.Member), MemberRelations.GetDisplayName(_body.Member), Kind,
                 MemberRelations.GetQualifiedDisplayName(function)), call);
         }
+        else if (group.IsThroughType)
+        {
+            _body.AddError(ErrorCreator.InstanceMemberThroughType.CreateOptions(Kind,
+                MemberRelations.GetQualifiedDisplayName(function)), call);
+        }
         else
         {
             _body.AddError(ErrorCreator.InstanceMemberWithoutObject.CreateOptions(Kind,
@@ -522,24 +682,32 @@ internal sealed class CallBinder
         int Number = index + 1;
         if (Effective != Argument.Passing)
         {
-            bool IsByValueParameter = TargetPassing is FunctionParameterModifier.None or FunctionParameterModifier.In;
-            _body.AddError(IsByValueParameter
-                ? ErrorCreator.CallArgumentPassingNotAllowed.CreateOptions(Number,
-                    GetPassingKeyword(Argument.Passing))
-                : ErrorCreator.CallArgumentPassingMissing.CreateOptions(Number, GetPassingKeyword(TargetPassing)),
-                Argument.Syntax);
+            ErrorCreateOptions Error = (TargetPassing, Argument.Passing) switch
+            {
+                (FunctionParameterModifier.None, _) => ErrorCreator.CallArgumentPassingNotAllowed.CreateOptions(
+                    Number, GetPassingKeyword(Argument.Passing)),
+                (FunctionParameterModifier.In, _) => ErrorCreator.CallArgumentOutForIn.CreateOptions(Number),
+                (_, FunctionParameterModifier.None) => ErrorCreator.CallArgumentPassingMissing.CreateOptions(Number,
+                    GetPassingKeyword(TargetPassing)),
+                _ => ErrorCreator.CallArgumentPassingWrongKeyword.CreateOptions(Number,
+                    GetPassingKeyword(Argument.Passing), GetPassingKeyword(TargetPassing))
+            };
+            _body.AddError(Error, Argument.Syntax);
             return;
         }
         string Prefix = (Argument.Passing == FunctionParameterModifier.None) ? string.Empty
             : GetPassingKeyword(Argument.Passing) + " ";
         _body.AddError(ErrorCreator.CallArgumentNotConvertible.CreateOptions(Number,
-            Prefix + DescribeType(Argument.Value), Prefix + match.GetTargetType(index)), Argument.Syntax);
+            Prefix + ExpressionBinder.DescribeType(Argument.Value), Prefix + match.GetTargetType(index)),
+            Argument.Syntax);
     }
 
     /* The first reason, in Roslyn's order, that arguments find no parameters of a function: of the functions
      * failing by each reason, the one failing furthest into the arguments, or the first, as Roslyn keeps them;
-     * failing those, the number of arguments. Two functions each missing an argument are reported as the number
-     * being wrong, as Roslyn does. */
+     * failing those, the number of arguments, or for an argument written without a name after one naming the
+     * "params" parameter, that argument, reported at the call, as Roslyn reports the number. Two functions each
+     * missing an argument are reported as the number being wrong, as Roslyn does. A mistake in a named argument is
+     * reported where its name is written. */
     private void ReportUnmatched(BoundMethodGroup group,
         NamedFunctionCallStatement call,
         List<CallArgument> arguments,
@@ -579,29 +747,34 @@ internal sealed class CallBinder
         switch (First?.Failure)
         {
             case CallFailure.DuplicateNamedArgument:
-                _body.AddError(ErrorCreator.CallNamedArgumentRepeated.CreateOptions(
-                    arguments[First.FailingPosition].Name!), call);
+                ReportAtName(ErrorCreator.CallNamedArgumentRepeated.CreateOptions(
+                    arguments[First.FailingPosition].Name!), arguments[First.FailingPosition]);
                 return;
 
             case CallFailure.RequiredParameterMissing when !IsMissingTwice:
                 _body.AddError(ErrorCreator.CallArgumentMissing.CreateOptions(
                     First.Candidate.Parameters[First.FailingPosition].SelfIdentifier.SourceCodeName,
-                    Describe(First.Candidate)), call);
+                    Describe(First.Candidate, First.Candidate.ParameterOwner)), call);
                 return;
 
             case CallFailure.NameUsedForPositional:
-                _body.AddError(ErrorCreator.CallNamedArgumentGivenByPosition.CreateOptions(
-                    arguments[First.FailingPosition].Name!), call);
+                ReportAtName(ErrorCreator.CallNamedArgumentGivenByPosition.CreateOptions(
+                    arguments[First.FailingPosition].Name!), arguments[First.FailingPosition]);
                 return;
 
             case CallFailure.NoCorrespondingNamedParameter:
-                _body.AddError(ErrorCreator.CallParameterNameNotFound.CreateOptions(Name,
-                    arguments[First.FailingPosition].Name!), call);
+                ReportAtName(ErrorCreator.CallParameterNameNotFound.CreateOptions(Name,
+                    arguments[First.FailingPosition].Name!), arguments[First.FailingPosition]);
                 return;
 
             case CallFailure.BadNonTrailingNamedArgument:
-                _body.AddError(ErrorCreator.CallNamedArgumentOutOfPosition.CreateOptions(
-                    arguments[First.FailingPosition].Name!), call);
+                ReportAtName(ErrorCreator.CallNamedArgumentOutOfPosition.CreateOptions(
+                    arguments[First.FailingPosition].Name!), arguments[First.FailingPosition]);
+                return;
+
+            case CallFailure.NoCorrespondingParameter when IsAfterNamedParams(First, arguments):
+                _body.AddError(ErrorCreator.CallArgumentAfterNamedParams.CreateOptions(First.FailingPosition + 1,
+                    First.Candidate.Parameters[^1].SelfIdentifier.SourceCodeName), call);
                 return;
 
             default:
@@ -611,8 +784,8 @@ internal sealed class CallBinder
     }
 
     /* What a call's name stands for which no call can be made to, reported as C# reports it: a type, a namespace,
-     * an enum's constant, a field or a property, or a value of a type which is no delegate type. A value of a
-     * delegate type is called by a later step. */
+     * an enum's constant, a field or a property, or a value of a type which is no delegate type. A call to a value
+     * of a delegate type is not bound, and becomes BoundNotYetSupported. */
     private BoundExpression ReportNotCallable(BoundExpression callee, NamedFunctionCallStatement call,
         BoundExpression[] parts)
     {
@@ -636,46 +809,13 @@ internal sealed class CallBinder
             BoundPropertyAccess Property => ErrorCreator.NotCallable.CreateOptions(KGVL.NAME_PROPERTY,
                 MemberRelations.GetQualifiedDisplayName(Property.Property)),
             BoundLocal Local => ErrorCreator.ValueNotCallable.CreateOptions(KGVL.NAME_LOCAL, Local.Local.Name,
-                DescribeType(Local)),
+                ExpressionBinder.DescribeType(Local)),
             BoundParameter Parameter => ErrorCreator.ValueNotCallable.CreateOptions(KGVL.NAME_PARAMETER,
-                Parameter.Parameter.SelfIdentifier.SourceCodeName, DescribeType(Parameter)),
+                Parameter.Parameter.SelfIdentifier.SourceCodeName, ExpressionBinder.DescribeType(Parameter)),
             _ => ErrorCreator.ValueNotCallable.CreateOptions(KGVL.NAME_VALUE, call.FunctionName.SourceCodeName,
-                DescribeType(callee))
+                ExpressionBinder.DescribeType(callee))
         };
         _body.AddError(Error, call);
         return new BoundBadExpression(call, parts);
-    }
-
-    /* A function as messages name it, with the types it takes as the call sees them. */
-    private static string Describe(CallCandidate candidate)
-    {
-        return MemberRelations.GetQualifiedDisplayName(candidate.Function) + KGVL.OPEN_PARENTHESIS
-            + string.Join(KGVL.COMMA + " ", candidate.ParameterTypes.Select(type => type.ToString()))
-            + KGVL.CLOSE_PARENTHESIS;
-    }
-
-    /* A function with the type arguments written for it, as constraint messages name it. */
-    private static string DescribeWithTypeArguments(PackFunction function, SemanticType[] typeArguments)
-    {
-        return MemberRelations.GetQualifiedDisplayName(function) + KGVL.GENERIC_TYPE_START
-            + string.Join(KGVL.COMMA + " ", typeArguments.Select(type => type.ToString())) + KGVL.GENERIC_TYPE_END;
-    }
-
-    /* A value's type as messages name it, or what it is when it has none. */
-    private static string DescribeType(BoundExpression value)
-    {
-        return value.Type?.ToString()
-            ?? ((value.ConstantValue?.Kind == ConstantValueKind.Null) ? KGVL.KEYWORD_NULL : KGVL.KEYWORD_DEFAULT);
-    }
-
-    private static string GetPassingKeyword(FunctionParameterModifier passing)
-    {
-        return passing switch
-        {
-            FunctionParameterModifier.Ref => KGVL.KEYWORD_REF,
-            FunctionParameterModifier.Out => KGVL.KEYWORD_OUT,
-            FunctionParameterModifier.In => KGVL.KEYWORD_IN,
-            _ => throw new ArgumentException($"\"{passing}\" is no way of passing a variable.", nameof(passing))
-        };
     }
 }

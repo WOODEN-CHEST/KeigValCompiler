@@ -1,0 +1,17 @@
+/* The only function named Main is not static, so it cannot be what the datapack runs, reported at its line.
+ * Expected output, 1 error:
+ *
+ *   line 13 PJ error 18    an instance Main
+ */
+
+using KGVL.Server;
+
+namespace Signature;
+
+public class Program
+{
+    public void Main()
+    {
+        MinecraftServer.SendMessage("Never sent");
+    }
+}

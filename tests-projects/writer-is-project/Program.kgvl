@@ -1,0 +1,19 @@
+/* The datapack's directory is the project's own, which holds a kgvl-build.json as one the compiler wrote does.
+ * Emptying it would delete the code, so the compiler refuses to write the datapack, reported with no place, and
+ * the project is left as it was.
+ * Expected output, 1 error:
+ *
+ *   PJ error 23    the datapack's directory is the project's
+ */
+
+using KGVL.Server;
+
+namespace IsProject;
+
+public class Program
+{
+    public static void Main()
+    {
+        MinecraftServer.SendMessage("Never written");
+    }
+}

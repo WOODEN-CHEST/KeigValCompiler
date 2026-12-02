@@ -1,4 +1,4 @@
-using KeigValCompiler.Main.Commandline;
+﻿using KeigValCompiler.Main.Commandline;
 using KeigValCompiler.Main.Project;
 
 namespace KeigValCompiler.Main;

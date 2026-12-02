@@ -30,6 +30,9 @@ internal sealed class BoundMethodGroup : BoundExpression
      * is why no instance function can be reached there. */
     internal bool IsInInitializer { get; private init; }
 
+    /* Whether the name was reached through a type written before the '.', which reaches no instance function. */
+    internal bool IsThroughType { get; init; }
+
     /* For a name which is both a value and its own type: the messages binding the value gave, reported only if
      * the call chooses an instance function. */
     internal CompilerMessageCollection? ValueMessages { get; private init; }

@@ -1,1 +1,1 @@
-tellraw @a {text:"Hello World!",color:"gold"}
+tellraw @a {text:"Hello ",color:"gold",extra:[{text:"World",color:"green",bold:true},{text:"!",color:"aqua"}]}

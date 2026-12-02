@@ -14,4 +14,10 @@ internal sealed record OperatorCandidate(
     PackFunction? Method,
     IReadOnlyList<SemanticType> ParameterTypes,
     SemanticType ReturnType,
-    bool IsLifted);
+    bool IsLifted)
+{
+    // Internal fields.
+    /* For the operators C# gives enums for subtraction, the priority Roslyn gives each, which decides between two
+     * of them before their conversions do, the lower being better; null for every other operator. */
+    internal int? Priority { get; init; } = null;
+}

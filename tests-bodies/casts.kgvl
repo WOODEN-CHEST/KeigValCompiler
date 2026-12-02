@@ -1,8 +1,9 @@
 /* Casts and type tests the resolution stage has to accept, since C# accepts them: casts of constants which fit,
  * folded as C# folds them, a decimal truncated towards zero and an integer made a decimal rounded to its nine digits
  * by a cast; casts between numeric types and enums, through references, boxing and unboxing, Nullables and
- * user-defined operators, of null and "default"; and "is" and "as" where only running the code can tell, between
- * classes, interfaces, structures, Nullables and generic parameters, which C# gives no warning about. */
+ * user-defined operators, of null and "default", and of "?:" with no type of its own, which the cast gives one, as
+ * C# does since version 9; and "is" and "as" where only running the code can tell, between classes, interfaces,
+ * structures, Nullables and generic parameters, which C# gives no warning about. */
 
 namespace Casts;
 
@@ -62,5 +63,17 @@ public class Generic<T>
     {
         bool isText = value is string;
         string? asText = value as string;
+    }
+}
+
+public class TypelessCasts
+{
+    public void Run(bool flag, Dog dog, Animal animal, KGVL.Exception exception)
+    {
+        int? wrapped = (int?)(flag ? 1 : null);
+        object boxed = (object)(flag ? 1 : "a");
+        int thrown = (int)(flag ? throw exception : throw exception);
+        Animal common = (Animal)(flag ? dog : null);
+        object either = (object)(flag ? dog : 1);
     }
 }

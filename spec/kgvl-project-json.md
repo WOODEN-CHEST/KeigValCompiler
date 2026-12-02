@@ -12,7 +12,8 @@ every mandatory setting.
 ```JSON
 {
     "name": "MyProject", // The human-readable name of the project, used for datapack directory name and display purposes. 
-                         // May be any string. Mandatory.
+                         // May be any string usable as a directory's name: not blank, not "." or "..", and
+                         // without control characters or any of < > : " / \ | ? *. Mandatory.
 
     "description": "This is a cool project!", // The human-readable description of the project, also used for display purposes.
                                               // Optional. If not present, defaults to empty string.

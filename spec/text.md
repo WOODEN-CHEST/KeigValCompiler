@@ -14,7 +14,8 @@ component and leave the original as it is.
 One `TextComponent` class stands for every kind of component the game has. Which kind a component is, plain text or
 a translated text for example, is part of its value, not of its type. Components are made by the class's static
 `Create` functions: `Create` makes plain text, and every other kind has its own, named after it, such as
-`CreateTranslatable`.
+`CreateTranslatable`. `TextComponent.Empty` is a component with no text and no style, and `CreateEmpty` is another
+way to reach it.
 
 A string converts implicitly to a `TextComponent` of plain text, so a string can be given wherever a component is
 expected. `Append` adds a component to another as its last part. `+` joins two components so that each keeps its own
@@ -35,8 +36,9 @@ its parent is. A part is as its parent is in every style it does not set, as in 
 
 `TextComponentBuilder` makes a component in steps. A builder is made by `TextComponentBuilder.Create`, by
 `TextComponent.CreateBuilder`, which takes the same arguments, or from a component by its `ToBuilder`, which starts from
-that component. The builder's `Set` methods, such as `SetColor`, and its `Append` change the builder and return it, so
-that calls can be chained, and `Build` makes the component.
+that component. Given no arguments, `TextComponentBuilder.Create` and `TextComponent.CreateBuilder` start from the empty
+component. The builder's `Set` methods, such as `SetColor`, and its `Append` change the builder and return it, so that
+calls can be chained, and `Build` makes the component.
 
 Only the builder changes. A component's own methods are named `With`, such as `WithColor`, and return a new component.
 

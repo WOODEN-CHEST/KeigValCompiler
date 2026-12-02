@@ -2,11 +2,15 @@
  * promotion through the library's builtin operators, which stand in for C#'s predefined ones, byte + byte being
  * int + int by the rule that an integer type is a better conversion target than decimal; the
  * unary operators, shifts, comparisons and bool's operators, "&&" and "||"; string concatenation through String's
- * own operators; the operators C# gives enums and delegates, equality of references and of a Nullable with null;
- * lifted operators on Nullables; user-defined operators of a structure, of a class's base class, and a generic
- * parameter's static ones through its constraint; and constants worked out as C# works them out, a shift's count
- * masked, "-2147483648" an int, a decimal divided by zero an infinity rather than C#'s error,
- * and an integer constant converting to decimal when it fits. */
+ * own operators; the operators C# gives enums and delegates, "int - E" giving the enum among them, ranked after
+ * "E - E" as Roslyn ranks them, so that "0 - e" is an int; equality of references, generic parameters known to be
+ * references among them, compared as their effective base classes, and of a Nullable with null; lifted operators on
+ * Nullables; user-defined operators of a structure, of a class's base class, of an interface and the interfaces it
+ * derives from, and a generic parameter's static ones through its constraint; constants worked out as C# works them
+ * out, a shift's count masked, "-2147483648" an int, a decimal divided by zero an infinity rather than C#'s error,
+ * an integer constant converting to decimal when it fits, and lifted "==" and "!=" of constants, one of them null,
+ * folded as Roslyn folds them; and comparisons C# gives no warning about: a char with a constant outside its values,
+ * and references where the object one is written as a cast. */
 
 namespace Operators;
 
@@ -110,5 +114,62 @@ public class Operating
         decimal sum = price + price;
         bool cheaper = price < 10;
         decimal remainder = price % 3;
+    }
+}
+
+public struct Pair
+{
+    public static bool operator ==(Pair left, Pair right) => true;
+    public static bool operator !=(Pair left, Pair right) => false;
+    public override bool Equals(object other) => true;
+    public override int GetHashCode() => 0;
+}
+
+public interface IShape
+{
+    static IShape operator +(IShape left, IShape right) => left;
+    static IShape operator -(IShape value) => value;
+}
+
+public interface IRound : IShape
+{
+    static IRound operator +(IRound left, IRound right) => left;
+}
+
+public interface ISquare : IShape { }
+public interface IBoth : IRound, ISquare { }
+
+public class Folded
+{
+    public const Color FromOne = 1 - Color.Green;
+    public const int Distance = 0 - Color.Blue;
+    public const bool BothNull = (int?)null == (int?)null;
+    public const bool OneNull = (int?)null != (long?)null;
+    public const bool PairsNull = (Pair?)null == (Pair?)null;
+
+    public void Run<T, U, V, W>(int whole, int? count, Color color, Color? maybe, char letter, string text,
+        object anything, Animal animal, Dog dog, IShape shape, IRound round, ISquare square, IBoth both, T first,
+        U second, V third, W fourth) where T : class where U : class where V : Animal where W : IShape
+    {
+        Color fromWhole = whole - color;
+        Color fromTwo = 2 - color;
+        Color? liftedBoth = count - maybe;
+        Color? liftedRight = whole - maybe;
+        int between = color - color;
+        Color fewer = color - 1;
+        IShape added = shape + shape;
+        IShape negated = -shape;
+        IShape squares = square + square;
+        IShape bothAdded = both + both;
+        IShape mixed = round + shape;
+        bool sameKind = first == second;
+        bool toAnimal = first == animal;
+        bool toDog = third == dog;
+        bool toFirst = third == first;
+        bool toNull = fourth == null;
+        bool beyond = letter == 70000;
+        bool below = letter < -1;
+        bool castLeft = (object)anything == text;
+        bool castRight = text != (object)anything;
     }
 }

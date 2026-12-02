@@ -1,0 +1,12 @@
+/* A project's file which gives neither of the settings every project has to give: the name is not given, and is
+ * reported as missing, with no place, while the namespace is given a value of the wrong kind, which is reported at
+ * its line, and not as missing too.
+ * Expected output, 2 errors:
+ *
+ *   PJ error 9             "name" is not given
+ *   line 11 PJ error 6     "namespace" given a number
+ */
+{
+    "description": "No name, and a namespace of the wrong kind.",
+    "namespace": 5
+}

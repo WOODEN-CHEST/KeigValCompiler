@@ -1,0 +1,6 @@
+{
+    // The datapack's directory, "../../tests-projects", is the one holding the project.
+    "name": "tests-projects",
+    "namespace": "holds",
+    "output_directory": "../.."
+}

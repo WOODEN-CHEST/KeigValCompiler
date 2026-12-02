@@ -1,10 +1,14 @@
 /* Compound assignment, "++" and "--", "?:", "??", "??=", "?." and throw expressions the resolution stage has to
  * accept, since C# accepts them: a builtin operator's result converted back to a smaller target, as "tiny += 1"
  * does, a shift's too, string concatenation, lifted operators, an enum's operators and user-defined "++", through
- * locals, parameters, fields and properties; "?:" of a common type, of null and a reference, and of no common type
- * given one by where it is used, as C# allows since version 9, constant when all three parts are; "??" giving a
- * Nullable's value type, the left value's type, or the right value's, with a throw on its right; "??=" alike;
- * "?." on a reference, chained, giving a Nullable of a value type; and a throw as a branch of "?:". */
+ * locals, parameters, fields and properties; "?:" of a common type, of null and a reference, of a type which a
+ * constant converts to, as an int constant to uint, zero to an enum, an integer constant to decimal and a long
+ * constant to ulong, and of no common type given one by where it is used, as C# allows since version 9: by an
+ * assignment, an operator, a compound assignment or an "?:" around it, constant when all three parts are; "??"
+ * giving a Nullable's value type, the left value's type, or the right value's, with a throw on its right, and with
+ * the literal null on its left; "??=" alike; "?." on a reference, chained, giving a Nullable of a value type, and
+ * on generic parameters not known to be value types, one reaching a value of such a parameter's type when nothing
+ * uses it; and a throw as a branch of "?:". */
 
 using KGVL;
 namespace Compound;
@@ -44,6 +48,10 @@ public class Compound
         flag &= true;
         whole <<= 2;
         tiny <<= 1;
+        int local = whole;
+        local -= 2;
+        local++;
+        --local;
         tiny >>= 1;
         holder.Field += 1;
         holder.Property *= 2;
@@ -82,4 +90,48 @@ public class Compound
         int? alreadyNullable = holder?.Maybe;
         int branchThrows = flag ? throw exception : 1;
     }
+}
+
+public interface IShape
+{
+    int Sides { get; }
+    string Name { get; }
+    void Do();
+}
+
+public class Box<T>
+{
+    public T Item;
+    public T Get() => Item;
+}
+
+public class Typeless
+{
+    public void Run<T, U, W>(bool flag, int? maybe, uint unsigned, Level level, string text, object anything,
+        T shape, U free, W reference, Box<U> box) where T : IShape where W : class, IShape
+    {
+        int? added = (flag ? 1 : null) + 1;
+        bool isNull = (flag ? 1 : null) == null;
+        maybe += flag ? 1 : null;
+        int? nested = flag ? (flag ? 1 : null) : 2;
+        object nestedBoth = flag ? (flag ? 1 : "a") : (flag ? 2 : "b");
+        var widened = flag ? 1 : 1u;
+        var enumZero = flag ? 0 : level;
+        var price = flag ? 1 : 2.5;
+        var unsignedFirst = flag ? unsigned : 5;
+        var longToUnsigned = flag ? 5L : 5UL;
+        var levelFirst = flag ? level : 0;
+        uint sum = (flag ? 1 : 1u) + 1;
+        string fromNull = null ?? text;
+        int? fromNullNullable = null ?? maybe;
+        object fromNullObject = null ?? anything;
+        int? sides = shape?.Sides;
+        string name = shape?.Name;
+        string freeText = free?.ToString();
+        shape?.Do();
+        int? referenceSides = reference?.Sides;
+        box?.Get();
+    }
+
+    public void Unused<U>(Box<U> box) => box?.Get();
 }

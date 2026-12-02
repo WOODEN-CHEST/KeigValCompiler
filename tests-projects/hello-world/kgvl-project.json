@@ -1,5 +1,6 @@
 {
-    // The first datapack: a gold "Hello World!" in every player's chat when the datapack loads.
+    // The first datapack: "Hello World!" in every player's chat when the datapack loads, made of a gold "Hello ",
+    // a bold green "World" and an aqua "!".
     "name": "Hello World",
     "description": "Says hello.",
     "namespace": "hello"

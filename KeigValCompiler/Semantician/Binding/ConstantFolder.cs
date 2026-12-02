@@ -55,7 +55,6 @@ internal static class ConstantFolder
         }
     }
 
-
     /* A constant converted explicitly, which is still a constant when C# says so. Between the numeric types, and
      * between them and enums, whose values are ints, the value is converted as the runtime converts it: an integer
      * or a char kept as it is, a decimal truncated towards zero, and an integer made a decimal rounded to its nine
@@ -107,12 +106,11 @@ internal static class ConstantFolder
         return (Target == LibraryTypes.Char) ? ConstantValue.FromChar((char)Whole) : ConstantValue.FromInteger(Whole);
     }
 
-
     /* An operator on constants, worked out as C# works it out, when C# says it gives a constant: one of the
      * library's builtin operators, its string concatenation and inequality (WellKnownMember), or one the language
-     * gives enums, never a lifted one, on constant operands already converted to what it takes. An integer result
-     * outside its type, or an integer divided by zero, is an error, as in C#, and gives no constant; decimals are
-     * worked out as the runtime works them out, with no error. */
+     * gives enums, never a lifted one, on constant operands already converted to what it takes; FoldNullableEquality
+     * is Roslyn's one exception. An integer result outside its type, or an integer divided by zero, is an error, as
+     * in C#, and gives no constant; decimals are worked out as the runtime works them out, with no error. */
     internal static ConstantValue? FoldOperator(OperatorCandidate candidate, IReadOnlyList<ConstantValue?> operands,
         out ConstantFoldError error)
     {
@@ -154,8 +152,59 @@ internal static class ConstantFolder
         };
     }
 
+    /* A lifted "==" or "!=", user-defined ones included, between two values each converted from a constant, at
+     * least one of them null, which Roslyn makes a constant after the native compiler, against C#'s specification:
+     * whether both are null, for "==", or not, for "!=". As in Roslyn, a predefined operator comparing the literal
+     * null with a value written as a Nullable, as "(int?)5 == null", is no constant, Roslyn comparing them in another
+     * way; "5 == null" is one. Null for anything else. */
+    internal static ConstantValue? FoldNullableEquality(OperatorCandidate candidate, BoundExpression left,
+        BoundExpression right)
+    {
+        ArgumentNullException.ThrowIfNull(candidate, nameof(candidate));
+        ArgumentNullException.ThrowIfNull(left, nameof(left));
+        ArgumentNullException.ThrowIfNull(right, nameof(right));
+
+        if (!candidate.IsLifted
+            || (candidate.Operator is not (OverloadableOperator.Equals or OverloadableOperator.NotEquals))
+            || (left is not BoundConversion Left) || (right is not BoundConversion Right)
+            || (Left.Operand.ConstantValue is not ConstantValue First)
+            || (Right.Operand.ConstantValue is not ConstantValue Second))
+        {
+            return null;
+        }
+
+        bool IsFirstNull = First.Kind == ConstantValueKind.Null;
+        bool IsSecondNull = Second.Kind == ConstantValueKind.Null;
+        if (!IsFirstNull && !IsSecondNull)
+        {
+            return null;
+        }
+        bool IsPredefined = (candidate.Source != OperatorSource.Declared) || (candidate.Method?.Intrinsic != null);
+        if (IsPredefined && ((IsConvertedNullLiteral(Left) && IsWrittenNullable(Right))
+            || (IsConvertedNullLiteral(Right) && IsWrittenNullable(Left))))
+        {
+            return null;
+        }
+        return ConstantValue.FromBoolean((IsFirstNull == IsSecondNull)
+            == (candidate.Operator == OverloadableOperator.Equals));
+    }
+
 
     // Private static methods.
+    /* The literal null converted where a value of a type was needed, and not by a cast. */
+    private static bool IsConvertedNullLiteral(BoundConversion conversion)
+    {
+        return !conversion.IsExplicitlyWritten && ExpressionBinder.IsNullLiteral(conversion.Operand);
+    }
+
+    /* Whether a value converted for an operator is of a Nullable type as written: its cast's type when it is a
+     * cast, and otherwise the type of what was converted. */
+    private static bool IsWrittenNullable(BoundConversion conversion)
+    {
+        SemanticType? Written = conversion.IsExplicitlyWritten ? conversion.Type : conversion.Operand.Type;
+        return (Written != null) && NumericTypes.IsLibraryType(Written, LibraryTypes.Nullable);
+    }
+
     /* An operation of the library's on integers, of the operand type given, giving the result type given, worked
      * out exactly and then checked to fit, or, for bits and shifts, kept to the type's width, as C# keeps them: a
      * shift's count masked to the width, and an unsigned shift of a signed value shifting its bits. */
@@ -213,8 +262,8 @@ internal static class ConstantFolder
         }
     }
 
-    /* The operators C# gives enums, on their values, ints: E + U, U + E, E - E, E - U, the bitwise ones, ~ and the
-     * comparisons. */
+    /* The operators C# gives enums, on their values, ints: E + U, U + E, E - E, E - U, U - E, the bitwise ones, ~
+     * and the comparisons. */
     private static ConstantValue? FoldEnumeration(OverloadableOperator enumOperator, Int128 first, Int128? second,
         out ConstantFoldError error)
     {

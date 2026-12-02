@@ -33,6 +33,41 @@ internal sealed class ExpressionBinder
     }
 
 
+    // Internal static methods.
+    /* The literal "null", which has no type of its own. */
+    internal static bool IsNullLiteral(BoundExpression value)
+    {
+        ArgumentNullException.ThrowIfNull(value, nameof(value));
+        return (value.Type == null) && (value.ConstantValue?.Kind == ConstantValueKind.Null);
+    }
+
+    /* Whether a function is a static abstract or static virtual member of an interface, which C# lets only a
+     * generic parameter constrained to the interface reach (CS8926). */
+    internal static bool IsStaticAbstractOrVirtual(PackFunction function)
+    {
+        ArgumentNullException.ThrowIfNull(function, nameof(function));
+        return (MemberRelations.GetHoldingMember(function) is PackInterface)
+            && MemberRelations.IsStaticMember(function)
+            && function.HasAnyModifier(PackMemberModifiers.Abstract, PackMemberModifiers.Virtual);
+    }
+
+    /* A value's type as messages name it, or what it is when it has none: "null", a "? :" whose values have no
+     * type in common, or "default" written alone. */
+    internal static string DescribeType(BoundExpression value)
+    {
+        ArgumentNullException.ThrowIfNull(value, nameof(value));
+        if (value.Type != null)
+        {
+            return value.Type.ToString();
+        }
+        if (value is BoundConditional)
+        {
+            return $"{KGVL.TYPE_NULLABLE_INDICATOR} {KGVL.TERNARY_BRANCH_SEPARATOR}";
+        }
+        return IsNullLiteral(value) ? KGVL.KEYWORD_NULL : KGVL.KEYWORD_DEFAULT;
+    }
+
+
     // Internal methods.
     /* What a value written in the body is, which may be a type or a namespace, before a '.', or a property not
      * yet read. */
@@ -57,7 +92,7 @@ internal sealed class ExpressionBinder
             BinaryOperatorStatement { Operator: StatementOperator.NotNullOrElse } Coalescing
                 => BindNullCoalescing(Coalescing),
             BinaryOperatorStatement { Operator: StatementOperator.ContinueIfNotNull } Access
-                => BindConditionalAccess(Access),
+                => BindConditionalAccess(Access, true),
             UnaryOperatorStatement { Operator: StatementOperator.Increment or StatementOperator.Decrement } Increment
                 => BindIncrement(Increment),
             CastStatement Cast => BindCast(Cast),
@@ -81,6 +116,21 @@ internal sealed class ExpressionBinder
         return CheckValue(BindExpression(syntax));
     }
 
+    /* A value standing as a statement of its own, whose result nothing uses, as C# tells it: one not written in
+     * brackets. A "?." there may reach a value of a generic parameter's type, which could not be made nullable, and
+     * then gives nothing. */
+    internal BoundExpression BindStatementValue(Statement syntax)
+    {
+        ArgumentNullException.ThrowIfNull(syntax, nameof(syntax));
+
+        if (!syntax.IsParenthesized
+            && (syntax is BinaryOperatorStatement { Operator: StatementOperator.ContinueIfNotNull } Access))
+        {
+            return BindConditionalAccess(Access, false);
+        }
+        return BindValue(syntax);
+    }
+
     /* A value written in the body, read and converted implicitly to the type it is needed as. */
     internal BoundExpression BindConvertedValue(Statement syntax, SemanticType target)
     {
@@ -92,7 +142,8 @@ internal sealed class ExpressionBinder
      * it): known at compile time, and converting by one of the language's implicit conversions. A string, or a
      * value boxed, would be converted when the code runs, so a parameter of a reference type other than string
      * takes neither, and a Nullable's default value wraps no value of a structure. Each mistake is reported at the
-     * value, in that order. Null when there is one, or when the value has one of its own, which has been
+     * value, in that order. A "?:" with no type of its own, which converts as a whole, is the value it chooses
+     * (GetConstantChoice). Null when there is a mistake, or when the value has one of its own, which has been
      * reported. */
     internal BoundExpression? BindDefaultValue(FunctionParameter parameter)
     {
@@ -122,7 +173,7 @@ internal sealed class ExpressionBinder
         if (!Implicit.DoesExist || (Implicit.Kind == ConversionKind.ImplicitUserDefined))
         {
             Error = ErrorCreator.DefaultValueWithoutConversion.CreateOptions(Name, Kind, MemberName,
-                DescribeOperandType(Value), Type.ToString());
+                DescribeType(Value), Type.ToString());
         }
         else if ((Implicit.Kind == ConversionKind.Boxing) || ((Implicit.Kind == ConversionKind.ImplicitReference)
             && (Value.Type != null) && NumericTypes.IsLibraryType(Value.Type, LibraryTypes.String)))
@@ -143,12 +194,12 @@ internal sealed class ExpressionBinder
             _body.AddError(Found, Syntax);
             return null;
         }
-        return Convert(Value, Type, Syntax);
+        return Convert(GetConstantChoice(Value) ?? Value, Type, Syntax);
     }
 
     /* What is bound, as a value read: a type or a namespace is reported, as C# reports one where a value is
      * needed, and a property is read through its getter, which it has to have, and which has to be usable here. A
-     * group of functions named without a call is bound by a later step. */
+     * group of functions named without a call is not bound, and becomes BoundNotYetSupported. */
     internal BoundExpression CheckValue(BoundExpression bound)
     {
         ArgumentNullException.ThrowIfNull(bound, nameof(bound));
@@ -198,7 +249,7 @@ internal sealed class ExpressionBinder
         }
         if (value is BoundConditional { Type: null } Conditional)
         {
-            return ConvertConditional(Conditional, target, syntax);
+            return ConvertConditional(Conditional, target);
         }
 
         Conversion Implicit = _body.Context.Conversions.ClassifyImplicit(value, target);
@@ -249,8 +300,306 @@ internal sealed class ExpressionBinder
         return new BoundBaseReference(syntax, BaseClass);
     }
 
+    /* A type's default value is a constant for the types C# says: zero of a numeric type or an enum, false, the
+     * char zero, and null of a reference type, a generic parameter known to be one included. */
+    internal ConstantValue? GetDefaultConstant(SemanticType type)
+    {
+        ArgumentNullException.ThrowIfNull(type, nameof(type));
+
+        LibraryType? Known = NumericTypes.GetLibraryType(type);
+        if (Known == LibraryTypes.Decimal)
+        {
+            return ConstantValue.FromDecimal(TwoIntDecimal.Zero);
+        }
+        if (Known == LibraryTypes.Char)
+        {
+            return ConstantValue.FromChar(KGVL.CHAR_NONE);
+        }
+        if (NumericTypes.IsInteger(type) || (type is DeclaredType { Declaration: PackEnumeration }))
+        {
+            return ConstantValue.FromInteger(0);
+        }
+        if (Known == LibraryTypes.Boolean)
+        {
+            return ConstantValue.False;
+        }
+        return Resolution.Hierarchy.IsReferenceType(type) ? ConstantValue.Null : null;
+    }
+
+    /* Reports "?:" which has no type of its own, nor gets one from where it is used. */
+    internal BoundExpression ReportConditionalWithoutType(BoundConditional conditional)
+    {
+        ArgumentNullException.ThrowIfNull(conditional, nameof(conditional));
+
+        _body.AddError(ErrorCreator.ConditionalWithoutType.CreateOptions(DescribeType(conditional.WhenTrue),
+            DescribeType(conditional.WhenFalse)), conditional.Syntax!);
+        return new BoundBadExpression(conditional.Syntax!, conditional);
+    }
+
+    /* Whether a member is being given a value while what it belongs to is being made: in a constructor of the
+     * type declaring it, static for a static member, and for an instance member on the object being made; and
+     * for an instance member, when allowed, in an "init" accessor of that type. */
+    internal bool IsBeingMade(PackMember member, BoundExpression? receiver, bool isInitAccessorAllowed)
+    {
+        ArgumentNullException.ThrowIfNull(member, nameof(member));
+
+        PackFunction? Function = _body.Function;
+        if ((Function == null) || !ReferenceEquals(_body.ContainingType?.Declaration,
+            MemberRelations.GetHoldingMember(member)))
+        {
+            return false;
+        }
+
+        bool IsStaticMember = MemberRelations.IsWrittenStatic(member);
+        bool IsConstructor = (Function is PackConstructor)
+            && (MemberRelations.IsWrittenStatic(Function) == IsStaticMember);
+        bool IsInitAccessor = isInitAccessorAllowed && !IsStaticMember && MemberRelations.IsAccessor(Function)
+            && (Function.SelfIdentifier.SourceCodeName == KGVL.KEYWORD_INIT);
+        return (IsConstructor || IsInitAccessor) && (IsStaticMember || (receiver is BoundThisReference));
+    }
+
+
+    // Private static methods.
+    /* Whether a default value is known when the code is compiled, as Roslyn decides it: a constant, or "?:" with no
+     * type of its own which chooses one (GetConstantChoice), or a "default", cast or not, which a structure's default
+     * value is, though it is no constant. A cast of a constant which gives no constant, as "(int?)5", is not, as in
+     * Roslyn. */
+    private static bool IsKnownWhenCompiled(BoundExpression value)
+    {
+        if (GetConstantChoice(value) != null)
+        {
+            return true;
+        }
+
+        BoundExpression Unconverted = value;
+        while (Unconverted is BoundConversion Conversion)
+        {
+            Unconverted = Conversion.Operand;
+        }
+        return Unconverted is BoundDefault;
+    }
+
+    /* A value which is a constant, or what "?:" with no type of its own chooses when its condition is a constant
+     * and its values are such values, which C# then takes for its constant, as in "true ? 1 : null"; null for
+     * any other value. */
+    private static BoundExpression? GetConstantChoice(BoundExpression value)
+    {
+        if (value.ConstantValue != null)
+        {
+            return value;
+        }
+        if ((value is not BoundConditional { Type: null } Conditional)
+            || (Conditional.Condition.ConstantValue?.Kind != ConstantValueKind.Boolean))
+        {
+            return null;
+        }
+
+        BoundExpression? WhenTrue = GetConstantChoice(Conditional.WhenTrue);
+        BoundExpression? WhenFalse = GetConstantChoice(Conditional.WhenFalse);
+        if ((WhenTrue == null) || (WhenFalse == null))
+        {
+            return null;
+        }
+        return Conditional.Condition.ConstantValue.Boolean ? WhenTrue : WhenFalse;
+    }
+
+    /* The conversions by which "as" finds what a value is, as C# lists them. */
+    private static bool IsAsConversion(Conversion conversion)
+    {
+        return conversion.Kind is ConversionKind.Identity or ConversionKind.ImplicitNullable
+            or ConversionKind.ExplicitNullable or ConversionKind.ImplicitReference or ConversionKind.ExplicitReference
+            or ConversionKind.Boxing or ConversionKind.Unboxing or ConversionKind.NullLiteral;
+    }
+
+    /* Whether a type is a generic parameter, or is made with one, as a type argument or around it. */
+    private static bool InvolvesGenericParameter(SemanticType type)
+    {
+        return (type is GenericParameterType) || ((type is DeclaredType Declared)
+            && (Declared.TypeArguments.Any(argument => InvolvesGenericParameter(argument))
+                || ((Declared.ContainingType != null) && InvolvesGenericParameter(Declared.ContainingType))));
+    }
+
+    /* The type of the value which always has one, as the warning names it: what was converted to a Nullable. */
+    private static SemanticType GetValuedType(BoundExpression value)
+    {
+        BoundExpression Unconverted = value;
+        while (Unconverted is BoundConversion { Conversion.Kind: ConversionKind.ImplicitNullable
+            or ConversionKind.ExplicitNullable } Converted)
+        {
+            Unconverted = Converted.Operand;
+        }
+        return Unconverted.Type!;
+    }
+
+    /* What both operands name, as messages name it, when they are the same variable, as Roslyn tells it for its
+     * warning (IsSameLocalOrField), past the conversions on them which are implicit: the same local, the same
+     * parameter, "this" both times, the same field of the same object, a static field of any, or the same enum
+     * constant; null otherwise. */
+    private static string? GetSameVariableName(BoundExpression left, BoundExpression right)
+    {
+        return IsSameVariable(left, right) ? DescribeVariable(StripImplicitConversions(left)) : null;
+    }
+
+    private static bool IsSameVariable(BoundExpression? first, BoundExpression? second)
+    {
+        if ((first == null) || (second == null))
+        {
+            return (first == null) && (second == null);
+        }
+        if (first.HasErrors || second.HasErrors)
+        {
+            return false;
+        }
+
+        return (StripImplicitConversions(first), StripImplicitConversions(second)) switch
+        {
+            (BoundLocal First, BoundLocal Second) => ReferenceEquals(First.Local, Second.Local),
+            (BoundParameter First, BoundParameter Second) => ReferenceEquals(First.Parameter, Second.Parameter),
+            (BoundThisReference, BoundThisReference) => true,
+            (BoundFieldAccess First, BoundFieldAccess Second) => ReferenceEquals(First.Field, Second.Field)
+                && Equals(First.ContainingType, Second.ContainingType)
+                && (MemberRelations.IsStaticMember(First.Field) || IsSameVariable(First.Receiver, Second.Receiver)),
+            (BoundEnumConstant First, BoundEnumConstant Second) => ReferenceEquals(First.Constant, Second.Constant),
+            _ => false
+        };
+    }
+
+    /* A value past the conversions on it which are implicit, as Roslyn strips them to tell whether two values are
+     * the same variable: a cast making one included, but for a user-defined one, which C# makes an explicit one
+     * when it is written as a cast. */
+    private static BoundExpression StripImplicitConversions(BoundExpression value)
+    {
+        BoundExpression Current = value;
+        while ((Current is BoundConversion Converted) && Converted.Conversion.IsImplicit
+            && !(Converted.IsExplicitlyWritten && Converted.Conversion.IsUserDefined))
+        {
+            Current = Converted.Operand;
+        }
+        return Current;
+    }
+
+    /* A variable as the warning about comparing it with itself names it: a local or parameter by its name, a field
+     * through what it belongs to, as written, and an enum constant through its enum. */
+    private static string DescribeVariable(BoundExpression variable)
+    {
+        return variable switch
+        {
+            BoundLocal Local => Local.Local.Name,
+            BoundParameter Parameter => Parameter.Parameter.SelfIdentifier.SourceCodeName,
+            BoundThisReference => KGVL.KEYWORD_THIS,
+            BoundFieldAccess { Receiver: BoundExpression Receiver } Field
+                when !MemberRelations.IsStaticMember(Field.Field)
+                    && (Receiver is not BoundThisReference { IsImplicit: true })
+                => DescribeVariable(StripImplicitConversions(Receiver)) + KGVL.MEMBER_ACCESS
+                    + Field.Field.SelfIdentifier.SourceCodeName,
+            BoundFieldAccess Field => Field.Field.SelfIdentifier.SourceCodeName,
+            BoundEnumConstant Constant => Constant.Type!.ToString() + KGVL.MEMBER_ACCESS + Constant.Constant.Name,
+            _ => throw new ArgumentException($"\"{variable}\" names no variable.", nameof(variable))
+        };
+    }
+
+    /* Whether a value compared as a reference is written as a cast to object, or is the constant null, which C#
+     * gives no warning about comparing with a value of a type with an equality of its own. A cast to another type
+     * still warns, as in Roslyn, which looks for the cast after the conversion to object. */
+    private static bool IsMeantAsReference(BoundExpression value)
+    {
+        return ((value is BoundConversion { IsExplicitlyWritten: true } Cast)
+                && NumericTypes.IsLibraryType(Cast.Type!, LibraryTypes.Object))
+            || (value.ConstantValue?.Kind == ConstantValueKind.Null);
+    }
+
+    private static bool HasOwnOperator(SemanticType type, OverloadableOperator kind)
+    {
+        return (type is DeclaredType { Declaration: IOperatorOverloadHolder Holder })
+            && Holder.OperatorOverloads[kind].Any();
+    }
+
+    /* "default" written alone, which takes its type from where it is used. */
+    private static bool IsDefaultLiteral(BoundExpression value)
+    {
+        return value is BoundDefault { Type: null };
+    }
+
+    /* An operator overload resolution could choose, as messages name it, with what it takes. */
+    private static string DescribeCandidate(OperatorCandidate candidate)
+    {
+        string Parameters = KGVL.OPEN_PARENTHESIS + string.Join(KGVL.COMMA + " ",
+            candidate.ParameterTypes.Select(type => type.ToString())) + KGVL.CLOSE_PARENTHESIS;
+        return (candidate.Method != null) ? MemberRelations.GetQualifiedDisplayName(candidate.Method) + Parameters
+            : KGVL.KEYWORD_OPERATOR + " " + SignatureFormatter.GetOperatorSpelling(candidate.Operator) + Parameters;
+    }
+
+    /* The operator a written one runs as, or null for one which no type can declare: "&&", "||", "??", "?.", "is"
+     * and "as", and the event ones. */
+    private static OverloadableOperator? GetOverloadableOperator(StatementOperator written)
+    {
+        return written switch
+        {
+            StatementOperator.Addition => OverloadableOperator.Addition,
+            StatementOperator.Subtraction => OverloadableOperator.Subtraction,
+            StatementOperator.Multiplication => OverloadableOperator.Multiplication,
+            StatementOperator.Division => OverloadableOperator.Division,
+            StatementOperator.Modulo => OverloadableOperator.Modulo,
+            StatementOperator.Negation => OverloadableOperator.Negation,
+            StatementOperator.UnaryPlus => OverloadableOperator.UnaryPlus,
+            StatementOperator.Not => OverloadableOperator.LogicalNot,
+            StatementOperator.BitwiseComplement => OverloadableOperator.BitwiseComplement,
+            StatementOperator.Increment => OverloadableOperator.Increment,
+            StatementOperator.Decrement => OverloadableOperator.Decrement,
+            StatementOperator.Equals => OverloadableOperator.Equals,
+            StatementOperator.NotEquals => OverloadableOperator.NotEquals,
+            StatementOperator.LargerThan => OverloadableOperator.LargerThan,
+            StatementOperator.LessThan => OverloadableOperator.LessThan,
+            StatementOperator.LargerOrEqual => OverloadableOperator.LargerOrEqual,
+            StatementOperator.LessThanOrEqual => OverloadableOperator.LessThanOrEqual,
+            StatementOperator.LeftShift => OverloadableOperator.LeftShift,
+            StatementOperator.RightShift => OverloadableOperator.RightShift,
+            StatementOperator.UnsignedRightShift => OverloadableOperator.UnsignedRightShift,
+            StatementOperator.BitwiseAnd => OverloadableOperator.BitwiseAnd,
+            StatementOperator.BitwiseOr => OverloadableOperator.BitwiseOr,
+            StatementOperator.BitwiseXor => OverloadableOperator.BitwiseXor,
+            _ => null
+        };
+    }
+
+    /* The operator a compound assignment's runs. */
+    private static OverloadableOperator GetCompoundOperator(AssignmentOperator written)
+    {
+        return written switch
+        {
+            AssignmentOperator.AddAssign => OverloadableOperator.Addition,
+            AssignmentOperator.SubtractAssign => OverloadableOperator.Subtraction,
+            AssignmentOperator.MultiplyAssign => OverloadableOperator.Multiplication,
+            AssignmentOperator.DivideAssign => OverloadableOperator.Division,
+            AssignmentOperator.ModuloAssign => OverloadableOperator.Modulo,
+            AssignmentOperator.BitwiseAndAssign => OverloadableOperator.BitwiseAnd,
+            AssignmentOperator.BitwiseOrAssign => OverloadableOperator.BitwiseOr,
+            AssignmentOperator.BitwiseXorAssign => OverloadableOperator.BitwiseXor,
+            AssignmentOperator.LeftShiftAssign => OverloadableOperator.LeftShift,
+            AssignmentOperator.RightShiftAssign => OverloadableOperator.RightShift,
+            AssignmentOperator.UnsignedRightShiftAssign => OverloadableOperator.UnsignedRightShift,
+            _ => throw new ArgumentException($"\"{written}\" is no compound assignment.", nameof(written))
+        };
+    }
+
 
     // Private methods.
+    /* Whether the operator chosen is a static abstract or static virtual member of an interface found through a
+     * value of no generic parameter's type, which C# reports (CS8926), as only a generic parameter constrained to
+     * the interface reaches one; reported when it is. */
+    private bool IsStaticAbstractOperatorMisused(OperatorCandidate chosen, IReadOnlyList<BoundExpression> operands,
+        Statement syntax)
+    {
+        if ((chosen.Method == null) || !IsStaticAbstractOrVirtual(chosen.Method)
+            || operands.Any(operand => operand.Type is GenericParameterType))
+        {
+            return false;
+        }
+        _body.AddError(ErrorCreator.StaticAbstractMemberNotThroughParameter.CreateOptions(
+            MemberRelations.GetQualifiedDisplayName(chosen.Method)), syntax);
+        return true;
+    }
+
     /* A literal's type is C#'s: a whole number's the first of int, uint, long and ulong which holds it, narrowed
      * by its suffix, and a number with a fraction or exponent a decimal, KGVL having no binary floating point. The
      * literal null has no type. */
@@ -353,54 +702,11 @@ internal sealed class ExpressionBinder
         return new BoundDefault(syntax, Type, GetDefaultConstant(Type));
     }
 
-    /* A type's default value is a constant for the types C# says: zero of a numeric type or an enum, false, the
-     * char zero, and null of a reference type, a generic parameter known to be one included. */
-    internal ConstantValue? GetDefaultConstant(SemanticType type)
-    {
-        ArgumentNullException.ThrowIfNull(type, nameof(type));
-
-        LibraryType? Known = NumericTypes.GetLibraryType(type);
-        if (Known == LibraryTypes.Decimal)
-        {
-            return ConstantValue.FromDecimal(TwoIntDecimal.Zero);
-        }
-        if (Known == LibraryTypes.Char)
-        {
-            return ConstantValue.FromChar(KGVL.CHAR_NONE);
-        }
-        if (NumericTypes.IsInteger(type) || (type is DeclaredType { Declaration: PackEnumeration }))
-        {
-            return ConstantValue.FromInteger(0);
-        }
-        if (Known == LibraryTypes.Boolean)
-        {
-            return ConstantValue.False;
-        }
-        return Resolution.Hierarchy.IsReferenceType(type) ? ConstantValue.Null : null;
-    }
-
-    /* Whether a default value is known when the code is compiled, as Roslyn decides it: a constant, or a "default",
-     * cast or not, which a structure's default value is, though it is no constant. A cast of a constant which gives
-     * no constant, as "(int?)5", is not, as in Roslyn. */
-    private static bool IsKnownWhenCompiled(BoundExpression value)
-    {
-        if (value.ConstantValue != null)
-        {
-            return true;
-        }
-
-        BoundExpression Unconverted = value;
-        while (Unconverted is BoundConversion Conversion)
-        {
-            Unconverted = Conversion.Operand;
-        }
-        return Unconverted is BoundDefault;
-    }
-
     /* "(T)value", converted as C# casts it: by its implicit conversion when it has one, otherwise by an explicit
      * one, either of which may be user-defined. A cast which no conversion makes is reported as C# reports it,
      * and so is a constant cast to a numeric type or an enum it does not fit, since a constant out of its target's
-     * range is an error, casts included, there being no "unchecked". */
+     * range is an error, casts included, there being no "unchecked". A "?:" with no type of its own is given the
+     * type, as C# gives it since version 9, each of its values converted to it implicitly. */
     private BoundExpression BindCast(CastStatement syntax)
     {
         SemanticType Target = _body.ReadType(syntax.TargetCastType, syntax);
@@ -416,6 +722,12 @@ internal sealed class ExpressionBinder
         if (IsTargetBad || Value.HasErrors || (Value.Type is ErrorType))
         {
             return new BoundBadExpression(syntax, Value);
+        }
+        if (Value is BoundConditional { Type: null } Conditional)
+        {
+            BoundExpression Converted = ConvertConditional(Conditional, Target);
+            return Converted.HasErrors ? new BoundBadExpression(syntax, Converted)
+                : new BoundConversion(syntax, Converted, Conversion.Identity, Target, true, Converted.ConstantValue);
         }
 
         Conversion Implicit = _body.Context.Conversions.ClassifyImplicit(Value, Target);
@@ -447,7 +759,8 @@ internal sealed class ExpressionBinder
     }
 
     /* "value is T", a bool which is never a constant. As C# does, it warns when the types alone decide the answer,
-     * and when T is a static class, which nothing is. */
+     * and when T is a static class, which nothing is. The value has to have a type of its own, or be null, and T
+     * cannot be a reference type a '?' annotates, as in C#. */
     private BoundExpression BindIs(BinaryOperatorStatement syntax)
     {
         SemanticType? Target = BindTestedType((TypeOfStatement)syntax.Right, out bool IsStaticClass);
@@ -455,6 +768,15 @@ internal sealed class ExpressionBinder
         if ((Target == null) || Value.HasErrors || (Value.Type is ErrorType))
         {
             return new BoundBadExpression(syntax, Value);
+        }
+        if (RejectWithoutOwnType(Value, syntax) is BoundExpression Typeless)
+        {
+            return Typeless;
+        }
+        if (IsAnnotatedReferenceType(Target))
+        {
+            return Reject(Value, syntax, ErrorCreator.IsNullableReferenceType.CreateOptions(Target.ToString(),
+                Target.WithNullableAnnotation(false).ToString()));
         }
 
         if (IsStaticClass)
@@ -472,7 +794,8 @@ internal sealed class ExpressionBinder
     /* "value as T": the value when it is a T when the code runs, and null otherwise, as in C#. So T has to hold
      * null, and has to be reached from the value's type by a conversion which finds what the value is, or the two
      * have to involve a generic parameter, whose instantiations decide it. A conversion which could only make a
-     * new value, between numeric types inside Nullables, always gives null, which C# warns about. */
+     * new value, between numeric or enum types inside Nullables, always gives null, which C# warns about. The value
+     * has to have a type of its own, or be null, and T cannot be a reference type a '?' annotates, as in C#. */
     private BoundExpression BindAs(BinaryOperatorStatement syntax)
     {
         SemanticType? Target = BindTestedType((TypeOfStatement)syntax.Right, out bool IsStaticClass);
@@ -480,6 +803,15 @@ internal sealed class ExpressionBinder
         if ((Target == null) || Value.HasErrors || (Value.Type is ErrorType))
         {
             return new BoundBadExpression(syntax, Value);
+        }
+        if (RejectWithoutOwnType(Value, syntax) is BoundExpression Typeless)
+        {
+            return Typeless;
+        }
+        if (IsAnnotatedReferenceType(Target))
+        {
+            return Reject(Value, syntax, ErrorCreator.AsNullableReferenceType.CreateOptions(Target.ToString(),
+                Target.WithNullableAnnotation(false).ToString()));
         }
 
         if (IsStaticClass)
@@ -502,14 +834,14 @@ internal sealed class ExpressionBinder
             && InvolvesGenericParameter(Value.Type));
         if (!IsAsConversion(Found) && !IsOpen)
         {
-            return Reject(Value, syntax, ErrorCreator.AsWithoutConversion.CreateOptions(
-                Value.Type?.ToString() ?? string.Empty, Target.ToString()));
+            return Reject(Value, syntax, ErrorCreator.AsWithoutConversion.CreateOptions(DescribeType(Value),
+                Target.ToString()));
         }
         if ((Value.Type != null) && (Value.ConstantValue?.Kind == ConstantValueKind.Null))
         {
             _body.AddWarning(ErrorCreator.AsOfNull.CreateOptions(Target.ToString()), syntax);
         }
-        else if (Found.Kind is ConversionKind.ImplicitNullable or ConversionKind.ExplicitNullable
+        else if ((Found.Kind is ConversionKind.ImplicitNullable or ConversionKind.ExplicitNullable)
             && (Found.Underlying?.Kind != ConversionKind.Identity))
         {
             _body.AddWarning(ErrorCreator.AsAlwaysNull.CreateOptions(Value.Type!.ToString(), Target.ToString()),
@@ -534,10 +866,30 @@ internal sealed class ExpressionBinder
         return Target;
     }
 
+    /* A reference type a '?' annotates, which "is" and "as" cannot take, as in C#. */
+    private bool IsAnnotatedReferenceType(SemanticType type)
+    {
+        return type.IsNullableAnnotated && Resolution.Hierarchy.IsReferenceType(type);
+    }
+
+    /* Reports a value used where it has to have a type of its own and has none, as C# reports it: "default"
+     * written alone, or "?:" whose values have no type in common. Null for any other value, the literal null
+     * included, which each caller takes as C# takes it. */
+    private BoundExpression? RejectWithoutOwnType(BoundExpression value, Statement syntax)
+    {
+        if (IsDefaultLiteral(value))
+        {
+            return Reject(value, syntax, ErrorCreator.DefaultWithoutType.CreateOptions());
+        }
+        return (value is BoundConditional { Type: null } Conditional)
+            ? new BoundBadExpression(syntax, ReportConditionalWithoutType(Conditional)) : null;
+    }
+
     /* What "value is T" always gives when the types decide it, as Roslyn works it out for its warnings, or null
      * when only running the code can tell: false for null, for types no conversion joins, and through a numeric or
      * enum conversion, or a nullable one around a numeric conversion, which would make another value; true for a
-     * value which cannot be null, of a type which is T, or wraps or boxes into it. */
+     * value which cannot be null, a constant other than null or one of a value type which is not a Nullable, of a
+     * type which is T, or wraps or boxes into it. */
     private bool? GetTypeTestResult(BoundExpression value, SemanticType target)
     {
         if (value.ConstantValue?.Kind == ConstantValueKind.Null)
@@ -549,8 +901,8 @@ internal sealed class ExpressionBinder
             return null;
         }
 
-        bool IsNeverNull = Resolution.Hierarchy.IsValueType(value.Type)
-            && (_body.Context.Conversions.GetNullableUnderlying(value.Type) == null);
+        bool IsNeverNull = (value.ConstantValue != null) || (Resolution.Hierarchy.IsValueType(value.Type)
+            && (_body.Context.Conversions.GetNullableUnderlying(value.Type) == null));
         Conversion Found = _body.Context.Conversions.ClassifyBuiltIn(value.Type, target);
         switch (Found.Kind)
         {
@@ -579,26 +931,12 @@ internal sealed class ExpressionBinder
         }
     }
 
-    /* The conversions by which "as" finds what a value is, as C# lists them. */
-    private static bool IsAsConversion(Conversion conversion)
-    {
-        return conversion.Kind is ConversionKind.Identity or ConversionKind.ImplicitNullable
-            or ConversionKind.ExplicitNullable or ConversionKind.ImplicitReference or ConversionKind.ExplicitReference
-            or ConversionKind.Boxing or ConversionKind.Unboxing or ConversionKind.NullLiteral;
-    }
-
-    /* Whether a type is a generic parameter, or is made with one, as a type argument or around it. */
-    private static bool InvolvesGenericParameter(SemanticType type)
-    {
-        return (type is GenericParameterType) || ((type is DeclaredType Declared)
-            && (Declared.TypeArguments.Any(argument => InvolvesGenericParameter(argument))
-                || ((Declared.ContainingType != null) && InvolvesGenericParameter(Declared.ContainingType))));
-    }
-
     /* An operator on one value, "-x", "+x", "!x" or "~x", which C# finds as it finds any (OperatorResolver), its
      * operand converted to what it takes; a constant when C# says it is one, an integer one which overflows being
      * an error. As in C#, a minus written straight before the literal 2147483648, or 9223372036854775808, makes
-     * int's or long's smallest value, which that literal alone is too large to be. */
+     * int's or long's smallest value, which that literal alone is too large to be, and nothing negates a ulong,
+     * which C#'s table of operators rejects before any conversion is tried: a constant one would otherwise convert
+     * to decimal, by KGVL's own rule. */
     private BoundExpression BindUnary(UnaryOperatorStatement syntax)
     {
         if (GetNegatedLimit(syntax) is BoundExpression Limit)
@@ -611,30 +949,39 @@ internal sealed class ExpressionBinder
             return new BoundBadExpression(syntax, Operand);
         }
 
-        /* As in C#, a unary operator gives "default" written alone no type, and the literal null has none to find
-         * the operator by. */
+        /* As in C#, a unary operator gives "default" written alone, or "?:" with no type of its own, no type, and the
+         * literal null has none to find the operator by. */
         OverloadableOperator Kind = GetOverloadableOperator(syntax.Operator)!.Value;
         string Spelling = SignatureFormatter.GetOperatorSpelling(Kind);
-        if (IsDefaultLiteral(Operand))
+        if (RejectWithoutOwnType(Operand, syntax) is BoundExpression Typeless)
         {
-            return Reject(Operand, syntax, ErrorCreator.DefaultWithoutType.CreateOptions());
+            return Typeless;
         }
         if (IsNullLiteral(Operand))
         {
             return Reject(Operand, syntax, ErrorCreator.OperatorOnTypelessValue.CreateOptions(Spelling,
                 KGVL.KEYWORD_NULL));
         }
+        if ((Kind == OverloadableOperator.Negation) && IsUnsignedLong(Operand.Type))
+        {
+            return Reject(Operand, syntax, ErrorCreator.UnaryOperatorNotApplicable.CreateOptions(Spelling,
+                DescribeType(Operand)));
+        }
 
         OverloadResult<OperatorCandidate> Result = _body.Context.Operators.ResolveUnary(Kind, Operand);
         if (Result.Best == null)
         {
             return Reject(Operand, syntax, Result.IsAmbiguous
-                ? ErrorCreator.UnaryOperatorAmbiguous.CreateOptions(Spelling, DescribeOperandType(Operand),
+                ? ErrorCreator.UnaryOperatorAmbiguous.CreateOptions(Spelling, DescribeType(Operand),
                     DescribeCandidate(Result.Applicable[0]), DescribeCandidate(Result.Applicable[1]))
-                : ErrorCreator.UnaryOperatorNotApplicable.CreateOptions(Spelling, DescribeOperandType(Operand)));
+                : ErrorCreator.UnaryOperatorNotApplicable.CreateOptions(Spelling, DescribeType(Operand)));
         }
 
         OperatorCandidate Chosen = Result.Best;
+        if (IsStaticAbstractOperatorMisused(Chosen, new[] { Operand }, syntax))
+        {
+            return new BoundBadExpression(syntax, Operand);
+        }
         BoundExpression Converted = Convert(Operand, Chosen.ParameterTypes[0], syntax.Operand);
         ConstantValue? Constant = ConstantFolder.FoldOperator(Chosen, new[] { Converted.ConstantValue },
             out ConstantFoldError Error);
@@ -673,6 +1020,13 @@ internal sealed class ExpressionBinder
         return null;
     }
 
+    /* A ulong, or a Nullable of one. */
+    private bool IsUnsignedLong(SemanticType? type)
+    {
+        return (type != null) && NumericTypes.IsLibraryType(_body.Context.Conversions.GetNullableUnderlying(type)
+            ?? type, LibraryTypes.UInt64);
+    }
+
     /* An operator between two values, which C# finds as it finds any (OperatorResolver), the operands converted to
      * what it takes; a constant when C# says it is one, an integer one which overflows or divides by zero being an
      * error, and a decimal one worked out as the runtime works it out. C#'s warnings about comparisons which can
@@ -706,15 +1060,19 @@ internal sealed class ExpressionBinder
         if (Result.Best == null)
         {
             _body.AddError(Result.IsAmbiguous
-                ? ErrorCreator.BinaryOperatorAmbiguous.CreateOptions(Spelling, DescribeOperandType(Left),
-                    DescribeOperandType(Right), DescribeCandidate(Result.Applicable[0]),
+                ? ErrorCreator.BinaryOperatorAmbiguous.CreateOptions(Spelling, DescribeType(Left),
+                    DescribeType(Right), DescribeCandidate(Result.Applicable[0]),
                     DescribeCandidate(Result.Applicable[1]))
-                : ErrorCreator.BinaryOperatorNotApplicable.CreateOptions(Spelling, DescribeOperandType(Left),
-                    DescribeOperandType(Right)), syntax);
+                : ErrorCreator.BinaryOperatorNotApplicable.CreateOptions(Spelling, DescribeType(Left),
+                    DescribeType(Right)), syntax);
             return new BoundBadExpression(syntax, Left, Right);
         }
 
         OperatorCandidate Chosen = Result.Best;
+        if (IsStaticAbstractOperatorMisused(Chosen, new[] { Left, Right }, syntax))
+        {
+            return new BoundBadExpression(syntax, Left, Right);
+        }
         BoundExpression ConvertedLeft = Convert(Left, Chosen.ParameterTypes[0], syntax.Left);
         BoundExpression ConvertedRight = Convert(Right, Chosen.ParameterTypes[1], syntax.Right);
         ConstantValue? Constant = ConstantFolder.FoldOperator(Chosen, new[] { ConvertedLeft.ConstantValue,
@@ -723,6 +1081,7 @@ internal sealed class ExpressionBinder
         {
             return RejectConstant(Error, Chosen.ReturnType, syntax, ConvertedLeft, ConvertedRight);
         }
+        Constant ??= ConstantFolder.FoldNullableEquality(Chosen, ConvertedLeft, ConvertedRight);
         WarnAboutComparison(syntax, Chosen, Left, Right);
         WarnAboutLiftedNull(syntax, Chosen, ConvertedLeft, ConvertedRight);
         return new BoundBinaryOperator(syntax, syntax.Operator, ConvertedLeft, ConvertedRight, Chosen.Source,
@@ -751,10 +1110,12 @@ internal sealed class ExpressionBinder
         {
             return new BoundBadExpression(syntax, Left, Right);
         }
-        if (IsDefaultLiteral(Left) || IsDefaultLiteral(Right))
+        /* As in C#, each value is bound with no type to convert it to, so one with no type of its own is rejected. */
+        BoundExpression? LeftTypeless = RejectWithoutOwnType(Left, syntax);
+        BoundExpression? RightTypeless = RejectWithoutOwnType(Right, syntax);
+        if ((LeftTypeless != null) || (RightTypeless != null))
         {
-            _body.AddError(ErrorCreator.DefaultWithoutType.CreateOptions(), syntax);
-            return new BoundBadExpression(syntax, Left, Right);
+            return new BoundBadExpression(syntax, LeftTypeless ?? Left, RightTypeless ?? Right);
         }
 
         SemanticType Boolean = _body.GetLibraryType(LibraryTypes.Boolean);
@@ -763,8 +1124,8 @@ internal sealed class ExpressionBinder
         {
             string Spelling = (syntax.Operator == StatementOperator.ConditionalAnd) ? KGVL.OPERATOR_CONDITIONAL_AND
                 : KGVL.OPERATOR_CONDITIONAL_OR;
-            _body.AddError(ErrorCreator.BinaryOperatorNotApplicable.CreateOptions(Spelling,
-                DescribeOperandType(Left), DescribeOperandType(Right)), syntax);
+            _body.AddError(ErrorCreator.LogicalOperatorNotBoolean.CreateOptions(Spelling,
+                DescribeType(Left), DescribeType(Right)), syntax);
             return new BoundBadExpression(syntax, Left, Right);
         }
 
@@ -783,10 +1144,11 @@ internal sealed class ExpressionBinder
             OperatorSource.Logical, null, false, Boolean, Constant);
     }
 
-    /* C#'s warnings about comparisons which can tell nothing: something compared with itself (CS1718), an integer
-     * compared with a constant its type cannot hold (CS0652), and references compared where one's type has an
-     * equality of its own, which is not the one used (CS0252 and CS0253). The operands are as written, before their
-     * conversions. A value which is never null compared with null is WarnAboutLiftedNull's. */
+    /* C#'s warnings about comparisons which can tell nothing, each on its own, as Roslyn gives them: something
+     * compared with itself (CS1718), an integer compared with a constant its type cannot hold (CS0652), and
+     * references compared where one's type has an equality of its own, which is not the one used (CS0252 and
+     * CS0253). The operands are as written, before their conversions. A value which is never null compared with null
+     * is WarnAboutLiftedNull's. */
     private void WarnAboutComparison(BinaryOperatorStatement syntax, OperatorCandidate chosen, BoundExpression left,
         BoundExpression right)
     {
@@ -799,16 +1161,16 @@ internal sealed class ExpressionBinder
         {
             _body.AddWarning(ErrorCreator.ComparisonWithItself.CreateOptions(Name), syntax);
         }
-        else if ((chosen.Source == OperatorSource.Declared) && !chosen.IsLifted
-            && (GetConstantOutsideType(left, right) ?? GetConstantOutsideType(right, left)) is (string, SemanticType)
-                Outside)
+        if ((chosen.Source == OperatorSource.Declared) && !chosen.IsLifted
+            && ((GetConstantOutsideType(left, right) ?? GetConstantOutsideType(right, left))
+                is (string, SemanticType) Outside))
         {
             _body.AddWarning(ErrorCreator.ComparisonOutsideRange.CreateOptions(Outside.Item1,
                 Outside.Item2.ToString()), syntax);
         }
-        else if ((chosen.Source == OperatorSource.ReferenceEquality) && (left.Type != null) && (right.Type != null))
+        if ((chosen.Source == OperatorSource.ReferenceEquality) && (left.Type != null) && (right.Type != null))
         {
-            WarnAboutReferenceComparison(syntax, chosen.Operator, left.Type, right.Type);
+            WarnAboutReferenceComparison(syntax, chosen.Operator, left, right);
         }
     }
 
@@ -906,18 +1268,6 @@ internal sealed class ExpressionBinder
             or ConversionKind.ExplicitNullable } Converted) && IsAlwaysValued(Converted.Operand);
     }
 
-    /* The type of the value which always has one, as the warning names it: what was converted to a Nullable. */
-    private static SemanticType GetValuedType(BoundExpression value)
-    {
-        BoundExpression Unconverted = value;
-        while (Unconverted is BoundConversion { Conversion.Kind: ConversionKind.ImplicitNullable
-            or ConversionKind.ExplicitNullable } Converted)
-        {
-            Unconverted = Converted.Operand;
-        }
-        return Unconverted.Type!;
-    }
-
     /* The Nullable type a warning about a value which never has one names, as Roslyn names it: past the conversions
      * from one Nullable to another, the first. Null for a value which is not a Nullable. */
     private SemanticType? GetNullableWarningType(BoundExpression value)
@@ -942,24 +1292,8 @@ internal sealed class ExpressionBinder
         return (Underlying != null) && !NumericTypes.IsLibraryType(Underlying, LibraryTypes.Boolean);
     }
 
-    /* The name of what both operands name, when they are the same local, parameter, or field of the same object,
-     * as Roslyn tells it; null otherwise. */
-    private static string? GetSameVariableName(BoundExpression left, BoundExpression right)
-    {
-        return (left, right) switch
-        {
-            (BoundLocal First, BoundLocal Second) when ReferenceEquals(First.Local, Second.Local) => First.Local.Name,
-            (BoundParameter First, BoundParameter Second) when ReferenceEquals(First.Parameter, Second.Parameter)
-                => First.Parameter.SelfIdentifier.SourceCodeName,
-            (BoundFieldAccess First, BoundFieldAccess Second) when ReferenceEquals(First.Field, Second.Field)
-                && (((First.Receiver == null) && (Second.Receiver == null))
-                    || ((First.Receiver is BoundThisReference) && (Second.Receiver is BoundThisReference)))
-                => First.Field.SelfIdentifier.SourceCodeName,
-            _ => null
-        };
-    }
-
-    /* A constant integer compared with a value of an integer type or char which cannot hold it, with that type. */
+    /* A constant integer compared with a value of an integer type which cannot hold it, with that type. As in C#,
+     * char's values are not compared so, though they are numbers. */
     private (string, SemanticType)? GetConstantOutsideType(BoundExpression constant, BoundExpression value)
     {
         if ((constant.ConstantValue?.Kind != ConstantValueKind.Integer) || (value.ConstantValue != null)
@@ -968,7 +1302,7 @@ internal sealed class ExpressionBinder
             return null;
         }
         LibraryType? Type = NumericTypes.GetLibraryType(value.Type);
-        bool IsIntegral = (Type != null) && (LibraryTypes.Integers.Contains(Type) || (Type == LibraryTypes.Char));
+        bool IsIntegral = (Type != null) && LibraryTypes.Integers.Contains(Type);
         if (!IsIntegral || NumericTypes.IsInRange(constant.ConstantValue.Integer, Type!))
         {
             return null;
@@ -977,56 +1311,25 @@ internal sealed class ExpressionBinder
     }
 
     /* References compared where exactly one side's type has its own equality operator, which goes unused, since
-     * the other side is not of that type; the warning says which side to cast, as C#'s does. */
+     * the other side is not of that type; the warning says which side to cast, as C#'s does. As in C#, there is no
+     * warning when that other side is written as a cast, which says that references are meant, or is the constant
+     * null. */
     private void WarnAboutReferenceComparison(BinaryOperatorStatement syntax, OverloadableOperator kind,
-        SemanticType left, SemanticType right)
+        BoundExpression left, BoundExpression right)
     {
-        bool IsLeftOwn = HasOwnOperator(left, kind);
-        bool IsRightOwn = HasOwnOperator(right, kind);
+        bool IsLeftOwn = HasOwnOperator(left.Type!, kind);
+        bool IsRightOwn = HasOwnOperator(right.Type!, kind);
         string Spelling = SignatureFormatter.GetOperatorSpelling(kind);
-        if (IsLeftOwn && !IsRightOwn)
+        if (IsLeftOwn && !IsRightOwn && !IsMeantAsReference(right))
         {
-            _body.AddWarning(ErrorCreator.ReferenceComparisonCastRight.CreateOptions(left.ToString(), Spelling),
-                syntax);
+            _body.AddWarning(ErrorCreator.ReferenceComparisonCastRight.CreateOptions(left.Type!.ToString(),
+                Spelling), syntax);
         }
-        else if (IsRightOwn && !IsLeftOwn)
+        else if (IsRightOwn && !IsLeftOwn && !IsMeantAsReference(left))
         {
-            _body.AddWarning(ErrorCreator.ReferenceComparisonCastLeft.CreateOptions(right.ToString(), Spelling),
-                syntax);
+            _body.AddWarning(ErrorCreator.ReferenceComparisonCastLeft.CreateOptions(right.Type!.ToString(),
+                Spelling), syntax);
         }
-    }
-
-    private static bool HasOwnOperator(SemanticType type, OverloadableOperator kind)
-    {
-        return (type is DeclaredType { Declaration: IOperatorOverloadHolder Holder })
-            && Holder.OperatorOverloads[kind].Any();
-    }
-
-    private static bool IsNullLiteral(BoundExpression value)
-    {
-        return (value.Type == null) && (value.ConstantValue?.Kind == ConstantValueKind.Null);
-    }
-
-    /* "default" written alone, which takes its type from where it is used. */
-    private static bool IsDefaultLiteral(BoundExpression value)
-    {
-        return value is BoundDefault { Type: null };
-    }
-
-    /* An operand's type as messages name it, or what it is when it has none. */
-    private static string DescribeOperandType(BoundExpression operand)
-    {
-        return operand.Type?.ToString()
-            ?? ((operand.ConstantValue?.Kind == ConstantValueKind.Null) ? KGVL.KEYWORD_NULL : KGVL.KEYWORD_DEFAULT);
-    }
-
-    /* An operator overload resolution could choose, as messages name it, with what it takes. */
-    private static string DescribeCandidate(OperatorCandidate candidate)
-    {
-        string Parameters = KGVL.OPEN_PARENTHESIS + string.Join(KGVL.COMMA + " ",
-            candidate.ParameterTypes.Select(type => type.ToString())) + KGVL.CLOSE_PARENTHESIS;
-        return (candidate.Method != null) ? MemberRelations.GetQualifiedDisplayName(candidate.Method) + Parameters
-            : KGVL.KEYWORD_OPERATOR + " " + SignatureFormatter.GetOperatorSpelling(candidate.Operator) + Parameters;
     }
 
     /* Reports a constant which could not be worked out: an integer one which overflows its type, or which divides
@@ -1038,39 +1341,6 @@ internal sealed class ExpressionBinder
             ? ErrorCreator.ConstantOverflow.CreateOptions(resultType.ToString())
             : ErrorCreator.ConstantDivisionByZero.CreateOptions(), syntax);
         return new BoundBadExpression(syntax, operands);
-    }
-
-    /* The operator a written one runs as, or null for one which no type can declare: "&&", "||", "??", "?.", "is"
-     * and "as", and the event ones. */
-    private static OverloadableOperator? GetOverloadableOperator(StatementOperator written)
-    {
-        return written switch
-        {
-            StatementOperator.Addition => OverloadableOperator.Addition,
-            StatementOperator.Subtraction => OverloadableOperator.Subtraction,
-            StatementOperator.Multiplication => OverloadableOperator.Multiplication,
-            StatementOperator.Division => OverloadableOperator.Division,
-            StatementOperator.Modulo => OverloadableOperator.Modulo,
-            StatementOperator.Negation => OverloadableOperator.Negation,
-            StatementOperator.UnaryPlus => OverloadableOperator.UnaryPlus,
-            StatementOperator.Not => OverloadableOperator.LogicalNot,
-            StatementOperator.BitwiseComplement => OverloadableOperator.BitwiseComplement,
-            StatementOperator.Increment => OverloadableOperator.Increment,
-            StatementOperator.Decrement => OverloadableOperator.Decrement,
-            StatementOperator.Equals => OverloadableOperator.Equals,
-            StatementOperator.NotEquals => OverloadableOperator.NotEquals,
-            StatementOperator.LargerThan => OverloadableOperator.LargerThan,
-            StatementOperator.LessThan => OverloadableOperator.LessThan,
-            StatementOperator.LargerOrEqual => OverloadableOperator.LargerOrEqual,
-            StatementOperator.LessThanOrEqual => OverloadableOperator.LessThanOrEqual,
-            StatementOperator.LeftShift => OverloadableOperator.LeftShift,
-            StatementOperator.RightShift => OverloadableOperator.RightShift,
-            StatementOperator.UnsignedRightShift => OverloadableOperator.UnsignedRightShift,
-            StatementOperator.BitwiseAnd => OverloadableOperator.BitwiseAnd,
-            StatementOperator.BitwiseOr => OverloadableOperator.BitwiseOr,
-            StatementOperator.BitwiseXor => OverloadableOperator.BitwiseXor,
-            _ => null
-        };
     }
 
     /* "target op= value", as C# binds it (§12.21.4): the operator found for "target op value", whose result is given
@@ -1102,15 +1372,19 @@ internal sealed class ExpressionBinder
         if (Result.Best == null)
         {
             _body.AddError(Result.IsAmbiguous
-                ? ErrorCreator.BinaryOperatorAmbiguous.CreateOptions(Spelling, DescribeOperandType(Read),
-                    DescribeOperandType(Value), DescribeCandidate(Result.Applicable[0]),
+                ? ErrorCreator.BinaryOperatorAmbiguous.CreateOptions(Spelling, DescribeType(Read),
+                    DescribeType(Value), DescribeCandidate(Result.Applicable[0]),
                     DescribeCandidate(Result.Applicable[1]))
-                : ErrorCreator.BinaryOperatorNotApplicable.CreateOptions(Spelling, DescribeOperandType(Read),
-                    DescribeOperandType(Value)), syntax);
+                : ErrorCreator.BinaryOperatorNotApplicable.CreateOptions(Spelling, DescribeType(Read),
+                    DescribeType(Value)), syntax);
             return new BoundBadExpression(syntax, Written, Value);
         }
 
         OperatorCandidate Chosen = Result.Best;
+        if (IsStaticAbstractOperatorMisused(Chosen, new[] { Read, Value }, syntax))
+        {
+            return new BoundBadExpression(syntax, Written, Value);
+        }
         SemanticType TargetType = Written.Type!;
         BoundExpression Converted = Convert(Value, Chosen.ParameterTypes[1], syntax.Value);
         BoundExpression OperatorResult = new BoundDefault(syntax, Chosen.ReturnType, null);
@@ -1133,6 +1407,19 @@ internal sealed class ExpressionBinder
             {
                 _body.AddError(ErrorCreator.ConstantDoesNotFit.CreateOptions(Value.ConstantValue!.ToString(),
                     TargetType.ToString()), syntax);
+            }
+            else if (IsPredefined && !IsValueFitting)
+            {
+                /* As in Roslyn, what is reported is the value's own conversion, which has to be implicit. */
+                if (Value is BoundConditional { Type: null } Conditional)
+                {
+                    ConvertConditional(Conditional, TargetType);
+                }
+                else
+                {
+                    ReportConversion(Value, TargetType, _body.Context.Conversions.ClassifyImplicit(Value,
+                        TargetType), syntax);
+                }
             }
             else
             {
@@ -1170,12 +1457,16 @@ internal sealed class ExpressionBinder
         {
             string Spelling = SignatureFormatter.GetOperatorSpelling(Kind);
             return Reject(Written, syntax, Result.IsAmbiguous
-                ? ErrorCreator.UnaryOperatorAmbiguous.CreateOptions(Spelling, DescribeOperandType(Read),
+                ? ErrorCreator.UnaryOperatorAmbiguous.CreateOptions(Spelling, DescribeType(Read),
                     DescribeCandidate(Result.Applicable[0]), DescribeCandidate(Result.Applicable[1]))
-                : ErrorCreator.UnaryOperatorNotApplicable.CreateOptions(Spelling, DescribeOperandType(Read)));
+                : ErrorCreator.UnaryOperatorNotApplicable.CreateOptions(Spelling, DescribeType(Read)));
         }
 
         OperatorCandidate Chosen = Result.Best;
+        if (IsStaticAbstractOperatorMisused(Chosen, new[] { Read }, syntax))
+        {
+            return new BoundBadExpression(syntax, Written);
+        }
         BoundExpression OperatorResult = new BoundDefault(syntax, Chosen.ReturnType, null);
         Conversion Back = _body.Context.Conversions.ClassifyImplicit(OperatorResult, Written.Type!);
         if (!Back.DoesExist)
@@ -1188,8 +1479,8 @@ internal sealed class ExpressionBinder
     }
 
     /* "condition ? whenTrue : whenFalse", the condition converted to bool. Its type is the one of the two values'
-     * types the other converts to implicitly, and not back, as C# picks it (§12.18); with none, it has no type of
-     * its own, and takes the one it is converted to, as C# allows since version 9. A constant when all three are. */
+     * types the other value converts to implicitly, as C# picks it (§12.18); with none, it has no type of its own,
+     * and takes the one it is converted to, as C# allows since version 9. A constant when all three are. */
     private BoundExpression BindConditional(TernaryStatement syntax)
     {
         BoundExpression Condition = BindConvertedValue(syntax.Condition, _body.GetLibraryType(LibraryTypes.Boolean));
@@ -1210,36 +1501,42 @@ internal sealed class ExpressionBinder
             Convert(WhenFalse, Type, syntax.ElseBody[0]), Type);
     }
 
-    /* The type of "?:", as C# finds it: of two types, the one the other converts to implicitly, and not back; of a
-     * type and a value with none, null, "default" or a throw, the type, when the value converts to it. */
+    /* The type of "?:", as Roslyn finds it (BestTypeInferrer): the candidates are each value's type which the other
+     * value converts to implicitly, as a value, so that a constant's own conversions count, as an int constant's to
+     * a smaller integer type or zero's to an enum do; of two different candidates, the one the other converts to
+     * implicitly, as a type, and not back. A value with no type of its own, null, "default", a throw or "?:" with
+     * none, offers no candidate. None when no candidate is better than the other. */
     private SemanticType? GetConditionalType(BoundExpression whenTrue, BoundExpression whenFalse, Statement syntax)
     {
-        SemanticType? First = whenTrue.Type;
-        SemanticType? Second = whenFalse.Type;
-        if ((First != null) && (Second != null))
+        List<SemanticType> Candidates = new();
+        if ((whenTrue.Type != null) && IsImplicitlyConvertible(whenFalse, whenTrue.Type))
         {
-            if (First.Equals(Second))
-            {
-                return First;
-            }
-            bool IsFirstToSecond = _body.Context.Conversions.ClassifyImplicit(new BoundDefault(syntax, First, null),
-                Second).DoesExist;
-            bool IsSecondToFirst = _body.Context.Conversions.ClassifyImplicit(new BoundDefault(syntax, Second, null),
-                First).DoesExist;
-            return (IsFirstToSecond == IsSecondToFirst) ? null : (IsFirstToSecond ? Second : First);
+            Candidates.Add(whenTrue.Type);
         }
-        if (First != null)
+        if ((whenFalse.Type != null) && IsImplicitlyConvertible(whenTrue, whenFalse.Type))
         {
-            return IsConvertibleWithoutType(whenFalse, First) ? First : null;
+            Candidates.Add(whenFalse.Type);
         }
-        if (Second != null)
+        if (Candidates.Count < 2)
         {
-            return IsConvertibleWithoutType(whenTrue, Second) ? Second : null;
+            return Candidates.FirstOrDefault();
         }
-        return null;
+
+        SemanticType First = Candidates[0];
+        SemanticType Second = Candidates[1];
+        if (First.Equals(Second))
+        {
+            return First;
+        }
+        bool IsFirstToSecond = _body.Context.Conversions.ClassifyImplicit(new BoundDefault(syntax, First, null),
+            Second).DoesExist;
+        bool IsSecondToFirst = _body.Context.Conversions.ClassifyImplicit(new BoundDefault(syntax, Second, null),
+            First).DoesExist;
+        return (IsFirstToSecond == IsSecondToFirst) ? null : (IsFirstToSecond ? Second : First);
     }
 
-    private bool IsConvertibleWithoutType(BoundExpression value, SemanticType target)
+    /* Whether a value converts to a type implicitly, a throw converting to every type. */
+    private bool IsImplicitlyConvertible(BoundExpression value, SemanticType target)
     {
         return (value is BoundThrowExpression) || _body.Context.Conversions.ClassifyImplicit(value, target).DoesExist;
     }
@@ -1258,27 +1555,32 @@ internal sealed class ExpressionBinder
     }
 
     /* "?:" with no type of its own, given the type it is converted to, as C# allows since version 9: each value
-     * converted to it, or reported as C# reports it, when either cannot be. */
-    private BoundExpression ConvertConditional(BoundConditional conditional, SemanticType target, Statement syntax)
+     * converted to it (ConvertBranch). */
+    private BoundExpression ConvertConditional(BoundConditional conditional, SemanticType target)
     {
         TernaryStatement Ternary = (TernaryStatement)conditional.Syntax!;
-        if (!IsConvertibleWithoutType(conditional.WhenTrue, target)
-            || !IsConvertibleWithoutType(conditional.WhenFalse, target))
-        {
-            return ReportConditionalWithoutType(conditional);
-        }
-        return MakeConditional(Ternary, conditional.Condition, Convert(conditional.WhenTrue, target,
-            Ternary.IfBody[0]), Convert(conditional.WhenFalse, target, Ternary.ElseBody![0]), target);
+        return MakeConditional(Ternary, conditional.Condition, ConvertBranch(conditional.WhenTrue, target,
+            Ternary.IfBody[0]), ConvertBranch(conditional.WhenFalse, target, Ternary.ElseBody![0]), target);
     }
 
-    /* Reports "?:" which has no type of its own, nor gets one from where it is used. */
-    internal BoundExpression ReportConditionalWithoutType(BoundConditional conditional)
+    /* A value of a "?:" with no type of its own converted to the type the "?:" is given. As Roslyn reports it, one
+     * with no implicit conversion has none, though a cast could convert it or a constant of it fit; the literal null
+     * where no null can be, an ambiguous conversion and anything else are reported as any value converted is. */
+    private BoundExpression ConvertBranch(BoundExpression value, SemanticType target, Statement syntax)
     {
-        ArgumentNullException.ThrowIfNull(conditional, nameof(conditional));
-
-        _body.AddError(ErrorCreator.ConditionalWithoutType.CreateOptions(DescribeOperandType(conditional.WhenTrue),
-            DescribeOperandType(conditional.WhenFalse)), conditional.Syntax!);
-        return new BoundBadExpression(conditional.Syntax!, conditional);
+        if (value.HasErrors || (value.Type is ErrorType) || (value is BoundThrowExpression)
+            || (value is BoundConditional { Type: null }) || IsNullLiteral(value))
+        {
+            return Convert(value, target, syntax);
+        }
+        Conversion Implicit = _body.Context.Conversions.ClassifyImplicit(value, target);
+        if (Implicit.DoesExist || Implicit.IsAmbiguous)
+        {
+            return Convert(value, target, syntax);
+        }
+        _body.AddError(ErrorCreator.NoImplicitConversion.CreateOptions(DescribeType(value), target.ToString()),
+            syntax);
+        return new BoundConversion(syntax, value, Implicit, target, false, null);
     }
 
     /* "throw exception" as a value, where the parser lets one stand: the exception converted to the library's
@@ -1290,10 +1592,11 @@ internal sealed class ExpressionBinder
         return Thrown.HasErrors ? new BoundBadExpression(syntax, Thrown) : new BoundThrowExpression(syntax, Thrown);
     }
 
-    /* "left ?? right", as C# binds it (§12.15): the left value has to be able to be null, and the type is, in
-     * order, a Nullable left value's value type when the right value converts to it, the left value's type when the
-     * right value converts to it, or the right value's type when the left value converts to it. The right value
-     * may be a throw, which gives the first two. */
+    /* "left ?? right", as C# binds it (§12.15): the left value has to be able to be null, and to have a type of its
+     * own unless it is the literal null, and the type is, in order, a Nullable left value's value type when the
+     * right value converts to it, the left value's type when the right value converts to it, or the right value's
+     * type when the left value, or a Nullable's value, converts to it, which is all the literal null can give. The
+     * right value may be a throw, which gives the first two. */
     private BoundExpression BindNullCoalescing(BinaryOperatorStatement syntax)
     {
         BoundExpression Left = BindValue(syntax.Left);
@@ -1302,41 +1605,45 @@ internal sealed class ExpressionBinder
         {
             return new BoundBadExpression(syntax, Left, Right);
         }
-        if (IsDefaultLiteral(Left))
+        if (RejectWithoutOwnType(Left, syntax) is BoundExpression Typeless)
         {
-            _body.AddError(ErrorCreator.DefaultWithoutType.CreateOptions(), syntax);
-            return new BoundBadExpression(syntax, Left, Right);
+            return new BoundBadExpression(syntax, Typeless, Right);
         }
 
         SemanticType? LeftType = Left.Type;
         SemanticType? Underlying = (LeftType == null) ? null
             : _body.Context.Conversions.GetNullableUnderlying(LeftType);
-        bool CanBeNull = (LeftType != null) && ((Underlying != null)
-            || !_body.Context.Conversions.IsNonNullableValueType(LeftType));
+        if ((LeftType != null) && (Underlying == null) && _body.Context.Conversions.IsNonNullableValueType(LeftType))
+        {
+            _body.AddError(ErrorCreator.OperatorOnValueNeverNull.CreateOptions(KGVL.OPERATOR_NULL_COALESCE,
+                LeftType.ToString()), syntax);
+            return new BoundBadExpression(syntax, Left, Right);
+        }
+
+        BoundExpression NonNullLeft = (Underlying != null) ? new BoundDefault(syntax, Underlying, null) : Left;
         SemanticType? Type = null;
-        if (CanBeNull && (Underlying != null) && IsConvertibleWithoutType(Right, Underlying))
+        if ((Underlying != null) && IsImplicitlyConvertible(Right, Underlying))
         {
             Type = Underlying;
         }
-        else if (CanBeNull && IsConvertibleWithoutType(Right, LeftType!))
+        else if ((LeftType != null) && IsImplicitlyConvertible(Right, LeftType))
         {
             Type = LeftType;
         }
-        else if (CanBeNull && (Right.Type != null) && _body.Context.Conversions.ClassifyImplicit(
-            new BoundDefault(syntax, Underlying ?? LeftType!, null), Right.Type).DoesExist)
+        else if ((Right.Type != null)
+            && _body.Context.Conversions.ClassifyImplicit(NonNullLeft, Right.Type).DoesExist)
         {
             Type = Right.Type;
         }
 
         if (Type == null)
         {
-            _body.AddError(ErrorCreator.BinaryOperatorNotApplicable.CreateOptions(KGVL.OPERATOR_NULL_COALESCE,
-                DescribeOperandType(Left), DescribeOperandType(Right)), syntax);
+            _body.AddError(ErrorCreator.NullCoalescingWithoutConversion.CreateOptions(DescribeType(Left),
+                DescribeType(Right)), syntax);
             return new BoundBadExpression(syntax, Left, Right);
         }
 
-        BoundExpression NonNullLeft = new BoundDefault(syntax, Underlying ?? LeftType!, null);
-        Conversion LeftConversion = (Type.Equals(LeftType)) ? Conversion.Identity
+        Conversion LeftConversion = Type.Equals(LeftType) ? Conversion.Identity
             : _body.Context.Conversions.ClassifyImplicit(NonNullLeft, Type);
         return new BoundNullCoalescing(syntax, Left, Convert(Right, Type, syntax.Right), LeftConversion, Type);
     }
@@ -1403,40 +1710,59 @@ internal sealed class ExpressionBinder
         SemanticType? Underlying = _body.Context.Conversions.GetNullableUnderlying(TargetType);
         if ((Underlying == null) && _body.Context.Conversions.IsNonNullableValueType(TargetType))
         {
-            _body.AddError(ErrorCreator.BinaryOperatorNotApplicable.CreateOptions(KGVL.ASSIGN_NULL_COALESCE,
-                DescribeOperandType(Written), DescribeOperandType(Value)), syntax);
+            _body.AddError(ErrorCreator.OperatorOnValueNeverNull.CreateOptions(KGVL.ASSIGN_NULL_COALESCE,
+                TargetType.ToString()), syntax);
             return new BoundBadExpression(syntax, Written, Value);
         }
 
-        SemanticType Type = ((Underlying != null) && IsConvertibleWithoutType(Value, Underlying)) ? Underlying
-            : TargetType;
+        SemanticType? Type = ((Underlying != null) && IsImplicitlyConvertible(Value, Underlying)) ? Underlying
+            : (IsImplicitlyConvertible(Value, TargetType) ? TargetType : null);
+        if (Type == null)
+        {
+            _body.AddError(ErrorCreator.NullCoalescingAssignmentWithoutConversion.CreateOptions(
+                TargetType.ToString(), DescribeType(Value)), syntax);
+            return new BoundBadExpression(syntax, Written, Value);
+        }
         return new BoundNullCoalescingAssignment(syntax, Written, Convert(Value, Type, syntax.Value), Type);
     }
 
-    /* "receiver?.rest", as C# binds it (§12.8.8): the receiver has to be able to be null, and the rest is bound on
-     * it, as its value type when it is a Nullable, through a placeholder for it, the rest's type becoming a Nullable
-     * when it is a value type which is not one. A "?." further on in the rest is bound the same way, on what comes
-     * before it there. */
-    private BoundExpression BindConditionalAccess(BinaryOperatorStatement syntax)
+    /* "receiver?.rest", as C# binds it (§12.8.8): the receiver has to have a type of its own, and be able to be
+     * null, and the rest is bound on it, as its value type when it is a Nullable, through a placeholder for it, the
+     * rest's type becoming a Nullable when it is a value type which is not one. A "?." further on in the rest is
+     * bound the same way, on what comes before it there. A rest of a generic parameter's type, which may be either
+     * kind of type, cannot be made nullable, which C# reports unless nothing uses the result, which then gives
+     * nothing; only the last "?." of a statement of its own can be unused so. */
+    private BoundExpression BindConditionalAccess(BinaryOperatorStatement syntax, bool isResultUsed)
     {
-        return BindConditionalAccessOn(BindValue(syntax.Left), syntax);
+        return BindConditionalAccessOn(BindValue(syntax.Left), syntax, isResultUsed);
     }
 
-    private BoundExpression BindConditionalAccessOn(BoundExpression receiver, BinaryOperatorStatement syntax)
+    private BoundExpression BindConditionalAccessOn(BoundExpression receiver, BinaryOperatorStatement syntax,
+        bool isResultUsed)
     {
         if (receiver.HasErrors || (receiver.Type is ErrorType))
         {
             return new BoundBadExpression(syntax, receiver);
         }
-
-        SemanticType? ReceiverType = receiver.Type;
-        SemanticType? Underlying = (ReceiverType == null) ? null
-            : _body.Context.Conversions.GetNullableUnderlying(ReceiverType);
-        if ((ReceiverType == null)
-            || ((Underlying == null) && !Resolution.Hierarchy.IsReferenceType(ReceiverType)))
+        if (RejectWithoutOwnType(receiver, syntax) is BoundExpression Typeless)
         {
-            return Reject(receiver, syntax, ErrorCreator.UnaryOperatorNotApplicable.CreateOptions(
-                KGVL.TYPE_NULLABLE_INDICATOR.ToString(), DescribeOperandType(receiver)));
+            return Typeless;
+        }
+        if (receiver.Type == null)
+        {
+            return Reject(receiver, syntax, ErrorCreator.MemberAccessOnNull.CreateOptions());
+        }
+        if (receiver.Type is VoidType)
+        {
+            return Reject(receiver, syntax, ErrorCreator.MemberAccessOnVoid.CreateOptions());
+        }
+
+        SemanticType ReceiverType = receiver.Type;
+        SemanticType? Underlying = _body.Context.Conversions.GetNullableUnderlying(ReceiverType);
+        if ((Underlying == null) && _body.Context.Conversions.IsNonNullableValueType(ReceiverType))
+        {
+            return Reject(receiver, syntax, ErrorCreator.OperatorOnValueNeverNull.CreateOptions(
+                KGVL.OPERATOR_CONDITIONAL_ACCESS, ReceiverType.ToString()));
         }
 
         BoundConditionalReceiver Placeholder = new(syntax.Left, Underlying ?? ReceiverType);
@@ -1444,38 +1770,31 @@ internal sealed class ExpressionBinder
         {
             Operator: StatementOperator.ContinueIfNotNull
         } Further
-            ? BindConditionalAccessOn(CheckValue(_body.Names.BindAccessOn(Placeholder, Further.Left)), Further)
+            ? BindConditionalAccessOn(CheckValue(_body.Names.BindAccessOn(Placeholder, Further.Left)), Further, true)
             : CheckValue(_body.Names.BindAccessOn(Placeholder, syntax.Right));
         if (WhenNotNull.HasErrors || (WhenNotNull.Type == null) || (WhenNotNull.Type is ErrorType))
         {
             return new BoundBadExpression(syntax, receiver, WhenNotNull);
         }
 
-        SemanticType Type = _body.Context.Conversions.IsNonNullableValueType(WhenNotNull.Type)
-            ? ((SemanticType?)Resolution.TypeReader.ReadKnownType(LibraryTypes.Nullable, WhenNotNull.Type)
-                ?? ErrorType.Instance)
-            : WhenNotNull.Type;
-        return new BoundConditionalAccess(syntax, receiver, WhenNotNull, Type);
-    }
-
-    /* The operator a compound assignment's runs. */
-    private static OverloadableOperator GetCompoundOperator(AssignmentOperator written)
-    {
-        return written switch
+        SemanticType AccessType = WhenNotNull.Type;
+        if ((AccessType is GenericParameterType) && !Resolution.Hierarchy.IsReferenceType(AccessType)
+            && !Resolution.Hierarchy.IsValueType(AccessType))
         {
-            AssignmentOperator.AddAssign => OverloadableOperator.Addition,
-            AssignmentOperator.SubtractAssign => OverloadableOperator.Subtraction,
-            AssignmentOperator.MultiplyAssign => OverloadableOperator.Multiplication,
-            AssignmentOperator.DivideAssign => OverloadableOperator.Division,
-            AssignmentOperator.ModuloAssign => OverloadableOperator.Modulo,
-            AssignmentOperator.BitwiseAndAssign => OverloadableOperator.BitwiseAnd,
-            AssignmentOperator.BitwiseOrAssign => OverloadableOperator.BitwiseOr,
-            AssignmentOperator.BitwiseXorAssign => OverloadableOperator.BitwiseXor,
-            AssignmentOperator.LeftShiftAssign => OverloadableOperator.LeftShift,
-            AssignmentOperator.RightShiftAssign => OverloadableOperator.RightShift,
-            AssignmentOperator.UnsignedRightShiftAssign => OverloadableOperator.UnsignedRightShift,
-            _ => throw new ArgumentException($"\"{written}\" is no compound assignment.", nameof(written))
-        };
+            if (!isResultUsed)
+            {
+                return new BoundConditionalAccess(syntax, receiver, WhenNotNull, VoidType.Instance);
+            }
+            _body.AddError(ErrorCreator.ConditionalAccessToGenericParameter.CreateOptions(AccessType.ToString()),
+                syntax);
+            return new BoundBadExpression(syntax, receiver, WhenNotNull);
+        }
+
+        SemanticType Type = _body.Context.Conversions.IsNonNullableValueType(AccessType)
+            ? ((SemanticType?)Resolution.TypeReader.ReadKnownType(LibraryTypes.Nullable, AccessType)
+                ?? ErrorType.Instance)
+            : AccessType;
+        return new BoundConditionalAccess(syntax, receiver, WhenNotNull, Type);
     }
 
     /* "target = value", whose value is converted to the target's type, which is the assignment's type. A target
@@ -1517,68 +1836,68 @@ internal sealed class ExpressionBinder
 
     /* Whether what is bound can be given a value, reported as C# reports it when it cannot, what is no variable at
      * all as notVariable says. */
-    private BoundExpression CheckAssignable(BoundExpression Target, ErrorCreateOptions notVariable)
+    private BoundExpression CheckAssignable(BoundExpression target, ErrorCreateOptions notVariable)
     {
-        if (Target.HasErrors)
+        if (target.HasErrors)
         {
-            return Target;
+            return target;
         }
 
-        switch (Target)
+        switch (target)
         {
             case BoundMethodGroup Group:
                 return new BoundNotYetSupported(Group.Syntax!);
 
             case BoundTypeExpression TypeExpression:
-                return Reject(Target, ErrorCreator.TypeOrNameSpaceAssigned.CreateOptions(
+                return Reject(target, ErrorCreator.TypeOrNameSpaceAssigned.CreateOptions(
                     TypeExpression.Type!.ToString(), DescribeTypeKind(TypeExpression.Type)));
 
             case BoundNameSpaceExpression NameSpace:
-                return Reject(Target, ErrorCreator.TypeOrNameSpaceAssigned.CreateOptions(NameSpace.Name,
+                return Reject(target, ErrorCreator.TypeOrNameSpaceAssigned.CreateOptions(NameSpace.Name,
                     KGVL.NAME_NAMESPACE));
 
             case BoundLocal { Local.IsConstant: true }:
-                return Reject(Target, notVariable);
+                return Reject(target, notVariable);
 
             case BoundLocal:
-                return Target;
+                return target;
 
             case BoundParameter Parameter when Parameter.Parameter.Modifiers == FunctionParameterModifier.In:
-                return Reject(Target, ErrorCreator.ReadOnlyParameterAssigned.CreateOptions(
+                return Reject(target, ErrorCreator.ReadOnlyParameterAssigned.CreateOptions(
                     Parameter.Parameter.SelfIdentifier.SourceCodeName));
 
             case BoundParameter:
-                return Target;
+                return target;
 
             case BoundFieldAccess Field:
-                return CheckAssignedField(Field);
+                return CheckAssignedField(Field, notVariable);
 
             case BoundPropertyAccess Property:
                 return WriteProperty(Property);
 
             case BoundThisReference This when !This.Type!.IsValueType:
-                return Reject(Target, ErrorCreator.ThisAssigned.CreateOptions());
+                return Reject(target, ErrorCreator.ThisAssigned.CreateOptions());
 
             case BoundThisReference when _body.IsThisReadOnly:
-                return Reject(Target, ErrorCreator.ReadOnlyThisAssigned.CreateOptions(KGVL.KEYWORD_THIS));
+                return Reject(target, ErrorCreator.ReadOnlyThisAssigned.CreateOptions(KGVL.KEYWORD_THIS));
 
             case BoundThisReference:
-                return Target;
+                return target;
 
             default:
-                return Reject(Target, notVariable);
+                return Reject(target, notVariable);
         }
     }
 
-    /* A field given a value: not a constant, a readonly one only where it is being made, and one of a value type's
-     * value only when that value is stored somewhere it can change. */
-    private BoundExpression CheckAssignedField(BoundFieldAccess field)
+    /* A field given a value: not a constant, which is no variable, as notVariable says, a readonly one only where
+     * it is being made, and one of a value type's value only when that value is stored somewhere it can change. */
+    private BoundExpression CheckAssignedField(BoundFieldAccess field, ErrorCreateOptions notVariable)
     {
         PackField Field = field.Field;
         string Name = MemberRelations.GetQualifiedDisplayName(Field);
         if (Field.HasModifier(PackMemberModifiers.Const))
         {
-            return Reject(field, ErrorCreator.NotAssignable.CreateOptions());
+            return Reject(field, notVariable);
         }
         if (Field.HasModifier(PackMemberModifiers.Readonly) && !IsBeingMade(Field, field.Receiver, true))
         {
@@ -1680,28 +1999,6 @@ internal sealed class ExpressionBinder
     {
         return (MemberRelations.GetHoldingMember(accessor) is PackMember Holder)
             && MemberRelations.IsAbstract(Holder);
-    }
-
-    /* Whether a member is being given a value while what it belongs to is being made: in a constructor of the
-     * type declaring it, static for a static member, and for an instance member on the object being made; and
-     * for an instance member, when allowed, in an "init" accessor of that type. */
-    internal bool IsBeingMade(PackMember member, BoundExpression? receiver, bool isInitAccessorAllowed)
-    {
-        ArgumentNullException.ThrowIfNull(member, nameof(member));
-
-        PackFunction? Function = _body.Function;
-        if ((Function == null) || !ReferenceEquals(_body.ContainingType?.Declaration,
-            MemberRelations.GetHoldingMember(member)))
-        {
-            return false;
-        }
-
-        bool IsStaticMember = MemberRelations.IsWrittenStatic(member);
-        bool IsConstructor = (Function is PackConstructor)
-            && (MemberRelations.IsWrittenStatic(Function) == IsStaticMember);
-        bool IsInitAccessor = isInitAccessorAllowed && !IsStaticMember && MemberRelations.IsAccessor(Function)
-            && (Function.SelfIdentifier.SourceCodeName == KGVL.KEYWORD_INIT);
-        return (IsConstructor || IsInitAccessor) && (IsStaticMember || (receiver is BoundThisReference));
     }
 
     /* As in C#, an "init" setter works while an object is being made: in a constructor of the type declaring the
@@ -1811,7 +2108,7 @@ internal sealed class ExpressionBinder
     private void ReportConversion(BoundExpression value, SemanticType target, Conversion implicitConversion,
         Statement syntax)
     {
-        string Source = value.Type?.ToString() ?? string.Empty;
+        string Source = DescribeType(value);
         if (implicitConversion.IsAmbiguous)
         {
             ReportAmbiguousConversion(value, target, implicitConversion, syntax);
@@ -1861,15 +2158,15 @@ internal sealed class ExpressionBinder
                 : ErrorCreator.NullToValueType.CreateOptions(target.ToString()), syntax);
             return;
         }
-        _body.AddError(ErrorCreator.NoExplicitConversion.CreateOptions(value.Type?.ToString() ?? string.Empty,
-            target.ToString()), syntax);
+        _body.AddError(ErrorCreator.NoExplicitConversion.CreateOptions(DescribeType(value), target.ToString()),
+            syntax);
     }
 
     private void ReportAmbiguousConversion(BoundExpression value, SemanticType target, Conversion conversion,
         Statement syntax)
     {
-        _body.AddError(ErrorCreator.AmbiguousUserConversion.CreateOptions(value.Type?.ToString() ?? string.Empty,
-            target.ToString(), DescribeOperator(conversion.AmbiguousMethods[0]),
+        _body.AddError(ErrorCreator.AmbiguousUserConversion.CreateOptions(DescribeType(value), target.ToString(),
+            DescribeOperator(conversion.AmbiguousMethods[0]),
             DescribeOperator(conversion.AmbiguousMethods[1])), syntax);
     }
 

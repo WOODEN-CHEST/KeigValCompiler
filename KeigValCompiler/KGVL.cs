@@ -147,6 +147,7 @@ internal static class KGVL
     public const string KEYWORD_THROW = "throw";
     public const string KEYWORD_FINALLY = "finally";
     public const string KEYWORD_RETURN = "return";
+    public const string KEYWORD_CHECKED = "checked";
     public const string KEYWORD_CONSTALLOC = "constalloc";
     public const string KEYWORD_IS = "is";
     public const string KEYWORD_AS = "as";

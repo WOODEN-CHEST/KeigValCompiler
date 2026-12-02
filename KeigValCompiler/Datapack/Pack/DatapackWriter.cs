@@ -13,7 +13,8 @@ namespace KeigValCompiler.Datapack.Pack;
  * provider in the order the model holds them; and the load and tick tags of the minecraft namespace, each only
  * when it lists a function. A directory holding kgvl-build.json is emptied first, so that nothing of an older
  * build is left behind, such as a tick tag which would keep running its functions; one which is not empty and does
- * not hold it is not written into, so that the compiler never deletes files it did not write. */
+ * not hold it is not written into, so that the compiler never deletes files it did not write. Nor is one which is,
+ * or holds, a directory the code was read from, which emptying it would delete. */
 internal sealed class DatapackWriter : IDatapackNameResolver
 {
     // Static fields.
@@ -21,6 +22,12 @@ internal sealed class DatapackWriter : IDatapackNameResolver
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
+
+    /* The most symbolic links a path is followed through, the limit Linux puts on them, beyond which links are
+     * taken to make a loop. */
+    private const int MAX_FOLLOWED_LINKS = 40;
+    private const string CURRENT_DIRECTORY = ".";
+    private const string PARENT_DIRECTORY = "..";
 
 
     // Private fields.
@@ -39,18 +46,21 @@ internal sealed class DatapackWriter : IDatapackNameResolver
 
     // Internal methods.
     /* Writes the datapack, naming its functions; false when the directory is not the compiler's to write into, or
-     * writing failed, which has been reported. */
+     * writing failed, which has been reported. The source directories are those the code was read from, as full
+     * paths. */
     internal bool Write(DatapackModel model,
         string directory,
         string description,
         string projectNameSpace,
-        Version compilerVersion)
+        Version compilerVersion,
+        IReadOnlyList<string> sourceDirectories)
     {
         ArgumentNullException.ThrowIfNull(model, nameof(model));
         ArgumentNullException.ThrowIfNull(directory, nameof(directory));
         ArgumentNullException.ThrowIfNull(description, nameof(description));
         ArgumentNullException.ThrowIfNull(projectNameSpace, nameof(projectNameSpace));
         ArgumentNullException.ThrowIfNull(compilerVersion, nameof(compilerVersion));
+        ArgumentNullException.ThrowIfNull(sourceDirectories, nameof(sourceDirectories));
 
         DatapackNames Names = new(projectNameSpace);
         foreach (DatapackFunction Function in model.Functions)
@@ -60,7 +70,7 @@ internal sealed class DatapackWriter : IDatapackNameResolver
 
         try
         {
-            if (!PrepareDirectory(directory))
+            if (!PrepareDirectory(directory, sourceDirectories))
             {
                 return false;
             }
@@ -91,20 +101,6 @@ internal sealed class DatapackWriter : IDatapackNameResolver
     }
 
 
-    // Inherited methods.
-    public string GetFunctionName(DatapackFunction function)
-    {
-        ArgumentNullException.ThrowIfNull(function, nameof(function));
-
-        if (!_functionNames.TryGetValue(function, out string? Name))
-        {
-            throw new InvalidOperationException($"The function made from \"{function.Origin}\" is referred to, but "
-                + "is not among the datapack's functions.");
-        }
-        return Name;
-    }
-
-
     // Private static methods.
     /* A file written as one JSON object, which the action fills. */
     private static void WriteJson(string path, Action<Utf8JsonWriter> writeContent)
@@ -132,29 +128,122 @@ internal sealed class DatapackWriter : IDatapackNameResolver
             + extension;
     }
 
+    /* A directory's path as the system reaches it, so that two paths which reach one directory are the same: each
+     * symbolic link on it followed in turn, as realpath follows them, a relative target taken from the directory
+     * holding the link, and ".." leaving the directory reached so far, which the text before it need not name when
+     * that is a link. Null when more than MAX_FOLLOWED_LINKS links are followed, as a loop of them makes it. */
+    private static string? FollowLinks(string directory)
+    {
+        string FullPath = Path.GetFullPath(directory);
+        string Reached = Path.GetPathRoot(FullPath)!;
+        LinkedList<string> Parts = new(SplitPath(FullPath[Reached.Length..]));
+        int FollowedCount = 0;
+        while (Parts.First != null)
+        {
+            string Part = Parts.First.Value;
+            Parts.RemoveFirst();
+            if ((Part.Length == 0) || (Part == CURRENT_DIRECTORY))
+            {
+                continue;
+            }
+            if (Part == PARENT_DIRECTORY)
+            {
+                Reached = Path.GetDirectoryName(Reached) ?? Reached;
+                continue;
+            }
+
+            string Next = Path.Combine(Reached, Part);
+            string? Target = new DirectoryInfo(Next).LinkTarget;
+            if (Target == null)
+            {
+                Reached = Next;
+                continue;
+            }
+            FollowedCount++;
+            if (FollowedCount > MAX_FOLLOWED_LINKS)
+            {
+                return null;
+            }
+            if (Path.IsPathRooted(Target))
+            {
+                Reached = Path.GetPathRoot(Target)!;
+                Target = Target[Reached.Length..];
+            }
+            string[] TargetParts = SplitPath(Target);
+            for (int Index = TargetParts.Length - 1; Index >= 0; Index--)
+            {
+                Parts.AddFirst(TargetParts[Index]);
+            }
+        }
+        return Reached;
+    }
+
+    /* The names a path is made of, between its separators. */
+    private static string[] SplitPath(string path)
+    {
+        return path.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar });
+    }
+
+    /* Whether a directory is another one, or is inside it, both with their links followed. Case is ignored, since
+     * on some systems names differing only in case are one directory, and refusing a directory which is not one
+     * the code was read from is safer than emptying one which is. */
+    private static bool IsSameOrInside(string directory, string other)
+    {
+        string Outer = Path.TrimEndingDirectorySeparator(other);
+        return directory.Equals(Outer, StringComparison.OrdinalIgnoreCase)
+            || directory.StartsWith(Outer + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
 
     // Private methods.
     /* Makes the directory ready to be written into: made when it does not exist, and emptied when it holds the
-     * compiler's own build file. False when it holds other files, which is reported. */
-    private bool PrepareDirectory(string directory)
+     * compiler's own build file, which is deleted last, so that a directory which could not be emptied is still
+     * known to be the compiler's. False when it is, or holds, a source directory, or holds files the compiler did
+     * not write, which is reported. */
+    private bool PrepareDirectory(string directory, IReadOnlyList<string> sourceDirectories)
     {
         if (!Directory.Exists(directory))
         {
             Directory.CreateDirectory(directory);
             return true;
         }
+        string? Followed = FollowLinks(directory);
+        if (Followed == null)
+        {
+            _messages.AddError(_errorCreator.DataPackDirectoryLinkLoop.CreateOptions(directory, MAX_FOLLOWED_LINKS),
+                CompilerMessageLocation.None, null);
+            return false;
+        }
+        foreach (string Source in sourceDirectories)
+        {
+            string? FollowedSource = FollowLinks(Source);
+            if (FollowedSource == null)
+            {
+                _messages.AddError(_errorCreator.DataPackDirectoryLinkLoop.CreateOptions(Source, MAX_FOLLOWED_LINKS),
+                    CompilerMessageLocation.None, null);
+                return false;
+            }
+            if (IsSameOrInside(FollowedSource, Followed))
+            {
+                _messages.AddError(_errorCreator.DataPackDirectoryHoldsCode.CreateOptions(directory, Source),
+                    CompilerMessageLocation.None, null);
+                return false;
+            }
+        }
         if (!Directory.EnumerateFileSystemEntries(directory).Any())
         {
             return true;
         }
-        if (!File.Exists(Path.Combine(directory, DatapackSyntax.BUILD_FILE)))
+        string BuildFile = Path.Combine(directory, DatapackSyntax.BUILD_FILE);
+        if (!File.Exists(BuildFile))
         {
             _messages.AddError(_errorCreator.DataPackDirectoryNotOwn.CreateOptions(directory,
                 DatapackSyntax.BUILD_FILE), CompilerMessageLocation.None, null);
             return false;
         }
 
-        foreach (string Entry in Directory.EnumerateFiles(directory))
+        foreach (string Entry in Directory.EnumerateFiles(directory)
+            .Where(path => Path.GetFileName(path) != DatapackSyntax.BUILD_FILE))
         {
             File.Delete(Entry);
         }
@@ -162,6 +251,7 @@ internal sealed class DatapackWriter : IDatapackNameResolver
         {
             Directory.Delete(Subdirectory, true);
         }
+        File.Delete(BuildFile);
         return true;
     }
 
@@ -199,5 +289,19 @@ internal sealed class DatapackWriter : IDatapackNameResolver
             }
             writer.WriteEndArray();
         });
+    }
+
+
+    // Inherited methods.
+    public string GetFunctionName(DatapackFunction function)
+    {
+        ArgumentNullException.ThrowIfNull(function, nameof(function));
+
+        if (!_functionNames.TryGetValue(function, out string? Name))
+        {
+            throw new InvalidOperationException($"The function made from \"{function.Origin}\" is referred to, but "
+                + "is not among the datapack's functions.");
+        }
+        return Name;
     }
 }

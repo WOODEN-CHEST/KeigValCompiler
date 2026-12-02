@@ -699,6 +699,13 @@ internal class ExpressionParser : AbstractParserBase
             }
             Parser.IncrementDataIndex();
             Parser.SkipUntilNonWhitespace(null);
+
+            /* As in C#, a comma is followed by another argument. */
+            if (Parser.GetCharAtDataIndex() == KGVL.CLOSE_PARENTHESIS)
+            {
+                throw new SourceFileReadException(Parser, ErrorCreator.ExpectedValue.CreateOptions(
+                    KGVL.CLOSE_PARENTHESIS));
+            }
         }
 
         if (Parser.GetCharAtDataIndex() != KGVL.CLOSE_PARENTHESIS)
@@ -708,14 +715,19 @@ internal class ExpressionParser : AbstractParserBase
         Parser.IncrementDataIndex();
     }
 
-    /* As in C#, an argument's name comes before how it is passed, as in "Swap(first: ref a)". */
+    /* As in C#, an argument's name comes before how it is passed, as in "Swap(first: ref a)". Where the name is
+     * written is kept, for messages about it. */
     private FunctionArgument ParseCallArgument()
     {
+        SourceFileOrigin NameOrigin = GetCurrentOrigin();
         Identifier? Name = TryReadArgumentName();
         Parser.SkipUntilNonWhitespace(null);
 
         FunctionParameterModifier Modifier = ReadArgumentModifier();
-        return new FunctionArgument(ParseAssignment(), Name, Modifier);
+        return new FunctionArgument(ParseAssignment(), Name, Modifier)
+        {
+            NameOrigin = (Name == null) ? null : NameOrigin
+        };
     }
 
     private FunctionParameterModifier ReadArgumentModifier()

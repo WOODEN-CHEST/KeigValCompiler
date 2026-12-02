@@ -9,6 +9,9 @@ internal class FunctionArgument
 
     /* Null for a positional argument; set when the argument names its parameter. */
     internal Identifier? Name { get; set; } = null;
+
+    /* Where the name is written, when the argument has one. */
+    internal SourceFileOrigin? NameOrigin { get; set; } = null;
     internal FunctionParameterModifier Modifier { get; set; } = FunctionParameterModifier.None;
 
     internal bool IsNamed => Name != null;

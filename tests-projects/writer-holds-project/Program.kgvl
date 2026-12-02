@@ -1,0 +1,18 @@
+/* The datapack's directory is the one holding the project, tests-projects, so writing the datapack into it could
+ * delete the code. The compiler refuses, reported with no place, and leaves everything as it was.
+ * Expected output, 1 error:
+ *
+ *   PJ error 23    the datapack's directory holds the project's
+ */
+
+using KGVL.Server;
+
+namespace HoldsProject;
+
+public class Program
+{
+    public static void Main()
+    {
+        MinecraftServer.SendMessage("Never written");
+    }
+}

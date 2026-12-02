@@ -124,7 +124,8 @@ internal class CommandlineParser
 
     /* The value is either written into the same token after '=', or is the whole of the next token. A next
      * token which looks like a name is not taken as the value, so that a forgotten value is reported as
-     * missing instead of quietly swallowing the argument after it. */
+     * missing instead of quietly swallowing the argument after it. An empty value, as "--name=" or an empty
+     * token gives, is a value, which the option's parser accepts or reports, as it does any other. */
     private void ParseOption(CommandlineOption option,
         string? inlineValue,
         Queue<string> remainingTokens,
@@ -136,7 +137,7 @@ internal class CommandlineParser
             ValueText = remainingTokens.Dequeue();
         }
 
-        if (string.IsNullOrEmpty(ValueText))
+        if (ValueText == null)
         {
             _context.AddError(ErrorCreator.CommandlineMissingOptionValue
                 .CreateOptions(option.DisplayName, option.ValueName));

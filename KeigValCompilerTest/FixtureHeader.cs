@@ -1,10 +1,12 @@
 using System.Text.RegularExpressions;
+using KeigValCompiler.Error;
 
 namespace KeigValCompilerTest;
 
 /* What the comment a fixture file starts with says the compiler reports for that file: one entry per
  * message, written as "line 12 RS error 2   what it is about", and the counts it states, where it states
- * any. A file whose comment lists no entries, or which has none, expects no messages at all. */
+ * any. An entry written without a line, as "PJ error 16   what it is about", lists a message which has none.
+ * A file whose comment lists no entries, or which has none, expects no messages at all. */
 internal sealed class FixtureHeader
 {
     // Static fields.
@@ -13,7 +15,7 @@ internal sealed class FixtureHeader
     private const string KIND_ERROR = "error";
 
     private static readonly Regex _entryPattern =
-        new(@"^\s*\*\s+line (\d+) ([A-Z]+)\s+(error|warning) (\d+)\b");
+        new(@"^\s*\*\s+(?:line (\d+) )?([A-Z]+)\s+(error|warning) (\d+)\b");
     private static readonly Regex _fileCountPattern =
         new(@"Expected (?:output|from this file), (\d+) errors?(?: and (\d+) warnings?)?");
     private static readonly Regex _directoryCountPattern =
@@ -53,8 +55,10 @@ internal sealed class FixtureHeader
             Match EntryMatch = _entryPattern.Match(Line);
             if (EntryMatch.Success)
             {
-                Entries.Add(new(int.Parse(EntryMatch.Groups[1].Value), EntryMatch.Groups[2].Value,
-                    EntryMatch.Groups[3].Value == KIND_ERROR, int.Parse(EntryMatch.Groups[4].Value)));
+                int EntryLine = EntryMatch.Groups[1].Success ? int.Parse(EntryMatch.Groups[1].Value)
+                    : CompilerMessageLocation.LINE_UNKNOWN;
+                Entries.Add(new(EntryLine, EntryMatch.Groups[2].Value, EntryMatch.Groups[3].Value == KIND_ERROR,
+                    int.Parse(EntryMatch.Groups[4].Value)));
             }
         }
 

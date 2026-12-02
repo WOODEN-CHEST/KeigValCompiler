@@ -12,7 +12,8 @@ namespace KeigValCompiler.Analysis;
  * project's code declares in a class or a structure. When the project's setting "main_class" names a class, it is
  * the one that class holds; otherwise it is the only one the project's code declares. It has to be static, take
  * no generic parameters, be held by a type which takes none, since nothing gives them type arguments, and take
- * nothing or one DataPackEntryArgs. What is wrong is reported as a project's message. */
+ * nothing or one DataPackEntryArgs. What is wrong is reported as a project's message. When no class or structure
+ * holds one, a function named Main held elsewhere, by a namespace or an interface, is reported as being there. */
 internal sealed class EntryPointFinder
 {
     // Private fields.
@@ -44,7 +45,7 @@ internal sealed class EntryPointFinder
             if (Holder == null)
             {
                 _messages.AddError(ErrorCreator.MainClassNotFound.CreateOptions(ProjectFileSyntax.KEY_MAIN_CLASS,
-                    settings.MainClassSource!, settings.MainClass), CompilerMessageLocation.None, null);
+                    settings.MainClassSource!, settings.MainClass), settings.MainClassLocation, null);
                 return null;
             }
             Candidates = GetMainFunctions(Holder).ToList();
@@ -54,25 +55,28 @@ internal sealed class EntryPointFinder
                     settings.MainClassSource!, settings.MainClass), _context.GetLocation(Holder), null);
                 return null;
             }
+            if (Candidates.Count > 1)
+            {
+                _messages.AddError(ErrorCreator.MainClassWithSeveralMain.CreateOptions(
+                    ProjectFileSyntax.KEY_MAIN_CLASS, settings.MainClassSource!, settings.MainClass,
+                    DescribeAll(Candidates)), _context.GetLocation(Holder), null);
+                return null;
+            }
         }
         else
         {
             Candidates = GetUserTypes().SelectMany(type => GetMainFunctions(type)).ToList();
             if (Candidates.Count == 0)
             {
-                _messages.AddError(ErrorCreator.EntryPointNotFound.CreateOptions(
-                    LibraryTypes.DataPackEntryArgs.FullName), CompilerMessageLocation.None, null);
+                ReportNoneInType();
                 return null;
             }
-        }
-
-        if (Candidates.Count > 1)
-        {
-            string Names = string.Join(", ", Candidates.Select(
-                function => $"\"{MemberRelations.GetQualifiedDisplayName(function)}\""));
-            _messages.AddError(ErrorCreator.EntryPointSeveral.CreateOptions(Names, ProjectFileSyntax.KEY_MAIN_CLASS),
-                CompilerMessageLocation.None, null);
-            return null;
+            if (Candidates.Count > 1)
+            {
+                _messages.AddError(ErrorCreator.EntryPointSeveral.CreateOptions(DescribeAll(Candidates),
+                    ProjectFileSyntax.KEY_MAIN_CLASS), CompilerMessageLocation.None, null);
+                return null;
+            }
         }
 
         PackFunction Main = Candidates[0];
@@ -87,6 +91,24 @@ internal sealed class EntryPointFinder
     }
 
 
+    // Private static methods.
+    /* The functions named Main a type declares itself. */
+    private static IEnumerable<PackFunction> GetMainFunctions(PackMember type)
+    {
+        return ((IPackFunctionHolder)type).Functions.Where(IsNamedMain);
+    }
+
+    /* Whether a function is one named Main: not a constructor, an operator, an accessor or an explicit
+     * implementation. */
+    private static bool IsNamedMain(PackFunction function)
+    {
+        return (function is not PackConstructor)
+            && (function.SelfIdentifier.SourceCodeName == KGVL.ENTRY_POINT_NAME)
+            && !MemberRelations.IsAccessor(function) && (MemberRelations.GetOperatorOverload(function) == null)
+            && (MemberRelations.GetExplicitInterface(function) == null);
+    }
+
+
     // Private methods.
     /* The classes and structures the project's code declares, in the order of its files. */
     private IEnumerable<PackMember> GetUserTypes()
@@ -95,14 +117,56 @@ internal sealed class EntryPointFinder
             && (type is PackClass or PackStruct));
     }
 
-    /* The functions named Main a type declares itself: not a constructor, an operator, an accessor or an explicit
-     * implementation. */
-    private static IEnumerable<PackFunction> GetMainFunctions(PackMember type)
+    /* No class or structure of the project's code holds a function named Main: each one held elsewhere, by a
+     * namespace or an interface, is reported where it is, or the lack of any when there is none. */
+    private void ReportNoneInType()
     {
-        return ((IPackFunctionHolder)type).Functions.Where(function => (function is not PackConstructor)
-            && (function.SelfIdentifier.SourceCodeName == KGVL.ENTRY_POINT_NAME)
-            && !MemberRelations.IsAccessor(function) && (MemberRelations.GetOperatorOverload(function) == null)
-            && (MemberRelations.GetExplicitInterface(function) == null));
+        List<PackFunction> Elsewhere = _context.Pack.Functions.Where(function => IsNamedMain(function)
+            && (function.SourceFile.Kind == SourceFileKind.User)
+            && (MemberRelations.GetHoldingMember(function) is null or PackInterface)).ToList();
+        foreach (PackFunction Function in Elsewhere)
+        {
+            _messages.AddError(_context.ErrorCreator.EntryPointOutsideType.CreateOptions(
+                MemberRelations.GetHolderKindName(Function), MemberRelations.GetHolderDisplayName(Function)),
+                _context.GetLocation(Function), null);
+        }
+        if (Elsewhere.Count == 0)
+        {
+            _messages.AddError(_context.ErrorCreator.EntryPointNotFound.CreateOptions(
+                LibraryTypes.DataPackEntryArgs.FullName), CompilerMessageLocation.None, null);
+        }
+    }
+
+    /* Functions named Main as messages list them, each as Describe writes it. */
+    private string DescribeAll(IEnumerable<PackFunction> functions)
+    {
+        return string.Join(KGVL.COMMA + " ", functions.Select(function => $"\"{Describe(function)}\""));
+    }
+
+    /* A function named Main held by a type, as messages name it among others: after the full name of its type,
+     * which the setting "main_class" takes, and with its parameters, each written as its type after how it is
+     * passed, so that no two are written alike. */
+    private string Describe(PackFunction function)
+    {
+        string Parameters = string.Join(KGVL.COMMA + " ", function.Parameters.Select(DescribeParameter));
+        return MemberRelations.GetHoldingMember(function)!.SelfIdentifier.ResolvedName + KGVL.MEMBER_ACCESS
+            + function.SelfIdentifier.SourceCodeName + KGVL.OPEN_PARENTHESIS + Parameters + KGVL.CLOSE_PARENTHESIS;
+    }
+
+    /* A parameter as messages name it among a function's: its type, after "ref", "out", "in" or "params" when it
+     * is written with one. */
+    private string DescribeParameter(FunctionParameter parameter)
+    {
+        string? Keyword = parameter.Modifiers switch
+        {
+            FunctionParameterModifier.Ref => KGVL.KEYWORD_REF,
+            FunctionParameterModifier.Out => KGVL.KEYWORD_OUT,
+            FunctionParameterModifier.In => KGVL.KEYWORD_IN,
+            FunctionParameterModifier.Params => KGVL.KEYWORD_PARAMS,
+            _ => null
+        };
+        string Type = _context.TypeReader.Read(parameter.Type!)?.ToString() ?? string.Empty;
+        return (Keyword == null) ? Type : Keyword + " " + Type;
     }
 
     /* Whether a function can be what the datapack runs: static, with no generic parameters of its own or of a

@@ -3,42 +3,50 @@
  * gives, where C# has the construct. The directory parses cleanly, and the point is that each mistake
  * is reported once, where it is, without errors which only follow from others. Run the directory with:
  *
- *     dotnet run --project KeigValCompiler -- <repository root>/tests-body-errors
+ *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-body-errors
  *
- * The whole directory gives 390 errors and 43 warnings. Expected from this
- * file, 11 errors and 20 warnings:
+ * The whole directory gives 480 errors and 61 warnings. Expected from this
+ * file, 13 errors and 26 warnings:
  *
- *   line 63 EX warning 13   "as" on null cast to string (CS0458)
- *   line 64 EX warning 13   "as" on null cast to a Nullable (CS0458)
- *   line 65 EX warning 13   "as" on a string's default, which is null (CS0458)
- *   line 66 EX warning 12   an int plus null, lifted (CS0458)
- *   line 67 EX warning 12   an int times a Nullable's default (CS0458)
- *   line 68 EX warning 12   minus null cast to a Nullable (CS0458)
- *   line 69 EX warning 12   an int plus null cast to a long Nullable (CS0458)
- *   line 70 EX warning 12   "&" of an int and null (CS0458)
- *   line 71 EX warning 12   "^" of a bool Nullable and null, unlike "&" and "|" (CS0458)
- *   line 72 EX warning 12   a structure's user-defined "+", lifted, given null (CS0458)
- *   line 73 EX warning 12   "|" of an enum and null (CS0458)
- *   line 74 EX warning 12   "+=" of null on a Nullable (CS0458)
- *   line 75 EX warning 11   an int compared with null by "<" (CS0464)
- *   line 76 EX warning 11   null compared with a Nullable by ">=" (CS0464)
- *   line 77 EX warning 11   a structure's user-defined "<", lifted, given null (CS0464)
- *   line 78 EX warning 6    an int compared with a Nullable's default (CS0472)
- *   line 79 EX warning 6    an int compared with null cast to a Nullable by "!=", always true (CS0472)
- *   line 80 EX warning 6    an int cast to a Nullable compared with null (CS0472)
- *   line 81 EX warning 6    a structure's user-defined "==", lifted, given null (CS8073, CS0472's text)
- *   line 82 EX warning 6    an enum compared with null (CS0472)
- *   line 87 EX error 93     "+" given "default" alone (CS8310)
- *   line 88 EX error 93     "<" given "default" alone (CS8310)
- *   line 89 EX error 93     "+=" given "default" alone (CS8310)
- *   line 90 EX error 93     unary minus of null (CS8310)
- *   line 91 EX error 93     "!" of null (CS8310)
- *   line 92 EX error 62     unary minus of "default" alone (CS8716)
- *   line 93 EX error 62     "&&" given "default" alone (CS8716)
- *   line 94 EX error 62     "??" with "default" alone on its left (CS8716)
- *   line 95 EX error 87     null plus null, string's "+" being among the candidates, as in C# (CS0034)
- *   line 96 EX error 87     "default" compared with "default" (CS8315)
- *   line 97 EX error 85     an unconstrained generic parameter compared with "default" (CS8761)
+ *   line 71 EX warning 13   "as" on null cast to string (CS0458)
+ *   line 72 EX warning 13   "as" on null cast to a Nullable (CS0458)
+ *   line 73 EX warning 13   "as" on a string's default, which is null (CS0458)
+ *   line 74 EX warning 12   an int plus null, lifted (CS0458)
+ *   line 75 EX warning 12   an int times a Nullable's default (CS0458)
+ *   line 76 EX warning 12   minus null cast to a Nullable (CS0458)
+ *   line 77 EX warning 12   an int plus null cast to a long Nullable (CS0458)
+ *   line 78 EX warning 12   "&" of an int and null (CS0458)
+ *   line 79 EX warning 12   "^" of a bool Nullable and null, unlike "&" and "|" (CS0458)
+ *   line 80 EX warning 12   a structure's user-defined "+", lifted, given null (CS0458)
+ *   line 81 EX warning 12   "|" of an enum and null (CS0458)
+ *   line 82 EX warning 12   "+=" of null on a Nullable (CS0458)
+ *   line 83 EX warning 11   an int compared with null by "<" (CS0464)
+ *   line 84 EX warning 11   null compared with a Nullable by ">=" (CS0464)
+ *   line 85 EX warning 11   a structure's user-defined "<", lifted, given null (CS0464)
+ *   line 86 EX warning 6    an int compared with a Nullable's default (CS0472)
+ *   line 87 EX warning 6    an int compared with null cast to a Nullable by "!=", always true (CS0472)
+ *   line 88 EX warning 6    an int cast to a Nullable compared with null (CS0472)
+ *   line 89 EX warning 6    a structure's user-defined "==", lifted, given null (CS8073, CS0472's text)
+ *   line 90 EX warning 6    an enum compared with null (CS0472)
+ *   line 95 EX error 93     "+" given "default" alone (CS8310)
+ *   line 96 EX error 93     "<" given "default" alone (CS8310)
+ *   line 97 EX error 93     "+=" given "default" alone (CS8310)
+ *   line 98 EX error 93     unary minus of null (CS8310)
+ *   line 99 EX error 93     "!" of null (CS8310)
+ *   line 100 EX error 62    unary minus of "default" alone (CS8716)
+ *   line 101 EX error 62    "&&" given "default" alone (CS8716)
+ *   line 102 EX error 62    "??" with "default" alone on its left (CS8716)
+ *   line 103 EX error 87    null plus null, string's "+" being among the candidates, as in C# (CS0034)
+ *   line 104 EX error 87    "default" compared with "default" (CS8315)
+ *   line 105 EX error 85    an unconstrained generic parameter compared with "default" (CS8761)
+ *   line 113 EX warning 6   a constant local of 5 compared with null cast to int?, folded as Roslyn folds it (CS0472)
+ *   line 114 EX warning 6   a constant local of null cast to int? compared with 5, folded as Roslyn folds it (CS0472)
+ *   line 122 EX warning 6   a constant int compared with null, a constant, as Roslyn folds it (CS0472)
+ *   line 123 EX warning 6   an enum constant compared with null, a constant (CS0472)
+ *   line 124 EX warning 6   a division by the folded comparison's zero (CS0020, CS0472)
+ *   line 124 EX error 90    a division by the folded comparison's zero (CS0020, CS0472)
+ *   line 125 EX warning 6   a Nullable cast compared with null, which Roslyn does not fold (CS0133, CS0472)
+ *   line 125 EX error 66    a Nullable cast compared with null, which Roslyn does not fold (CS0133, CS0472)
  */
 
 namespace NullErrors;
@@ -95,5 +103,25 @@ public class Nulls
         int? H = null + null;
         bool I = default == default;
         bool J = value == default;
+    }
+}
+
+public class Folding
+{
+    public void Run()
+    {
+        const bool A = 5 != (int?)null;
+        const bool B = (int?)null == 5;
+    }
+}
+
+public class LiftedFolding
+{
+    public void Test()
+    {
+        const bool A = 5 == null;
+        const bool B = Level.Low != null;
+        int c = 1 / ((5 == null) ? 1 : 0);
+        const bool D = (int?)5 == null;
     }
 }

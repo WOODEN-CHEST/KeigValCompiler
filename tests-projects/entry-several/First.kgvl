@@ -1,0 +1,22 @@
+/* Functions named Main in two classes of one name, in two namespaces, one of them holding two: which one the
+ * datapack runs is not clear. The message lists each with its class's full name and its parameters' types, so that
+ * no two are written alike.
+ * Expected output, 1 error:
+ *
+ *   PJ error 17    three functions named Main
+ */
+
+using KGVL.Server.Pack;
+
+namespace First;
+
+public class Program
+{
+    public static void Main()
+    {
+    }
+
+    public static void Main(DataPackEntryArgs args)
+    {
+    }
+}

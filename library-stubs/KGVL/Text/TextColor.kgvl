@@ -2,7 +2,7 @@ namespace KGVL.Text;
 
 /* A colour of text: its red, green and blue amounts, each from 0 to 255. The game's 16 named colours are static
  * properties, and a colour equal to one of them is written as its name in the datapack. */
-public builtin struct TextColor
+public builtin readonly struct TextColor
 {
     // Properties.
     public static builtin TextColor Black { get; }

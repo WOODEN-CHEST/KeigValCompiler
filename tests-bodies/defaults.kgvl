@@ -3,8 +3,9 @@
  * smaller integer type, an integer constant to decimal, zero to an enum, a value to a Nullable of a built-in type or
  * an enum, null to a reference type or a Nullable), constants made by operators from others, strings concatenated,
  * "default" alone and with a type, a structure's default, null cast to a Nullable, a reference type's null cast to
- * another, and a generic parameter's default; on functions, constructors, a record's parameters, indexers and
- * delegates, naming constants of the types around them. */
+ * another, a generic parameter's default, and "?:" with no type of its own whose three parts are constants, which
+ * gives the value it chooses; on functions, constructors, a record's parameters, indexers and delegates, naming
+ * constants of the types around them. */
 
 namespace Defaults;
 
@@ -43,4 +44,10 @@ public class Indexed
     public int this[int a, int b = Start, string c = null] => 0;
     public Indexed(int a = Start) { }
     public delegate void Nested(int a = Start);
+}
+
+public class Chosen
+{
+    public void Run(int? a = true ? 1 : null, object b = true ? 1 : null, long? c = true ? (true ? 2 : null) : 3,
+        Color? d = false ? Color.Green : null, string e = true ? null : null) { }
 }

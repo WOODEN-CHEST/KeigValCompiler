@@ -302,7 +302,7 @@ internal sealed class StatementBinder
      * decrement, or the creation of an object can, since working out any other value does nothing with it. */
     private BoundStatement BindExpressionStatement(Statement syntax)
     {
-        BoundExpression Value = _body.Expressions.BindValue(syntax);
+        BoundExpression Value = _body.Expressions.BindStatementValue(syntax);
         if (!Value.HasErrors && !IsStatementValue(syntax))
         {
             _body.AddError(_body.Resolution.ErrorCreator.ValueAsStatement.CreateOptions(), syntax);

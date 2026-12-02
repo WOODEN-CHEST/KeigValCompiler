@@ -3,9 +3,9 @@
  * construct. The directory parses cleanly, and the point is that each mistake is reported once, where
  * it is, without errors which only follow from others. Run the directory with:
  *
- *     dotnet run --project KeigValCompiler -- <repository root>/tests-body-errors
+ *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-body-errors
  *
- * The whole directory gives 390 errors and 43 warnings. Expected from this
+ * The whole directory gives 480 errors and 61 warnings. Expected from this
  * file, 9 errors:
  *
  *   line 26 EX error 67     two constants from each other, reported at the first (CS0110)

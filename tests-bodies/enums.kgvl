@@ -2,7 +2,8 @@
  * value written; a constant's own value converting to int, naming other constants of its enum by name, one declared
  * after it included, and those of other enums through their enum, all of them ints within an enum's values; a char,
  * a cast and a library constant as values; and an enum of more constants than may wait on each other, each counting
- * on from the one before. Enum constants and zero as values of their enum, and enum constants cast to numbers. */
+ * on from the one before. Enum constants and zero as values of their enum, enum constants cast to numbers, and the
+ * constants "int - E" makes, an enum, and "0 - E", an int. */
 
 namespace Enums;
 
@@ -42,3 +43,9 @@ public class EnumUse
 }
 
 public enum Doubled { One = 1, Two = One * 2, Four = Two << 1, Mixed = Basic.Tenth + Four }
+
+public class Subtractions
+{
+    public const Basic FromOne = 1 - Basic.Second;
+    public const int Distance = 0 - Basic.Second;
+}

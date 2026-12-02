@@ -1,0 +1,43 @@
+/* Messages made only of values known when compiling, which no command can hold, each reported as what is wrong
+ * with it rather than as a message not known: a colour's amount out of range, which makes TextColor.Create throw,
+ * and a null where text or a component is needed. A null given for what a With function changes, and the largest
+ * amount, report nothing.
+ * Expected output, 11 errors:
+ *
+ *   line 29 GN error 5     red above 255
+ *   line 30 GN error 5     green below 0
+ *   line 31 GN error 6     a null for Create's text
+ *   line 32 GN error 6     a null sent
+ *   line 33 GN error 6     a null array of arguments
+ *   line 34 GN error 6     a null among the arguments
+ *   line 35 GN error 6     a null joined with "+"
+ *   line 36 GN error 6     a null string converted to a component
+ *   line 37 GN error 6     a null for a key binding's key
+ *   line 38 GN error 6     a null appended
+ *   line 39 GN error 6     a With function called on a null
+ */
+
+using KGVL.Server;
+using KGVL.Text;
+
+namespace Values;
+
+public class Program
+{
+    public static void Main()
+    {
+        MinecraftServer.SendMessage(TextComponent.Create("Over", TextColor.Create(256, 0, 0)));
+        MinecraftServer.SendMessage(TextComponent.Create("Under", TextColor.Create(0, -1, 0)));
+        MinecraftServer.SendMessage(TextComponent.Create(null));
+        MinecraftServer.SendMessage(null);
+        MinecraftServer.SendMessage(TextComponent.CreateTranslatable("key", null));
+        MinecraftServer.SendMessage(TextComponent.CreateTranslatable("key", "first", null));
+        MinecraftServer.SendMessage(TextComponent.Empty + null);
+        MinecraftServer.SendMessage((string)null);
+        MinecraftServer.SendActionBar(TextComponent.CreateKeybind(null));
+        MinecraftServer.SendMessage(TextComponent.CreateBuilder().Append(null).Build());
+        MinecraftServer.SendMessage(((TextComponent)null).WithBold(true));
+        MinecraftServer.SendMessage(TextComponent.Create("Cleared").WithInsertion(null).WithColor(null));
+        MinecraftServer.SendMessage(TextComponent.Create("Largest", TextColor.Create(255, 255, 255)));
+    }
+}

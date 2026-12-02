@@ -1,0 +1,15 @@
+/* The datapack's directory, build/own, holds what an older build wrote, its kgvl-build.json included: it is
+ * emptied before the datapack is written, so that nothing of the older build is left, such as its tick tag, and
+ * holds only the new datapack. */
+
+using KGVL.Server;
+
+namespace Own;
+
+public class Program
+{
+    public static void Main()
+    {
+        MinecraftServer.SendMessage("A newer build");
+    }
+}

@@ -3,39 +3,58 @@
  * construct. The directory parses cleanly, and the point is that each mistake is reported once, where
  * it is, without errors which only follow from others. Run the directory with:
  *
- *     dotnet run --project KeigValCompiler -- <repository root>/tests-body-errors
+ *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-body-errors
  *
- * The whole directory gives 390 errors and 43 warnings. Expected from this
- * file, 20 errors and 8 warnings:
+ * The whole directory gives 480 errors and 61 warnings. Expected from this
+ * file, 30 errors and 17 warnings:
  *
- *   line 61 EX error 85     long + ulong, which no operator takes; C# finds three, ambiguous (CS0034)
- *   line 62 EX error 85     int + ulong, likewise; C# finds three, ambiguous (CS0034)
- *   line 63 EX error 85     decimal + an int variable, int reaching decimal by a cast only; C# has no error
- *   line 64 EX error 86     - of a ulong (CS0023)
- *   line 65 EX error 86     ~ of a decimal (CS0023)
- *   line 66 EX error 86     ! of an int (CS0023)
- *   line 67 EX error 85     && of an int and a bool (CS0019)
- *   line 68 EX warning 10   a warning: string == object compares references, cast the right value (CS0253)
- *   line 69 EX warning 9    a warning: object == string compares references, cast the left value (CS0252)
- *   line 70 EX error 85     == of unrelated classes, which can never be one object (CS0019)
- *   line 71 EX error 85     + of two enum values (CS0019)
- *   line 72 EX warning 6    a warning: an int == null is always false (CS0472)
- *   line 73 EX warning 7    a warning: a value compared with itself by its own == (CS1718)
- *   line 74 EX error 85     == of a structure declaring no == (CS0019)
- *   line 75 EX warning 7    a warning: a delegate compared with itself (CS1718)
- *   line 76 EX error 90     a constant divided by the constant zero (CS0020)
- *   line 77 EX error 90     the remainder of a constant by the constant zero (CS0020)
- *   line 78 EX error 89     an int constant overflowing (CS0220)
- *   line 79 EX error 89     - of int's smallest constant, overflowing (CS0220)
- *   line 80 EX error 89     a uint constant going below zero (CS0220)
- *   line 81 EX error 89     a long constant overflowing (CS0220)
- *   line 82 EX warning 8    a warning: an unsigned byte compared with a constant it cannot hold (CS0652)
- *   line 83 EX warning 7    a warning: a parameter compared with itself (CS1718)
- *   line 84 EX error 46     -1 cast to uint (CS0221)
- *   line 85 EX error 46     -5 cast to ulong (CS0221)
- *   line 86 EX error 45     -2147483648u, a negated uint, so a long, not int's smallest value (CS0266)
- *   line 87 EX warning 6    a warning: an int != null is always true (CS0472)
- *   line 88 EX error 85     | of an enum value and an int which is not zero (CS0019)
+ *   line 80 EX error 85     long + ulong, which no operator takes; C# finds three, ambiguous (CS0034)
+ *   line 81 EX error 85     int + ulong, likewise; C# finds three, ambiguous (CS0034)
+ *   line 82 EX error 85     decimal + an int variable, int reaching decimal by a cast only; C# has no error
+ *   line 83 EX error 86     - of a ulong (CS0023)
+ *   line 84 EX error 86     ~ of a decimal (CS0023)
+ *   line 85 EX error 86     ! of an int (CS0023)
+ *   line 86 EX error 131    && of an int and a bool (CS0019)
+ *   line 87 EX warning 10   a warning: string == object compares references, cast the right value (CS0253)
+ *   line 88 EX warning 9    a warning: object == string compares references, cast the left value (CS0252)
+ *   line 89 EX error 85     == of unrelated classes, which can never be one object (CS0019)
+ *   line 90 EX error 85     + of two enum values (CS0019)
+ *   line 91 EX warning 6    a warning: an int == null is always false (CS0472)
+ *   line 92 EX warning 7    a warning: a value compared with itself by its own == (CS1718)
+ *   line 93 EX error 85     == of a structure declaring no == (CS0019)
+ *   line 94 EX warning 7    a warning: a delegate compared with itself (CS1718)
+ *   line 95 EX error 90     a constant divided by the constant zero (CS0020)
+ *   line 96 EX error 90     the remainder of a constant by the constant zero (CS0020)
+ *   line 97 EX error 89     an int constant overflowing (CS0220)
+ *   line 98 EX error 89     - of int's smallest constant, overflowing (CS0220)
+ *   line 99 EX error 89     a uint constant going below zero (CS0220)
+ *   line 100 EX error 89    a long constant overflowing (CS0220)
+ *   line 101 EX warning 8   a warning: an unsigned byte compared with a constant it cannot hold (CS0652)
+ *   line 102 EX warning 7   a warning: a parameter compared with itself (CS1718)
+ *   line 103 EX error 46    -1 cast to uint (CS0221)
+ *   line 104 EX error 46    -5 cast to ulong (CS0221)
+ *   line 105 EX error 45    -2147483648u, a negated uint, so a long, not int's smallest value (CS0266)
+ *   line 106 EX warning 6   a warning: an int != null is always true (CS0472)
+ *   line 107 EX error 85    | of an enum value and an int which is not zero (CS0019)
+ *   line 124 EX error 86    minus on a ulong constant, which C# never negates (CS0023)
+ *   line 125 EX error 86    minus on a constant ulong field (CS0023)
+ *   line 126 EX error 86    minus on a constant cast to ulong (CS0023)
+ *   line 127 EX warning 7   a field of a field of a parameter compared with itself (CS1718)
+ *   line 128 EX warning 7   this compared with itself (CS1718)
+ *   line 129 EX warning 7   a parameter compared with itself, cast to long on one side (CS1718)
+ *   line 130 EX warning 7   an enum constant compared with itself (CS1718)
+ *   line 131 EX warning 7   a field of a field compared with itself, through the implicit this (CS1718)
+ *   line 162 EX error 133   a static abstract interface operator on values of the interface's type (CS8926)
+ *   line 163 EX error 133   a static abstract unary operator on a value of the interface's type (CS8926)
+ *   line 164 EX error 133   a static virtual interface operator on values of the interface's type (CS8926)
+ *   line 165 EX error 133   a static abstract operator in a compound assignment (CS8926)
+ *   line 166 EX error 133   a static abstract function called through its interface (CS8926)
+ *   line 167 EX error 91    && with a ?: of no type of its own, which && gives none (CS0173)
+ *   line 168 EX error 91    || with a ?: of two defaults, which has no type (CS0173)
+ *   line 169 EX warning 7   a cast to an interface compared with its own value, a type with == (CS1718, CS0252)
+ *   line 169 EX warning 9   a cast to an interface compared with its own value, a type with == (CS1718, CS0252)
+ *   line 170 EX warning 10  a cast to a base class compared with a type with != (CS0253)
+ *   line 171 EX warning 7   a cast to object, no reference warning, of the same value twice (CS1718)
  */
 
 namespace OperatorErrors;
@@ -86,5 +105,70 @@ public class OperatorErrors
         int z = -2147483648u;
         bool aa = whole != null;
         Color bb = Color.Red | 1;
+    }
+}
+
+public class Creature
+{
+    public int Legs;
+    public Creature Next;
+}
+
+public class SameValues
+{
+    public const ulong Big = 7;
+    public Creature Pet;
+
+    public void Run(Creature creature, int whole)
+    {
+        var a = -5UL;
+        var b = -Big;
+        long c = -(ulong)3;
+        bool d = creature.Next.Legs < creature.Next.Legs;
+        bool e = this == this;
+        bool f = (long)whole == whole;
+        bool g = Color.Red == Color.Red;
+        bool h = Pet.Legs == Pet.Legs;
+    }
+}
+
+public interface IAbstractSum
+{
+    static abstract IAbstractSum operator +(IAbstractSum left, IAbstractSum right);
+    static abstract IAbstractSum operator -(IAbstractSum value);
+    static abstract IAbstractSum Make();
+}
+
+public interface IVirtualSum
+{
+    static virtual IVirtualSum operator +(IVirtualSum left, IVirtualSum right) => left;
+}
+
+public interface IThing
+{
+}
+
+public class Money : Creature, IThing
+{
+    public static bool operator ==(Money left, Money right) => true;
+    public static bool operator !=(Money left, Money right) => false;
+}
+
+public class StaticAbstracts
+{
+    public static void Test<T>(IAbstractSum sum, IVirtualSum virtualSum, T generic, bool flag, Creature creature,
+        IThing thing, Money money, object anything) where T : IAbstractSum
+    {
+        IAbstractSum a = sum + sum;
+        IAbstractSum b = -sum;
+        IVirtualSum c = virtualSum + virtualSum;
+        sum += sum;
+        IAbstractSum d = IAbstractSum.Make();
+        bool e = (flag ? true : null) && true;
+        bool f = flag || (flag ? default : default);
+        bool g = (IThing)money == money;
+        bool h = money != (Creature)creature;
+        bool i = (object)money == money;
+        IAbstractSum j = generic + generic;
     }
 }

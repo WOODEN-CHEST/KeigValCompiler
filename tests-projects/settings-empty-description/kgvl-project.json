@@ -1,0 +1,6 @@
+{
+    // The description is given by the file, and emptied by the command line's "--description=".
+    "name": "empty",
+    "namespace": "empty",
+    "description": "From the file."
+}

@@ -1,5 +1,6 @@
-/* A gold "Hello World!" in the chat of every player online when the datapack loads: the datapack is its
- * pack.mcmeta, its kgvl-build.json, the load tag, and one function holding one tellraw command. */
+/* "Hello World!" in the chat of every player online when the datapack loads, built from a gold "Hello ", a bold
+ * green "World" and an aqua "!": the datapack is its pack.mcmeta, its kgvl-build.json, the load tag, and one
+ * function holding one tellraw command. */
 
 using KGVL.Server;
 using KGVL.Text;
@@ -10,6 +11,9 @@ public class Program
 {
     public static void Main()
     {
-        MinecraftServer.SendMessage(TextComponent.Create("Hello World!", TextColor.Gold));
+        MinecraftServer.SendMessage(TextComponentBuilder.Create("Hello ", TextColor.Gold)
+            .Append(TextComponent.Create("World", TextColor.Green).WithBold(true))
+            .Append(TextComponent.Create("!", TextColor.Aqua))
+            .Build());
     }
 }

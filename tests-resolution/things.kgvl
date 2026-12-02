@@ -3,7 +3,7 @@
  * itself. declarations.kgvl, beside it, covers what the checks of declarations have to accept. Run them
  * with:
  *
- *     dotnet run --project KeigValCompiler -- <repository root>/tests-resolution
+ *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-resolution
  *
  * What it covers: type keywords; library types through "using"; a generic type naming its own type
  * parameter in its base types and constraint; arrays and nullable values; a nested type, which sees

@@ -1,7 +1,10 @@
 using KeigValCompiler.Datapack.Text;
+using KeigValCompiler.Error;
 using KeigValCompiler.Semantician.Bound;
 using KeigValCompiler.Semantician.Library;
+using KeigValCompiler.Semantician.Library.Bindings;
 using KeigValCompiler.Semantician.Member;
+using KeigValCompiler.Semantician.Resolver;
 using KeigValCompiler.Semantician.Types;
 
 namespace KeigValCompiler.Generation;
@@ -14,10 +17,40 @@ namespace KeigValCompiler.Generation;
  *
  * What a value works out to is a string, an integer, a bool, a TextColorValue, a TextComponentValue, a
  * TextBuilderValue, a list for an array, or null for a value known to be null. A builder made and changed in one
- * expression is worked out as the component it holds, nothing else seeing it change. */
+ * expression is worked out as the component it holds, nothing else seeing it change.
+ *
+ * A value made only of values known when compiling may still be one no command can hold: a colour of an amount out
+ * of range, which making throws, or a component made with a null where text or a component is needed. Its problem
+ * is kept, as the message saying what is wrong, for the caller to report in place of the value being unknown. Such
+ * a problem ends the evaluation at once, so it is the only one found. */
 internal sealed class ValueEvaluator
 {
+    // Private fields.
+    private readonly ErrorRepository _errorCreator;
+    private ErrorCreateOptions? _problem;
+
+
+    // Constructors.
+    internal ValueEvaluator(ErrorRepository errorCreator)
+    {
+        _errorCreator = errorCreator ?? throw new ArgumentNullException(nameof(errorCreator));
+    }
+
+
     // Internal methods.
+    /* The message a call sends, as a text component known when compiling, or false when it is not one. The problem
+     * is what is wrong with it when it is made of values known when compiling, and null when it is not known. */
+    internal bool TryGetMessage(BoundExpression expression, out TextComponentValue? message,
+        out ErrorCreateOptions? problem)
+    {
+        ArgumentNullException.ThrowIfNull(expression, nameof(expression));
+
+        _problem = null;
+        bool IsKnown = TryGetComponent(expression, out message);
+        problem = IsKnown ? null : _problem;
+        return IsKnown;
+    }
+
     internal bool TryEvaluate(BoundExpression expression, out object? value)
     {
         ArgumentNullException.ThrowIfNull(expression, nameof(expression));
@@ -65,14 +98,23 @@ internal sealed class ValueEvaluator
         }
     }
 
-    /* A text component the value works out to, or false when it is not one known when compiling. */
+    /* A text component the value works out to, or false when it is not one known when compiling, or is known to be
+     * null, which is a problem. */
     internal bool TryGetComponent(BoundExpression expression, out TextComponentValue? component)
     {
         ArgumentNullException.ThrowIfNull(expression, nameof(expression));
 
         component = null;
-        if (!TryEvaluate(expression, out object? Value) || (Value is not TextComponentValue Found))
+        if (!TryEvaluate(expression, out object? Value))
         {
+            return false;
+        }
+        if (Value is not TextComponentValue Found)
+        {
+            if (Value == null)
+            {
+                _problem = _errorCreator.MessageHasNull.CreateOptions();
+            }
             return false;
         }
         component = Found;
@@ -108,6 +150,30 @@ internal sealed class ValueEvaluator
     private static object Rewrap(object? original, TextComponentValue component)
     {
         return (original is TextBuilderValue) ? new TextBuilderValue(component) : component;
+    }
+
+    /* Whether an operation changes one thing of a component or a builder, which its one argument gives. */
+    private static bool IsStyleChange(IntrinsicOperation operation)
+    {
+        return operation is IntrinsicOperation.TextSetColor or IntrinsicOperation.TextSetBold
+            or IntrinsicOperation.TextSetItalic or IntrinsicOperation.TextSetUnderlined
+            or IntrinsicOperation.TextSetStrikethrough or IntrinsicOperation.TextSetObfuscated
+            or IntrinsicOperation.TextSetInsertion or IntrinsicOperation.TextSetFallback;
+    }
+
+    /* Whether a call making a component or a builder is given a null where it needs text or a component: as what
+     * it is called on, as an argument, or in an array given as one. What a style change changes may be null, which
+     * makes it as the parent's. */
+    private static bool IsMadeWithNull(BoundCall call, IntrinsicOperation operation, object? receiver,
+        List<object?> arguments)
+    {
+        bool IsComponentMade = (call.Type is DeclaredType Made)
+            && ((Made.LibraryType == LibraryTypes.TextComponent)
+                || (Made.LibraryType == LibraryTypes.TextComponentBuilder));
+        bool IsReceiverNull = (call.Receiver != null) && (receiver == null);
+        bool IsArgumentNull = !IsStyleChange(operation) && arguments.Any(argument => (argument == null)
+            || ((argument is List<object?> Elements) && Elements.Contains(null)));
+        return IsComponentMade && (IsReceiverNull || IsArgumentNull);
     }
 
     /* A component with one thing changed, as the operation changes it, to the value given, which may be null, or
@@ -157,6 +223,10 @@ internal sealed class ValueEvaluator
                 == IntrinsicOperation.TextFromString:
                 if (Operand is not string Text)
                 {
+                    if (Operand == null)
+                    {
+                        _problem = _errorCreator.MessageHasNull.CreateOptions();
+                    }
                     return false;
                 }
                 value = TextComponentValue.PlainText(Text);
@@ -191,10 +261,21 @@ internal sealed class ValueEvaluator
             return false;
         }
 
+        if (IsMadeWithNull(call, operation, Receiver, Arguments))
+        {
+            _problem = _errorCreator.MessageHasNull.CreateOptions();
+            return false;
+        }
+
         bool IsBuilderMade = (call.Type is DeclaredType Made)
             && (Made.LibraryType == LibraryTypes.TextComponentBuilder);
         switch (operation)
         {
+            case IntrinsicOperation.TextCreateEmpty:
+                TextComponentValue Empty = TextComponentValue.PlainText(string.Empty);
+                value = IsBuilderMade ? new TextBuilderValue(Empty) : Empty;
+                return true;
+
             case IntrinsicOperation.TextCreate when Arguments[0] is string Text:
                 TextComponentValue Created = TextComponentValue.PlainText(Text);
                 if (Arguments.Count > 1)
@@ -217,10 +298,7 @@ internal sealed class ValueEvaluator
                 value = TextComponentValue.Keybind(KeybindKey);
                 return true;
 
-            case IntrinsicOperation.TextSetColor or IntrinsicOperation.TextSetBold or IntrinsicOperation.TextSetItalic
-                or IntrinsicOperation.TextSetUnderlined or IntrinsicOperation.TextSetStrikethrough
-                or IntrinsicOperation.TextSetObfuscated or IntrinsicOperation.TextSetInsertion
-                or IntrinsicOperation.TextSetFallback:
+            case IntrinsicOperation when IsStyleChange(operation):
                 if ((AsComponent(Receiver) is not TextComponentValue Changed)
                     || !TryChange(Changed, operation, Arguments[0], out TextComponentValue? Result))
                 {
@@ -242,8 +320,17 @@ internal sealed class ValueEvaluator
                 value = Built.Component;
                 return true;
 
-            case IntrinsicOperation.ColorCreate when Arguments.All(argument => argument is Int128 Amount
-                && (Amount >= 0) && (Amount <= TextColorValue.MAX_AMOUNT)):
+            case IntrinsicOperation.ColorCreate when Arguments.All(argument => argument is Int128):
+                int OutOfRange = Arguments.FindIndex(argument => ((Int128)argument! < 0)
+                    || ((Int128)argument! > TextColorValue.MAX_AMOUNT));
+                if (OutOfRange != -1)
+                {
+                    _problem = _errorCreator.ColorAmountOutOfRange.CreateOptions(
+                        MemberRelations.GetQualifiedDisplayName(call.Function), Arguments[OutOfRange]!,
+                        call.Function.Parameters[OutOfRange]!.SelfIdentifier.SourceCodeName,
+                        TextColorValue.MAX_AMOUNT, LibraryTypes.ArgumentOutOfRangeException.Name);
+                    return false;
+                }
                 value = TextColorValue.FromAmounts((int)(Int128)Arguments[0]!, (int)(Int128)Arguments[1]!,
                     (int)(Int128)Arguments[2]!);
                 return true;
@@ -253,13 +340,19 @@ internal sealed class ValueEvaluator
         }
     }
 
-    /* A builtin property: one of the game's named colours, or a colour's amounts. */
+    /* A builtin property: the empty component, one of the game's named colours, or a colour's amounts. */
     private bool TryEvaluateProperty(BoundPropertyAccess property, IntrinsicOperation operation, out object? value)
     {
         value = null;
+        if (operation == IntrinsicOperation.TextCreateEmpty)
+        {
+            value = TextComponentValue.PlainText(string.Empty);
+            return true;
+        }
         if (operation == IntrinsicOperation.ColorNamed)
         {
-            value = TextColorValue.FromLibraryName(property.Property.SelfIdentifier.SourceCodeName);
+            int? Rgb = TextBindings.GetNamedColor(property.Property.SelfIdentifier.SourceCodeName);
+            value = (Rgb == null) ? null : new TextColorValue(Rgb.Value);
             return value != null;
         }
         if ((property.Receiver == null) || !TryEvaluate(property.Receiver, out object? Receiver)

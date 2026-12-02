@@ -4,100 +4,145 @@
  * cleanly, and the point is that each mistake is reported once, where it is, without errors which only
  * follow from others. Run the directory with:
  *
- *     dotnet run --project KeigValCompiler -- <repository root>/tests-body-errors
+ *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-body-errors
  *
- * The whole directory gives 390 errors and 43 warnings. Expected from this
- * file, 87 errors and 2 warnings:
+ * The whole directory gives 480 errors and 61 warnings. Expected from this
+ * file, 132 errors and 2 warnings:
  *
- *   line 120 EX error 43    an instance function called in an instance field's starting value (CS0236)
- *   line 121 EX error 66    a call in a constant's value, which is no constant (CS0133)
- *   line 159 EX error 95    a function taking nothing given an argument (CS1501)
- *   line 160 EX error 97    a parameter without a default value given no argument (CS7036)
- *   line 161 EX error 96    two arguments in each other's places, both reported (CS1503 twice)
- *   line 161 EX error 96    two arguments in each other's places, both reported (CS1503 twice)
- *   line 162 EX error 96    a decimal given to overloads taking int or string, reported for the first (CS1503)
- *   line 163 EX error 98    overloads each better for one argument, ambiguous (CS0121)
- *   line 164 EX error 97    no argument for the first parameter, the second having a default value (CS7036)
- *   line 165 EX error 96    a string among the values of a params int array, in the expanded form (CS1503)
- *   line 166 EX error 103   a ref parameter given a value (CS1620)
- *   line 167 EX error 103   an out parameter given ref (CS1620)
- *   line 168 EX error 105   a literal passed ref (CS1510)
- *   line 169 EX error 111   a field called (CS1955)
- *   line 170 EX error 111   a property called (CS1955)
- *   line 171 EX error 28    a function nothing declares called (CS0103)
- *   line 172 EX error 44    a call returning nothing as an int's starting value (CS0029)
- *   line 173 ST error 36    a var local given a call returning nothing (CS0815)
- *   line 174 EX error 94    a member of a call returning nothing (CS0023)
- *   line 175 GE error 19    a type argument not satisfying the class constraint (CS0452)
- *   line 176 EX error 74    a function which is not generic given a type argument (CS0308)
- *   line 177 EX error 114   a generic function given two type arguments where it takes one (CS0305)
- *   line 178 EX error 101   a named argument out of its position followed by one without a name (CS8323)
- *   line 179 EX error 100   a named argument for a parameter given one by position (CS1744)
- *   line 180 EX error 99    an argument naming no parameter (CS1739)
- *   line 181 EX error 97    a parameter named twice, the other given nothing, which Roslyn finds first (CS7036)
- *   line 182 EX error 102   a parameter named twice (CS1740)
- *   line 183 EX error 99    an argument naming no parameter after the positional ones (CS1739)
- *   line 184 EX error 85    + of a call returning nothing (CS0019)
- *   line 185 EX error 44    a call returning nothing interpolated; C# reports its handler's argument (CS1503)
- *   line 186 EX error 94    a member of a static call returning nothing (CS0023)
- *   line 187 EX warning 3   a warning: is on a call returning nothing, never true (CS0184)
- *   line 188 EX error 80    a call returning nothing cast to int (CS0030)
- *   line 189 EX error 39    an instance function called through its type (CS0120)
- *   line 190 EX error 40    a static function called through this (CS0176)
- *   line 191 EX error 112   a local of a type which is no delegate called (CS0149)
- *   line 192 EX error 112   a parameter of a type which is no delegate called (CS0149)
- *   line 193 EX error 111   a class called (CS1955)
- *   line 194 EX error 113   a namespace called (CS0118)
- *   line 195 EX error 111   a nested class called (CS1955)
- *   line 196 EX error 41    a nested class called through a value: a type through a value; C# says CS1955
- *   line 197 EX error 111   a nested class called through its type (CS1955)
- *   line 198 ST error 36    a var local given ?. of a call returning nothing (CS0815)
- *   line 199 EX error 44    ?: of two calls returning nothing as an int's starting value (CS0029)
- *   line 200 EX error 83    as on a call returning nothing (CS0039)
- *   line 201 EX error 28    a name nothing declares as the argument, nothing more reported (CS0103)
- *   line 202 EX error 28    the same, the extra argument not reported (CS0103)
- *   line 203 EX error 95    both overloads missing an argument, reported as the count (CS1501)
- *   line 204 EX error 97    only the params parameter named, the first parameter given nothing (CS7036)
- *   line 205 EX error 95    an argument without a name after the named params parameter (CS1501)
- *   line 206 EX warning 14  a warning: an in parameter given ref (CS9191)
- *   line 207 EX error 103   a ref parameter given in (CS1620)
- *   line 208 EX error 103   an out parameter given ref (CS1620)
- *   line 209 EX error 106   a property passed ref (CS0206)
- *   line 210 EX error 107   a readonly field passed ref outside a constructor (CS0192)
- *   line 211 EX error 105   a sum passed ref (CS1510)
- *   line 212 EX error 96    a long variable passed ref to a ref int (CS1503)
- *   line 213 EX error 86    ?. on a call returning nothing (CS0023)
- *   line 214 EX error 92    ++ of a call (CS1059)
- *   line 215 EX error 86    - of a call returning nothing (CS0023)
- *   line 216 EX error 85    a string + a call returning nothing (CS0019)
- *   line 217 EX error 98    overloads whose default values are of different types, ambiguous (CS0121)
- *   line 218 EX error 98    null given to overloads taking unrelated classes, ambiguous (CS0121)
- *   line 219 EX error 110   a literal passed in (CS8156)
- *   line 220 EX error 110   a property passed in (CS8156)
- *   line 221 EX error 110   a sum passed in (CS8156)
- *   line 222 EX error 110   a constant local passed in (CS8156)
- *   line 223 EX error 116   a class's this passed ref (CS1605)
- *   line 224 EX error 109   an in parameter passed ref (CS8329)
- *   line 225 EX error 105   a constant local passed out (CS1510)
- *   line 226 EX error 105   a constant local passed ref (CS1510)
- *   line 227 EX error 108   a static readonly field passed out outside the static constructor (CS0199)
- *   line 228 EX error 40    a static function called through base (CS0176)
- *   line 229 EX error 70    an abstract function called through base (CS0205)
- *   line 230 EX error 28    a function and an argument nothing declares, both reported (CS0103 twice)
- *   line 230 EX error 28    a function and an argument nothing declares, both reported (CS0103 twice)
- *   line 231 EX error 28    a receiver and an argument nothing declares, both reported (CS0103 twice)
- *   line 231 EX error 28    a receiver and an argument nothing declares, both reported (CS0103 twice)
- *   line 236 EX error 39    an instance overload fitting, in a static function (CS0120)
- *   line 237 EX error 40    a static overload fitting, through a value (CS0176)
- *   line 238 EX error 39    an instance overload fitting, through the type (CS0120)
- *   line 239 EX error 39    an instance function named alone in a static function (CS0120)
- *   line 244 EX error 29    a generic parameter called (CS0119)
- *   line 249 FN error 15    return of a call returning nothing, in a function returning nothing (CS0127)
- *   line 256 EX error 39    an instance function of the type around a nested class, from it (CS0120)
- *   line 265 EX error 115   a protected function of the base class through a value of it (CS1540)
- *   line 267 EX error 42    a private function of the base class (CS0122)
- *   line 268 EX error 115   a protected field of the base class through a value of it, the other through Dog (CS1540)
- *   line 283 EX error 99    the overridden function's name for a parameter its override renamed (CS1739)
+ *   line 165 EX error 43    an instance function called in an instance field's starting value (CS0236)
+ *   line 166 EX error 66    a call in a constant's value, which is no constant (CS0133)
+ *   line 204 EX error 95    a function taking nothing given an argument (CS1501)
+ *   line 205 EX error 97    a parameter without a default value given no argument (CS7036)
+ *   line 206 EX error 96    two arguments in each other's places, both reported (CS1503 twice)
+ *   line 206 EX error 96    two arguments in each other's places, both reported (CS1503 twice)
+ *   line 207 EX error 96    a decimal given to overloads taking int or string, reported for the first (CS1503)
+ *   line 208 EX error 98    overloads each better for one argument, ambiguous (CS0121)
+ *   line 209 EX error 97    no argument for the first parameter, the second having a default value (CS7036)
+ *   line 210 EX error 96    a string among the values of a params int array, in the expanded form (CS1503)
+ *   line 211 EX error 103   a ref parameter given a value (CS1620)
+ *   line 212 EX error 125   an out parameter given ref (CS1620)
+ *   line 213 EX error 105   a literal passed ref (CS1510)
+ *   line 214 EX error 111   a field called (CS1955)
+ *   line 215 EX error 111   a property called (CS1955)
+ *   line 216 EX error 28    a function nothing declares called (CS0103)
+ *   line 217 EX error 44    a call returning nothing as an int's starting value (CS0029)
+ *   line 218 ST error 36    a var local given a call returning nothing (CS0815)
+ *   line 219 EX error 94    a member of a call returning nothing (CS0023)
+ *   line 220 GE error 19    a type argument not satisfying the class constraint (CS0452)
+ *   line 221 EX error 74    a function which is not generic given a type argument (CS0308)
+ *   line 222 EX error 114   a generic function given two type arguments where it takes one (CS0305)
+ *   line 223 EX error 101   a named argument out of its position followed by one without a name (CS8323)
+ *   line 224 EX error 100   a named argument for a parameter given one by position (CS1744)
+ *   line 225 EX error 99    an argument naming no parameter (CS1739)
+ *   line 226 EX error 97    a parameter named twice, the other given nothing, which Roslyn finds first (CS7036)
+ *   line 227 EX error 102   a parameter named twice (CS1740)
+ *   line 228 EX error 99    an argument naming no parameter after the positional ones (CS1739)
+ *   line 229 EX error 85    + of a call returning nothing (CS0019)
+ *   line 230 EX error 44    a call returning nothing interpolated; C# reports its handler's argument (CS1503)
+ *   line 231 EX error 94    a member of a static call returning nothing (CS0023)
+ *   line 232 EX warning 3   a warning: is on a call returning nothing, never true (CS0184)
+ *   line 233 EX error 80    a call returning nothing cast to int (CS0030)
+ *   line 234 EX error 77    an instance function called through its type (CS0120)
+ *   line 235 EX error 40    a static function called through this (CS0176)
+ *   line 236 EX error 112   a local of a type which is no delegate called (CS0149)
+ *   line 237 EX error 112   a parameter of a type which is no delegate called (CS0149)
+ *   line 238 EX error 111   a class called (CS1955)
+ *   line 239 EX error 113   a namespace called (CS0118)
+ *   line 240 EX error 111   a nested class called (CS1955)
+ *   line 241 EX error 41    a nested class called through a value: a type through a value; C# says CS1955
+ *   line 242 EX error 111   a nested class called through its type (CS1955)
+ *   line 243 ST error 36    a var local given ?. of a call returning nothing (CS0815)
+ *   line 244 EX error 44    ?: of two calls returning nothing as an int's starting value (CS0029)
+ *   line 245 EX error 83    as on a call returning nothing (CS0039)
+ *   line 246 EX error 28    a name nothing declares as the argument, nothing more reported (CS0103)
+ *   line 247 EX error 28    the same, the extra argument not reported (CS0103)
+ *   line 248 EX error 95    both overloads missing an argument, reported as the count (CS1501)
+ *   line 249 EX error 97    only the params parameter named, the first parameter given nothing (CS7036)
+ *   line 250 EX error 123   an argument without a name after the named params parameter (CS1501)
+ *   line 251 EX warning 14  a warning: an in parameter given ref (CS9191)
+ *   line 252 EX error 125   a ref parameter given in (CS1620)
+ *   line 253 EX error 125   an out parameter given ref (CS1620)
+ *   line 254 EX error 106   a property passed ref (CS0206)
+ *   line 255 EX error 107   a readonly field passed ref outside a constructor (CS0192)
+ *   line 256 EX error 105   a sum passed ref (CS1510)
+ *   line 257 EX error 96    a long variable passed ref to a ref int (CS1503)
+ *   line 258 EX error 94    ?. on a call returning nothing (CS0023)
+ *   line 259 EX error 92    ++ of a call (CS1059)
+ *   line 260 EX error 86    - of a call returning nothing (CS0023)
+ *   line 261 EX error 85    a string + a call returning nothing (CS0019)
+ *   line 262 EX error 98    overloads whose default values are of different types, ambiguous (CS0121)
+ *   line 263 EX error 98    null given to overloads taking unrelated classes, ambiguous (CS0121)
+ *   line 264 EX error 110   a literal passed in (CS8156)
+ *   line 265 EX error 110   a property passed in (CS8156)
+ *   line 266 EX error 110   a sum passed in (CS8156)
+ *   line 267 EX error 110   a constant local passed in (CS8156)
+ *   line 268 EX error 116   a class's this passed ref (CS1605)
+ *   line 269 EX error 109   an in parameter passed ref (CS8329)
+ *   line 270 EX error 105   a constant local passed out (CS1510)
+ *   line 271 EX error 105   a constant local passed ref (CS1510)
+ *   line 272 EX error 108   a static readonly field passed out outside the static constructor (CS0199)
+ *   line 273 EX error 40    a static function called through base (CS0176)
+ *   line 274 EX error 70    an abstract function called through base (CS0205)
+ *   line 275 EX error 28    a function and an argument nothing declares, both reported (CS0103 twice)
+ *   line 275 EX error 28    a function and an argument nothing declares, both reported (CS0103 twice)
+ *   line 276 EX error 28    a receiver and an argument nothing declares, both reported (CS0103 twice)
+ *   line 276 EX error 28    a receiver and an argument nothing declares, both reported (CS0103 twice)
+ *   line 281 EX error 39    an instance overload fitting, in a static function (CS0120)
+ *   line 282 EX error 40    a static overload fitting, through a value (CS0176)
+ *   line 283 EX error 77    an instance overload fitting, through the type (CS0120)
+ *   line 284 EX error 39    an instance function named alone in a static function (CS0120)
+ *   line 289 EX error 29    a generic parameter called (CS0119)
+ *   line 294 FN error 15    return of a call returning nothing, in a function returning nothing (CS0127)
+ *   line 301 EX error 39    an instance function of the type around a nested class, from it (CS0120)
+ *   line 310 EX error 115   a protected function of the base class through a value of it (CS1540)
+ *   line 312 EX error 42    a private function of the base class (CS0122)
+ *   line 313 EX error 115   a protected field of the base class through a value of it, the other through Dog (CS1540)
+ *   line 328 EX error 99    the overridden function's name for a parameter its override renamed (CS1739)
+ *   line 349 EX error 40    a derived static function hiding a fitting base instance one, through a value (CS0176)
+ *   line 350 EX error 77    a derived instance function hiding a fitting base static one, through the type (CS0120)
+ *   line 351 EX error 40    a hiding static function through a value, the base's instance one set aside (CS0176)
+ *   line 352 GE error 19    a derived generic function whose constraint fails, hiding a fitting base one (CS0452)
+ *   line 357 EX error 39    a derived instance function hiding a fitting base static one, in static code (CS0120)
+ *   line 370 EX error 96    a generic function's argument which does not fit, before its constraint (CS1503)
+ *   line 371 EX error 96    a generic function's second argument which does not fit, before its constraint (CS1503)
+ *   line 372 EX error 39    a generic instance function called from static code, before its constraint (CS0120)
+ *   line 373 GE error 19    a generic function's params in its expanded form, whose constraint fails (CS0452)
+ *   line 374 GE error 19    a generic function's params given nothing, whose constraint fails (CS0452)
+ *   line 387 EX error 98    two functions each filling more parameters than arguments, ambiguous (CS0121)
+ *   line 388 EX error 98    two functions each filling more parameters than arguments, one with in (CS0121)
+ *   line 413 EX error 119   a member of a readonly field passed ref (CS1649)
+ *   line 414 EX error 119   a member of a readonly field passed out (CS1649)
+ *   line 415 EX error 118   a member of a structure a call returns passed ref (CS1612)
+ *   line 416 EX error 117   a member of a structure a property returns passed ref (CS1612)
+ *   line 417 EX error 121   a member of an in parameter passed ref (CS8330)
+ *   line 418 EX error 120   a member of a static readonly field passed ref (CS1651)
+ *   line 419 EX error 118   a member of a structure a call returns passed in (CS1612)
+ *   line 420 EX error 117   a member of a structure a property returns passed in (CS1612)
+ *   line 421 EX error 110   a class's this passed in, which is no variable (CS8354)
+ *   line 422 EX error 124   an in parameter given an argument written with out (CS1615)
+ *   line 434 EX error 122   a field of this passed ref in a readonly member (CS1605)
+ *   line 435 EX error 122   a field of this written with this passed ref in a readonly member (CS1605)
+ *   line 441 FN error 16    a default value calling its own function (CS1736)
+ *   line 442 FN error 16    a default value calling a function whose default value calls this one (CS1736)
+ *   line 443 FN error 16    the other default value of the two calling each other's functions (CS1736)
+ *   line 453 EX error 96    a string before a params parameter, the expanded form reported alone (CS1503)
+ *   line 455 EX error 96    a string to a params int parameter, reported against the element type (CS1503)
+ *   line 468 EX error 114   two type arguments for one, a function taking none declared first (CS0305)
+ *   line 469 EX error 114   two type arguments for one, returning nothing, one taking none first (CS0305)
+ *   line 480 EX error 102   a parameter named twice, reported at the second name (CS1740)
+ *   line 482 EX error 99    a name no parameter has, reported at that argument (CS1739)
+ *   line 484 EX error 100   a name for a parameter an earlier argument goes to, at that argument (CS1744)
+ *   line 486 EX error 101   a name out of position before an unnamed argument, at the named one (CS8323)
+ *   line 510 EX error 98    no best overload, one beating only another, named as Roslyn names them (CS0121)
+ *   line 511 EX error 96    a ?: with no type of its own whose values do not both convert (CS1503)
+ *   line 530 EX error 74    a derived non-generic function with type arguments, not its base's generic one (CS0308)
+ *   line 531 EX error 74    the same through a value (CS0308)
+ *   line 532 EX error 74    the same for a static function through its type (CS0308)
+ *   line 550 EX error 74    an interface's non-generic function, not its base interface's generic one (CS0308)
+ *   line 561 EX error 123   an unnamed argument after the named params one, at the call, as a count (CS1501)
+ *   line 563 EX error 99    a name no parameter has, at the name, not at the value on the next line (CS1739)
+ *   line 565 EX error 100   a name for a parameter given by position, at the name (CS1744)
+ *   line 567 EX error 101   a name out of position before an unnamed argument, at the name (CS8323)
  */
 
 namespace CallErrors;
@@ -281,5 +326,245 @@ public class Loud : Speaker
     public void Test(Loud loud)
     {
         loud.Say(x: 1);
+    }
+}
+
+public class OrderBase
+{
+    public void M(int a) { }
+    public static void S(int a) { }
+    public void H(int a) { }
+    public string Gen<T>(T a, int b) => "";
+}
+
+public class OrderDerived : OrderBase
+{
+    public static string M(long a) => "";
+    public string S(long a) => "";
+    public new static string H(int a) => "";
+    public string Gen<T>(T a, long b) where T : class => "";
+
+    public void Test(OrderDerived d)
+    {
+        d.M(1);
+        OrderDerived.S(1);
+        d.H(1);
+        string s = d.Gen<int>(1, 2);
+    }
+
+    public static void StaticTest()
+    {
+        S(1);
+    }
+}
+
+public class Constrained
+{
+    public static void Gen<T>(T value) where T : class { }
+    public static void Two<T>(T a, string b) where T : class { }
+    public void Instance<T>(T value) where T : class { }
+    public static void Many<T>(params T[] values) where T : class { }
+
+    public static void Test()
+    {
+        Gen<int>("a");
+        Two<int>(1, 2);
+        Instance<int>(1);
+        Many<int>(1, 2);
+        Many<int>();
+    }
+}
+
+public class GateBox<T>
+{
+    public int Put(T a, int b = 0) => 0;
+    public string Put(int a, int b = 0, int c = 0) => "";
+    public int Take(T a, int b = 0) => 0;
+    public string Take(int a, in int b = 0, int c = 0) => "";
+
+    public static void Test(GateBox<int> box)
+    {
+        string s = box.Put(1);
+        string t = box.Take(1);
+    }
+}
+
+public struct Point
+{
+    public int X;
+    public readonly int Y;
+}
+
+public class Receivers
+{
+    public readonly Point Fixed;
+    public Point Mutable;
+    public Point Prop { get; set; }
+    public static readonly Point StaticFixed;
+
+    public Point Get() => Mutable;
+    public static void Ref(ref int a) { }
+    public static void Out(out int a) { a = 1; }
+    public static void In(in int a) { }
+    public static void InSelf(in Receivers a) { }
+
+    public void Test(in Point p, Point q)
+    {
+        Ref(ref Fixed.X);
+        Out(out Fixed.X);
+        Ref(ref Get().X);
+        Ref(ref Prop.X);
+        Ref(ref p.X);
+        Ref(ref StaticFixed.X);
+        In(in Get().X);
+        In(in Prop.X);
+        InSelf(in this);
+        In(out q.X);
+    }
+}
+
+public struct ReadOnlyMembers
+{
+    public int X;
+
+    public static void Ref(ref int a) { }
+
+    public readonly void Test()
+    {
+        Ref(ref X);
+        Ref(ref this.X);
+    }
+}
+
+public class SelfDefaults
+{
+    public static int F(int a = F()) => a;
+    public static int G(int a = H()) => a;
+    public static int H(int b = G()) => b;
+}
+
+public class Forms
+{
+    public static void M(int a, params object[] rest) { }
+    public static void Ints(params int[] rest) { }
+
+    public static void Test()
+    {
+        M("x",
+            5);
+        Ints("a");
+    }
+}
+
+public class Arity
+{
+    public static int M(int x) => 0;
+    public static string M<T>(T x) => "";
+    public static void O(int x) { }
+    public static void O<T>(T x) { }
+
+    public static void Test()
+    {
+        M<int, int>(5);
+        O<int, int>(5);
+    }
+}
+
+public class Named
+{
+    public void Pair(int first, int second) { }
+
+    public void Test()
+    {
+        Pair(first: 1, second: 2,
+            first: 3);
+        Pair(1,
+            third: 2);
+        Pair(1,
+            first: 2);
+        Pair(
+            second: 1,
+            2);
+    }
+}
+
+public interface IQ { }
+public interface IP : IQ { }
+public interface IR { }
+public interface IQ4 { }
+public interface IP4 : IQ4 { }
+public interface IR4 { }
+public interface IS1 { }
+public interface IS2 { }
+public interface IS3 { }
+
+public class Cycle
+{
+    public static void M(IP a, IR b, IQ c, IQ4 d) { }
+    public static void M(IQ a, IP b, IR c, IR4 d) { }
+    public static void M(IR a, IQ b, IP c, IR4 d) { }
+    public static void M(IS1 a, IS2 b, IS3 c, IP4 d) { }
+
+    public static void Test(bool flag)
+    {
+        M(null, null, null, null);
+        Typeless(flag ? 1 : null);
+    }
+
+    public static int Typeless(int a) => a;
+}
+
+public class ArityBase
+{
+    public int M<T>(T x) => 0;
+    public static int S<T>(T x) => 0;
+}
+
+public class ArityDerived : ArityBase
+{
+    public int M(int x) => 0;
+    public static int S(int x) => 0;
+
+    public void Test(ArityDerived d)
+    {
+        int a = M<int, int>(1);
+        int b = d.M<int, int>(1);
+        int c = ArityDerived.S<int, int>(1);
+    }
+}
+
+public interface IArityFirst
+{
+    int M<T>(T x);
+}
+
+public interface IAritySecond : IArityFirst
+{
+    int M(int x);
+}
+
+public class ArityInterfaces
+{
+    public static void Test(IAritySecond second)
+    {
+        int a = second.M<int, int>(1);
+    }
+}
+
+public class Placed
+{
+    public static void Params(int a, params int[] rest) { }
+    public static void Pair(int first, int second) { }
+
+    public static void Test()
+    {
+        Params(1, rest: 2,
+            3);
+        Pair(1, third:
+            3);
+        Pair(1, first:
+            3);
+        Pair(second:
+            1, 2);
     }
 }

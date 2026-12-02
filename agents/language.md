@@ -30,8 +30,7 @@ Divergences from C# worth knowing:
   help optimisation, especially where the compiler can simplify the inlined code
   for the arguments at a particular call site, at the cost of datapack size and
   duplicated commands. It is accepted on every kind of function: methods,
-  constructors, operators and accessors. Nothing acts on it
-  yet, since the backend does not exist.
+  constructors, operators and accessors. Nothing acts on it.
 - **Access modifiers** are C#'s, `internal` included, with
   the same defaults. The two "assemblies" `internal` separates are the standard
   library and the code being compiled, so the library can keep helpers from
@@ -329,7 +328,10 @@ implicitly:
   and `F(int)` is chosen over `F(decimal)` for a `byte`.
 
 So `long + ulong` and `int + ulong` find no operator, where C# reports them
-ambiguous, and `decimal + int` of a variable needs a cast.
+ambiguous, unless both values are constants which `decimal` holds exactly,
+which are then worked out as decimals: `-1 + 5ul` is the `decimal` 4. Nor does
+`-` of a `ulong?`, which C# also reports ambiguous, and `decimal + int` of a
+variable needs a cast.
 
 `const` is C#'s: on fields and locals, with a value of a primitive type,
 `string` or an enum fixed when compiling, and implicitly static. Constant

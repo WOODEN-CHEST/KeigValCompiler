@@ -12,15 +12,7 @@ namespace KeigValCompiler.Datapack.Text;
 internal sealed class TextComponentWriter
 {
     // Static fields.
-    /* SnbtGrammar.escapeControlCharacters' escapes: the usual ones for these, and "\x" with two lowercase
-     * hexadecimal digits for every other character below a space. */
-    private static readonly IReadOnlyDictionary<char, string> _controlEscapes = new Dictionary<char, string>
-    {
-        ['\b'] = "b", ['\t'] = "t", ['\n'] = "n", ['\f'] = "f", ['\r'] = "r"
-    };
-    private const string HEX_ESCAPE_PREFIX = "x";
-    private const string HEX_ESCAPE_FORMAT = "x2";
-    private const char FIRST_PRINTABLE = ' ';
+    /* The quote a string is written in while none has been chosen. */
     private const char NO_QUOTE = '\0';
 
 
@@ -181,14 +173,14 @@ internal sealed class TextComponentWriter
                 }
                 _text.Append(Character);
             }
-            else if (_controlEscapes.TryGetValue(Character, out string? Escape))
+            else if (TextSyntax.ControlEscapes.TryGetValue(Character, out string? Escape))
             {
                 _text.Append(TextSyntax.ESCAPE).Append(Escape);
             }
-            else if (Character < FIRST_PRINTABLE)
+            else if (Character < TextSyntax.FIRST_PRINTABLE)
             {
-                _text.Append(TextSyntax.ESCAPE).Append(HEX_ESCAPE_PREFIX)
-                    .Append(((int)Character).ToString(HEX_ESCAPE_FORMAT, CultureInfo.InvariantCulture));
+                _text.Append(TextSyntax.ESCAPE).Append(TextSyntax.HEX_ESCAPE_PREFIX)
+                    .Append(((int)Character).ToString(TextSyntax.HEX_ESCAPE_FORMAT, CultureInfo.InvariantCulture));
             }
             else
             {

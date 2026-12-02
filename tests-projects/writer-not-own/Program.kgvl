@@ -1,0 +1,18 @@
+/* The datapack's directory, build/notown, holds a file but no kgvl-build.json, so the compiler did not write it,
+ * and refuses to write into it, reported with no place, leaving the file as it was.
+ * Expected output, 1 error:
+ *
+ *   PJ error 21    the directory is not the compiler's
+ */
+
+using KGVL.Server;
+
+namespace NotOwn;
+
+public class Program
+{
+    public static void Main()
+    {
+        MinecraftServer.SendMessage("Never written");
+    }
+}

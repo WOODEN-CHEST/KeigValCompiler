@@ -1,0 +1,13 @@
+/* The class "main_class" was meant to name. */
+
+using KGVL.Server;
+
+namespace NotFound;
+
+public class Program
+{
+    public static void Main()
+    {
+        MinecraftServer.SendMessage("Never sent");
+    }
+}

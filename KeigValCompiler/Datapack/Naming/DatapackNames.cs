@@ -8,11 +8,6 @@ namespace KeigValCompiler.Datapack.Naming;
  * name, so that two packs never share one. */
 internal sealed class DatapackNames
 {
-    // Static fields.
-    private const string BASE_36_DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz";
-    private const string BASE_62_DIGITS = BASE_36_DIGITS + "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-
-
     // Internal fields.
     /* The namespace of the main module, "<namespace>_main", which holds the datapack's own definable items. */
     internal string MainModule { get; private init; }
@@ -29,9 +24,10 @@ internal sealed class DatapackNames
 
         MainModule = projectNameSpace + DatapackSyntax.MAIN_MODULE_SUFFIX;
         string ScoreboardPrefix = DatapackSyntax.OBJECTIVE_PREFIX + projectNameSpace + DatapackSyntax.NAME_SEPARATOR;
-        Objectives = new(counter => ScoreboardPrefix + Write(counter, BASE_62_DIGITS));
-        EntityTags = new(counter => ScoreboardPrefix + Write(counter, BASE_62_DIGITS));
-        Functions = new(counter => MainModule + DatapackSyntax.IDENTIFIER_SEPARATOR + Write(counter, BASE_36_DIGITS));
+        Objectives = new(counter => ScoreboardPrefix + Write(counter, DatapackSyntax.BASE_62_DIGITS));
+        EntityTags = new(counter => ScoreboardPrefix + Write(counter, DatapackSyntax.BASE_62_DIGITS));
+        Functions = new(counter => MainModule + DatapackSyntax.IDENTIFIER_SEPARATOR
+            + Write(counter, DatapackSyntax.BASE_36_DIGITS));
     }
 
 

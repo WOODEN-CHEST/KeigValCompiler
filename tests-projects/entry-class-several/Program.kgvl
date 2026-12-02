@@ -1,0 +1,22 @@
+/* "main_class" names a class holding two functions named Main, which naming the class cannot tell apart, reported
+ * at the class, listing both with their parameters' types.
+ * Expected output, 1 error:
+ *
+ *   line 13 PJ error 24    two functions named Main in Program
+ */
+
+using KGVL.Server;
+using KGVL.Server.Pack;
+
+namespace Overloads;
+
+public class Program
+{
+    public static void Main()
+    {
+    }
+
+    public static void Main(DataPackEntryArgs args)
+    {
+    }
+}

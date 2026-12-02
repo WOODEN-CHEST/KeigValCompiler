@@ -15,13 +15,14 @@ namespace KeigValCompiler.Generation;
  * audiences.md gives for it, with the message written into it: "tellraw @a" for SendMessage, and "title @a
  * actionbar" for SendActionBar. A "return" with no value as the function's last statement needs no command. Every
  * other statement, call and message is reported as one the compiler does not turn into commands, at its line, and
- * none is dropped. */
+ * none is dropped. A message made of values known when compiling which no command can hold is reported as what is
+ * wrong with it. */
 internal sealed class FunctionLowerer
 {
     // Private fields.
     private readonly PackResolutionContext _context;
     private readonly CompilerMessageCollection _messages;
-    private readonly ValueEvaluator _values = new();
+    private readonly ValueEvaluator _values;
 
 
     // Constructors.
@@ -29,6 +30,7 @@ internal sealed class FunctionLowerer
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _messages = messages ?? throw new ArgumentNullException(nameof(messages));
+        _values = new(context.ErrorCreator);
     }
 
 
@@ -80,9 +82,10 @@ internal sealed class FunctionLowerer
                 MemberRelations.GetQualifiedDisplayName(call.Function)), function, call.Syntax);
             return;
         }
-        if (!_values.TryGetComponent(call.Arguments[0], out TextComponentValue? Message))
+        if (!_values.TryGetMessage(call.Arguments[0], out TextComponentValue? Message,
+            out ErrorCreateOptions? Problem))
         {
-            Report(_context.ErrorCreator.MessageNotKnown.CreateOptions(), function, call.Syntax);
+            Report(Problem ?? _context.ErrorCreator.MessageNotKnown.CreateOptions(), function, call.Syntax);
             return;
         }
 

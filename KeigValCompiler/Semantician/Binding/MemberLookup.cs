@@ -71,13 +71,18 @@ internal sealed class MemberLookup
         PackMember? Inaccessible = null;
         bool IsInaccessibleThroughType = false;
         PackMember? OtherArity = null;
+        DeclaredType? OtherArityHolder = null;
         foreach (DeclaredType Holder in GetSearchedTypes(type))
         {
             foreach (PackMember Member in GetNamedMembers(Holder.Declaration, name))
             {
                 if (!HasArity(Member, typeArgumentCount))
                 {
-                    OtherArity ??= Member;
+                    if ((OtherArity == null) || Holder.Equals(OtherArityHolder))
+                    {
+                        OtherArity = PreferGeneric(OtherArity, Member);
+                        OtherArityHolder = Holder;
+                    }
                 }
                 else if (!IsAccessible(Member, viewer))
                 {
@@ -133,7 +138,7 @@ internal sealed class MemberLookup
         {
             if (!HasArity(Member, typeArgumentCount))
             {
-                OtherArity ??= Member;
+                OtherArity = PreferGeneric(OtherArity, Member);
             }
             else if (IsNameSpaceMemberVisible(Member, viewer))
             {
@@ -174,6 +179,18 @@ internal sealed class MemberLookup
                 yield return Current;
             }
         }
+    }
+
+    /* Of the members of one type a name finds with another number of generic parameters than it is written with,
+     * the one its message is about: the first with generic parameters, or failing one, the first, as Roslyn reports
+     * a generic function's count over a function which takes none, whichever is declared first. A member of a type
+     * further from the one searched first never replaces one found nearer, as in Roslyn, whose most derived type's
+     * result wins over its bases'. */
+    private static PackMember PreferGeneric(PackMember? kept, PackMember member)
+    {
+        bool IsReplaced = (kept == null)
+            || ((InheritedMembers.GetArity(kept) == 0) && (InheritedMembers.GetArity(member) > 0));
+        return IsReplaced ? member : kept!;
     }
 
 

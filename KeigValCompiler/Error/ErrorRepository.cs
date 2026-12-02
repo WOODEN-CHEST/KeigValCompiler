@@ -753,10 +753,9 @@ internal class ErrorRepository
 
     internal virtual ErrorDefinition DefaultValueWithoutConversion { get; } = new(17,
         CompilerMessageCategory.Function,
-        "The default value of the parameter \"{0}\" of the {1} \"{2}\" is a value of the type \"{3}\", which " +
-        "the language does not convert to the parameter's type \"{4}\" implicitly. A default value has to " +
-        "convert by one of the language's own implicit conversions, not by a cast, nor by a conversion operator " +
-        "a type declares");
+        "The default value of the parameter \"{0}\" of the {1} \"{2}\" is a value of the type \"{3}\", which does " +
+        "not convert to the parameter's type \"{4}\" as a default value has to: implicitly, and by a conversion " +
+        "which is not user-defined. A default value cannot convert by a cast, nor by a user-defined conversion");
 
     internal virtual ErrorDefinition DefaultValueReferenceNotNull { get; } = new(18,
         CompilerMessageCategory.Function,
@@ -1493,6 +1492,109 @@ internal class ErrorRepository
         "declaring it, code in \"{3}\" reaches it only on values of \"{3}\", or of a type deriving from it, " +
         "since only those are objects of its own kind");
 
+    internal virtual ErrorDefinition ReferenceArgumentPropertyMember { get; } = new(117,
+        CompilerMessageCategory.Expression,
+        "A member of the property \"{0}\" cannot be passed \"{1}\": the property's value is a value type's " +
+        "value which is not stored in a variable, so the function would be given a member of a copy");
+
+    internal virtual ErrorDefinition ReferenceArgumentValueMember { get; } = new(118,
+        CompilerMessageCategory.Expression,
+        "A member of a value type's value which is not stored in a variable, as a function's result, cannot be " +
+        "passed \"{0}\": only a variable can be, and the function would be given a member of a copy");
+
+    internal virtual ErrorDefinition ReferenceArgumentReadOnlyFieldMember { get; } = new(119,
+        CompilerMessageCategory.Expression,
+        $"A member of the field \"{{0}}\" cannot be passed \"{KGVL.KEYWORD_REF}\" or \"{KGVL.KEYWORD_OUT}\", " +
+        $"since the field is \"{KGVL.KEYWORD_READONLY}\" and holds a value type's value, which cannot change " +
+        "outside a constructor of the type declaring the field");
+
+    internal virtual ErrorDefinition ReferenceArgumentStaticReadOnlyFieldMember { get; } = new(120,
+        CompilerMessageCategory.Expression,
+        $"A member of the static field \"{{0}}\" cannot be passed \"{KGVL.KEYWORD_REF}\" or " +
+        $"\"{KGVL.KEYWORD_OUT}\", since the field is \"{KGVL.KEYWORD_READONLY}\" and holds a value type's " +
+        "value, which can only change where the field is declared, or, for a field a type declares, in that " +
+        "type's static constructor");
+
+    internal virtual ErrorDefinition ReferenceArgumentInParameterMember { get; } = new(121,
+        CompilerMessageCategory.Expression,
+        $"A member of the parameter \"{{0}}\" cannot be passed \"{KGVL.KEYWORD_REF}\" or " +
+        $"\"{KGVL.KEYWORD_OUT}\", since the parameter is passed \"{KGVL.KEYWORD_IN}\", which lets the function " +
+        "read it but not change it");
+
+    internal virtual ErrorDefinition ReferenceArgumentReadOnlyThisMember { get; } = new(122,
+        CompilerMessageCategory.Expression,
+        $"\"{{0}}\" cannot be passed \"{KGVL.KEYWORD_REF}\" or \"{KGVL.KEYWORD_OUT}\" here, since the code runs " +
+        "on a structure's value which it cannot change: that of a " +
+        $"\"{KGVL.KEYWORD_READONLY}\" structure, outside its constructors, or that of a member written " +
+        $"\"{KGVL.KEYWORD_READONLY}\"");
+
+    internal virtual ErrorDefinition CallArgumentAfterNamedParams { get; } = new(123,
+        CompilerMessageCategory.Expression,
+        "Argument {0} has no parameter to go to: it is written without a name after the argument naming the " +
+        $"\"{KGVL.KEYWORD_PARAMS}\" parameter \"{{1}}\", which then takes that argument alone, so no position is " +
+        "left for it");
+
+    internal virtual ErrorDefinition CallArgumentOutForIn { get; } = new(124,
+        CompilerMessageCategory.Expression,
+        $"Argument {{0}} cannot be written with \"{KGVL.KEYWORD_OUT}\", since its parameter is " +
+        $"\"{KGVL.KEYWORD_IN}\", which only reads the variable it is given. Write it with \"{KGVL.KEYWORD_IN}\", " +
+        "or with no keyword");
+
+    internal virtual ErrorDefinition CallArgumentPassingWrongKeyword { get; } = new(125,
+        CompilerMessageCategory.Expression,
+        "Argument {0} is written with \"{1}\", but has to be written with \"{2}\", as its parameter is");
+
+    internal virtual ErrorDefinition IsNullableReferenceType { get; } = new(126,
+        CompilerMessageCategory.Expression,
+        $"\"{KGVL.KEYWORD_IS}\" cannot test for \"{{0}}\", a reference type a '{KGVL.TYPE_NULLABLE_INDICATOR}' " +
+        $"annotates: the annotation only says that a variable may hold \"{KGVL.KEYWORD_NULL}\", and " +
+        $"\"{KGVL.KEYWORD_IS}\" finds what a value is, which \"{KGVL.KEYWORD_NULL}\" never is. Test for \"{{1}}\" " +
+        "instead");
+
+    internal virtual ErrorDefinition AsNullableReferenceType { get; } = new(127,
+        CompilerMessageCategory.Expression,
+        $"\"{KGVL.KEYWORD_AS}\" cannot be given \"{{0}}\", a reference type a '{KGVL.TYPE_NULLABLE_INDICATOR}' " +
+        $"annotates: the annotation only says that a variable may hold \"{KGVL.KEYWORD_NULL}\", and what " +
+        $"\"{KGVL.KEYWORD_AS}\" gives may always be \"{KGVL.KEYWORD_NULL}\". Write \"{{1}}\" instead");
+
+    internal virtual ErrorDefinition OperatorOnValueNeverNull { get; } = new(128,
+        CompilerMessageCategory.Expression,
+        $"The operator \"{{0}}\" cannot be applied to a value of the type \"{{1}}\", a value type, which is never " +
+        $"\"{KGVL.KEYWORD_NULL}\": \"{{0}}\" acts on what may be \"{KGVL.KEYWORD_NULL}\", a reference or a " +
+        $"Nullable, such as \"{{1}}{KGVL.TYPE_NULLABLE_INDICATOR}\"");
+
+    internal virtual ErrorDefinition NullCoalescingWithoutConversion { get; } = new(129,
+        CompilerMessageCategory.Expression,
+        $"The operator \"{KGVL.OPERATOR_NULL_COALESCE}\" cannot be applied to values of the types \"{{0}}\" and " +
+        $"\"{{1}}\": it gives the left value when that is not \"{KGVL.KEYWORD_NULL}\", and the right one " +
+        "otherwise, so one has to convert implicitly to the other's type, and neither does");
+
+    internal virtual ErrorDefinition NullCoalescingAssignmentWithoutConversion { get; } = new(130,
+        CompilerMessageCategory.Expression,
+        $"The operator \"{KGVL.ASSIGN_NULL_COALESCE}\" cannot give a value of the type \"{{1}}\" to one of the " +
+        $"type \"{{0}}\": the value is given when the target is \"{KGVL.KEYWORD_NULL}\", so it has to convert " +
+        "implicitly to the target's type, or to the value type of a Nullable target, and it does not");
+
+    internal virtual ErrorDefinition LogicalOperatorNotBoolean { get; } = new(131,
+        CompilerMessageCategory.Expression,
+        "The operator \"{0}\" cannot be applied to values of the types \"{1}\" and \"{2}\": it works on bools " +
+        $"alone, so both values have to convert implicitly to \"{KGVL.KEYWORD_BOOL}\"");
+
+    internal virtual ErrorDefinition ConditionalAccessToGenericParameter { get; } = new(132,
+        CompilerMessageCategory.Expression,
+        $"\"{KGVL.OPERATOR_CONDITIONAL_ACCESS}\" gives \"{KGVL.KEYWORD_NULL}\" when the value before it is " +
+        $"\"{KGVL.KEYWORD_NULL}\", so what it reaches has to be able to hold \"{KGVL.KEYWORD_NULL}\", or to be " +
+        "made nullable, and it reaches a value of the type \"{0}\", a generic parameter which may stand for a " +
+        "value type or for a reference type, so it is neither for certain. A " +
+        $"\"{KGVL.KEYWORD_CLASS}\" or \"{KGVL.KEYWORD_STRUCT}\" constraint settles which, and a call standing as " +
+        "a statement of its own, whose value nothing uses, needs neither");
+
+    internal virtual ErrorDefinition StaticAbstractMemberNotThroughParameter { get; } = new(133,
+        CompilerMessageCategory.Expression,
+        $"\"{{0}}\" is a static \"{KGVL.KEYWORD_ABSTRACT}\" or \"{KGVL.KEYWORD_VIRTUAL}\" member of an interface, " +
+        "which only a generic parameter constrained to the interface can reach, since only the type standing for " +
+        "the parameter gives it a body: reach it through such a parameter");
+
 
     /* Return typed members: fields, properties, indexers, functions, constructors and operators. */
     internal virtual ErrorDefinition ExpectedFieldOrPropertyOrFunction { get; } = new(1,
@@ -1989,18 +2091,17 @@ internal class ErrorRepository
     internal virtual ErrorDefinition ProjectNameInvalid { get; } = new(11,
         CompilerMessageCategory.Project,
         "The project's name \"{0}\", given by \"{1}\", cannot name the directory the datapack is written into. It " +
-        "has to be some text, not \".\" or \"..\", without control characters or any of {2}");
+        "has to be some text, not \"{2}\" or \"{3}\", without control characters or any of {4}");
 
     internal virtual ErrorDefinition ProjectNameSpaceInvalid { get; } = new(12,
         CompilerMessageCategory.Project,
-        "The project's namespace \"{0}\", given by \"{1}\", has to be made of lowercase letters, digits, '_', " +
-        "'-' and '.', and not be empty, since it is part of the name of everything the datapack declares to the " +
-        "game");
+        "The project's namespace \"{0}\", given by \"{1}\", has to be made of lowercase letters, digits, {2}, " +
+        "and not be empty, since it is part of the name of everything the datapack declares to the game");
 
     internal virtual ErrorDefinition ProjectVersionInvalid { get; } = new(13,
         CompilerMessageCategory.Project,
-        "The project's version \"{0}\", given by \"{1}\", has to be one to four whole numbers separated by '.', " +
-        "as in \"1.0.3\"");
+        "The project's version \"{0}\", given by \"{1}\", has to be one to {2} whole numbers separated by '{3}', " +
+        "as in \"1{3}0{3}3\"");
 
     internal virtual ErrorDefinition ProjectLevelInvalid { get; } = new(14,
         CompilerMessageCategory.Project,
@@ -2012,13 +2113,14 @@ internal class ErrorRepository
 
     internal virtual ErrorDefinition EntryPointNotFound { get; } = new(16,
         CompilerMessageCategory.Project,
-        "The project's code declares no function named \"Main\", which the datapack runs when it is loaded. " +
-        "Declare a static one, taking nothing or a \"{0}\", in a class or a structure");
+        $"The project's code declares no function named \"{KGVL.ENTRY_POINT_NAME}\", which the datapack runs " +
+        "when it is loaded. Declare a static one, taking nothing or a \"{0}\", in a class or a structure");
 
     internal virtual ErrorDefinition EntryPointSeveral { get; } = new(17,
         CompilerMessageCategory.Project,
-        "The project's code declares more than one function named \"Main\": {0}. Which one the datapack runs " +
-        "when it is loaded is not clear, so name the class holding the one meant with the setting \"{1}\"");
+        $"The project's code declares more than one function named \"{KGVL.ENTRY_POINT_NAME}\": {{0}}. Which " +
+        "one the datapack runs when it is loaded is not clear, so name the class holding the one meant with the " +
+        "setting \"{1}\"");
 
     internal virtual ErrorDefinition EntryPointWrongSignature { get; } = new(18,
         CompilerMessageCategory.Project,
@@ -2032,7 +2134,20 @@ internal class ErrorRepository
 
     internal virtual ErrorDefinition MainClassWithoutMain { get; } = new(20,
         CompilerMessageCategory.Project,
-        "\"{2}\", which the setting \"{0}\" names, given by \"{1}\", holds no function named \"Main\"");
+        $"\"{{2}}\", which the setting \"{{0}}\" names, given by \"{{1}}\", holds no function named " +
+        $"\"{KGVL.ENTRY_POINT_NAME}\"");
+
+    internal virtual ErrorDefinition MainClassWithSeveralMain { get; } = new(24,
+        CompilerMessageCategory.Project,
+        $"\"{{2}}\", which the setting \"{{0}}\" names, given by \"{{1}}\", holds more than one function named " +
+        $"\"{KGVL.ENTRY_POINT_NAME}\": {{3}}. Which one the datapack runs when it is loaded is not clear, so " +
+        "only one of them can have that name");
+
+    internal virtual ErrorDefinition EntryPointOutsideType { get; } = new(25,
+        CompilerMessageCategory.Project,
+        $"This function named \"{KGVL.ENTRY_POINT_NAME}\" is held by the {{0}} \"{{1}}\", but the one the " +
+        "datapack runs when it is loaded has to be in a class or a structure, and the project's code declares " +
+        "none there. Move it into one");
 
 
     internal virtual ErrorDefinition DataPackDirectoryNotOwn { get; } = new(21,
@@ -2046,13 +2161,25 @@ internal class ErrorRepository
         CompilerMessageCategory.Project,
         "The datapack could not be written into \"{0}\": {1}");
 
+    internal virtual ErrorDefinition DataPackDirectoryHoldsCode { get; } = new(23,
+        CompilerMessageCategory.Project,
+        "The datapack's directory \"{0}\" is, or holds, \"{1}\", which the code being compiled is read from. The " +
+        "compiler never writes a datapack there, since writing one empties its directory first, which would " +
+        "delete that code. Choose another output directory or name for the project");
+
+    internal virtual ErrorDefinition DataPackDirectoryLinkLoop { get; } = new(26,
+        CompilerMessageCategory.Project,
+        "\"{0}\" is reached through more than {1} symbolic links, as a loop of them makes it, so the compiler " +
+        "cannot tell whether the datapack's directory holds the code being compiled, and writes no datapack");
+
 
     /* Generation: what the compiler does not turn into commands. */
     internal virtual ErrorDefinition StatementNotGenerated { get; } = new(1,
         CompilerMessageCategory.Generation,
         "The compiler does not turn this statement into commands. In the datapack's code it handles calls which " +
-        "send a message known when compiling, as \"MinecraftServer.SendMessage(\"Hello\")\" does, and a " +
-        "\"return\" at the end of a function");
+        $"send a message known when compiling, as \"MinecraftServer{KGVL.MEMBER_ACCESS}SendMessage" +
+        $"{KGVL.OPEN_PARENTHESIS}{KGVL.DOUBLE_QUOTE}Hello{KGVL.DOUBLE_QUOTE}{KGVL.CLOSE_PARENTHESIS}\" does, " +
+        $"and a \"{KGVL.KEYWORD_RETURN}\" at the end of a function");
 
     internal virtual ErrorDefinition CallNotGenerated { get; } = new(2,
         CompilerMessageCategory.Generation,
@@ -2063,7 +2190,25 @@ internal class ErrorRepository
         CompilerMessageCategory.Generation,
         "The message sent here is not known when compiling, and the compiler writes only messages it knows into " +
         "commands: ones made of literals, constants and the library's text functions on them, as " +
-        "\"TextComponent.Create(\"Hello\", TextColor.Gold)\" is");
+        $"\"TextComponent{KGVL.MEMBER_ACCESS}Create{KGVL.OPEN_PARENTHESIS}{KGVL.DOUBLE_QUOTE}Hello" +
+        $"{KGVL.DOUBLE_QUOTE}{KGVL.COMMA} TextColor{KGVL.MEMBER_ACCESS}Gold{KGVL.CLOSE_PARENTHESIS}\" is");
+
+    internal virtual ErrorDefinition TypeInitializationNotGenerated { get; } = new(4,
+        CompilerMessageCategory.Generation,
+        $"This runs when \"{{0}}\" is initialized, before its function \"{KGVL.ENTRY_POINT_NAME}\" does, and " +
+        "the compiler does not turn a type's initialization into commands: a static constructor, and the value " +
+        "a static field or property starts with which is not a constant. Do what it does in " +
+        $"\"{KGVL.ENTRY_POINT_NAME}\" instead");
+
+    internal virtual ErrorDefinition ColorAmountOutOfRange { get; } = new(5,
+        CompilerMessageCategory.Generation,
+        "\"{0}\" is given {1} for \"{2}\", which has to be from 0 to {3}, so it throws {4} when the datapack " +
+        "runs, and the compiler does not turn throwing an exception into commands");
+
+    internal virtual ErrorDefinition MessageHasNull { get; } = new(6,
+        CompilerMessageCategory.Generation,
+        "A null is given here where text or a component is needed, so the message sent here is not one the " +
+        "compiler can write into a command. Give text or a component in its place");
 
 
     /* Standard library. */
@@ -2600,7 +2745,7 @@ internal class ErrorRepository
     internal virtual WarningDefinition AsAlwaysNull { get; } = new(5,
         WarningSeverity.Normal,
         $"This \"{KGVL.KEYWORD_AS}\" always gives \"{KGVL.KEYWORD_NULL}\": a value of the type \"{{0}}\" is never " +
-        "of the type \"{1}\", since only a numeric conversion could make one, and " +
+        "of the type \"{1}\", since only a numeric or enum conversion could make one, and " +
         $"\"{KGVL.KEYWORD_AS}\" finds only what a value already is",
         CompilerMessageCategory.Expression);
 

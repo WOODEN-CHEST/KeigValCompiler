@@ -160,7 +160,7 @@ public static class Compiler
             Settings = new ProjectSettingsReader(errorCreator, SettingMessages).Read(options.ProjectDirectory,
                 options.SettingArguments, arguments.GetSettingNames());
             reportStage(SettingMessages);
-            if (Settings == null)
+            if ((Settings == null) || SettingMessages.HasErrors)
             {
                 return false;
             }
@@ -186,21 +186,23 @@ public static class Compiler
         {
             return !Context.Messages.HasErrors;
         }
-        return GenerateDataPack(Context, Settings!, reportStage);
+        return GenerateDataPack(Context, Settings!, options.LibraryDirectory, reportStage);
     }
 
     /* The datapack, from the resolved pack: the function it runs when it is loaded, found first, then the code
      * it needs, turned into the game's commands, and the datapack's files, written once nothing reported an
-     * error. */
+     * error, never over the directories the code was read from. */
     private static bool GenerateDataPack(PackResolutionContext context,
         ProjectSettings settings,
+        string libraryDirectory,
         Action<CompilerMessageCollection> reportStage)
     {
         CompilerMessageCollection Messages = new();
         PackFunction? Main = new EntryPointFinder(context, Messages).Find(settings);
         DatapackModel? Model = (Main == null) ? null : new DatapackGenerator(context, Messages).Generate(Main);
         bool IsWritten = (Model != null) && new DatapackWriter(context.ErrorCreator, Messages).Write(Model,
-            settings.DataPackDirectory, settings.Description, settings.NameSpace, CompilerVersion);
+            settings.DataPackDirectory, settings.Description, settings.NameSpace, CompilerVersion,
+            new[] { settings.ProjectDirectory, libraryDirectory });
         reportStage(Messages);
         return IsWritten;
     }

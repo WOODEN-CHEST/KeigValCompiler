@@ -1,0 +1,52 @@
+/* What C# runs before Main, initializing the class holding it: its static constructor, and the values its static
+ * fields and properties start with which are not constants. The compiler does not turn a type's initialization
+ * into commands, so each is reported at its line, and none is dropped. Constant starting values, as a string
+ * literal's, instance fields, and another class's static constructor, which nothing runs, report nothing; a text
+ * component made from a string is no constant, though the compiler knows it, and is reported.
+ * Expected output, 4 errors:
+ *
+ *   line 21 GN error 4     a static field starting with a call
+ *   line 25 GN error 4     a static field converted to a component
+ *   line 26 GN error 4     a static property starting with a call
+ *   line 30 GN error 4     the static constructor
+ */
+
+using KGVL.Server;
+using KGVL.Text;
+
+namespace Initialization;
+
+public class Program
+{
+    private static int Counter = Start();
+    private static int Known = 5;
+    private const int Constant = 6;
+    private static string Joined = "a" + "b";
+    private static TextComponent Message = "converted";
+    public static int Property { get; } = Start();
+    public static int KnownProperty { get; } = 7;
+    private int Instance = Start();
+
+    static Program()
+    {
+        MinecraftServer.SendMessage("From the static constructor");
+    }
+
+    public static void Main()
+    {
+        MinecraftServer.SendMessage("From Main");
+    }
+
+    private static int Start()
+    {
+        return 1;
+    }
+}
+
+public class Other
+{
+    static Other()
+    {
+        MinecraftServer.SendMessage("Never run");
+    }
+}

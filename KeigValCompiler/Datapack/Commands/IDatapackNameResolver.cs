@@ -3,8 +3,8 @@ using KeigValCompiler.Datapack.Pack;
 namespace KeigValCompiler.Datapack.Commands;
 
 /* Gives the datapack names that commands are written with. Names are given once the datapack's model is complete,
- * when it is written, so that steps rewriting the model never deal with names; nothing that builds commands may
- * choose one itself. */
+ * when it is written, so that nothing building or changing the model deals with names; nothing that builds commands
+ * may choose one itself. */
 internal interface IDatapackNameResolver
 {
     // Methods.

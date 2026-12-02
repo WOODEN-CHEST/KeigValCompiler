@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Numerics;
+using System.Text;
 using System.Text.Json;
 using KeigValCompiler.Error;
 
@@ -18,6 +21,13 @@ internal sealed class ProjectSettingsReader
     private const string CURRENT_DIRECTORY = ".";
     private const string PARENT_DIRECTORY = "..";
     private const int UTF8_BYTE_ORDER_MARK_LENGTH = 3;
+
+    /* What System.Text.Json writes before the place it appends to a mistake's message, which counts lines from
+     * zero, where messages count them from one, and is left out of the message. */
+    private const string JSON_POSITION_START = " LineNumber: ";
+
+    /* What separates the characters a message lists. */
+    private const string LISTED_CHARACTER_SEPARATOR = " ";
 
 
     // Private fields.
@@ -48,22 +58,25 @@ internal sealed class ProjectSettingsReader
         string FilePath = Path.Combine(projectDirectory, ProjectFileSyntax.FILE_NAME);
         bool HasFile = File.Exists(FilePath);
         Dictionary<ProjectSetting, ProjectSettingValue> Values = new();
-        if (HasFile && !ReadFile(FilePath, Values))
+        HashSet<ProjectSetting> Given = new();
+        int ErrorCount = _messages.ErrorCount;
+        if (HasFile && !ReadFile(FilePath, Values, Given))
         {
             return null;
         }
 
-        int ErrorCount = _messages.ErrorCount;
         foreach ((ProjectSetting Setting, string Text) in arguments)
         {
+            Given.Add(Setting);
             object? Value = ReadArgument(Setting, Text, argumentNames[Setting]);
             if (Value != null)
             {
                 Values[Setting] = new(Value, null, CompilerMessageLocation.LINE_UNKNOWN, argumentNames[Setting]);
             }
         }
+        /* A setting given a value of the wrong kind has been reported as such, and is not missing too. */
         foreach (ProjectSetting Setting in ProjectSetting.All.Where(
-            setting => setting.IsMandatory && !Values.ContainsKey(setting)))
+            setting => setting.IsMandatory && !Given.Contains(setting)))
         {
             _messages.AddError(HasFile
                 ? _errorCreator.ProjectSettingMissing.CreateOptions(Setting.Key, ProjectFileSyntax.FILE_NAME,
@@ -97,6 +110,7 @@ internal sealed class ProjectSettingsReader
             OutputDirectory = OutputDirectory!,
             MainClass = (string?)MainClass?.Value,
             MainClassSource = (MainClass == null) ? null : DescribeSource(MainClass),
+            MainClassLocation = (MainClass == null) ? CompilerMessageLocation.None : GetLocation(MainClass),
             IsCheckedArithmetic = Values.TryGetValue(ProjectSetting.CheckedArithmetic,
                 out ProjectSettingValue? Checked) && (bool)Checked.Value,
             OptimizationLevel = OptimizationLevel,
@@ -124,12 +138,83 @@ internal sealed class ProjectSettingsReader
         return value.IsFromFile ? ProjectFileSyntax.FILE_NAME : value.ArgumentName!;
     }
 
+    /* Where messages about a value are: at its line in the file, or with no place for the command line. */
+    private static CompilerMessageLocation GetLocation(ProjectSettingValue value)
+    {
+        return value.IsFromFile ? new(value.FilePath, value.Line, CompilerMessageLocation.COLUMN_UNKNOWN)
+            : CompilerMessageLocation.None;
+    }
+
+    /* A whole number of any size, written in digits after an optional sign, so that one too big for any level is
+     * still known to be whole. */
+    private static bool TryReadWholeNumber(string text, out BigInteger number)
+    {
+        return BigInteger.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out number);
+    }
+
+    /* A path as a full one, a relative one taken from the base directory, or null when it is not a valid path. An
+     * empty one is not, though Path.GetFullPath takes it as the base directory itself. */
+    private static string? GetFullPath(string path, string baseDirectory)
+    {
+        if (path.Length == 0)
+        {
+            return null;
+        }
+        try
+        {
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path, baseDirectory));
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+    }
+
+    /* Characters as a message lists them, apart. */
+    private static string ListCharacters(string characters)
+    {
+        return string.Join(LISTED_CHARACTER_SEPARATOR, characters.ToCharArray());
+    }
+
+    /* Characters as a message names them in a sentence, each quoted, as in "'_', '-' and '.'". */
+    private static string NameCharacters(string characters)
+    {
+        string[] Quoted = characters.Select(character => $"'{character}'").ToArray();
+        return (Quoted.Length < 2) ? string.Concat(Quoted)
+            : string.Join(", ", Quoted[..^1]) + " and " + Quoted[^1];
+    }
+
+    /* The text of the key or the string the reader is on, which is on that line of the file. Text which is not
+     * valid UTF-8, or which escapes half of a character, is only found when it is read as text, and is a mistake in
+     * the file as any other is, thrown as the JsonException the reader throws for the others. */
+    private static string ReadText(ref Utf8JsonReader reader, int line)
+    {
+        try
+        {
+            return reader.GetString()!;
+        }
+        catch (InvalidOperationException e)
+        {
+            /* A JsonException counts lines from zero. */
+            throw new JsonException(e.Message, null, line - 1, null, e);
+        }
+    }
+
+    /* Why the reader rejected the file, without the place it appends to it, which the message's own place gives. */
+    private static string GetReason(JsonException exception)
+    {
+        int PositionStart = exception.Message.LastIndexOf(JSON_POSITION_START, StringComparison.Ordinal);
+        return (PositionStart == -1) ? exception.Message : exception.Message[..PositionStart];
+    }
+
 
     // Private methods.
-    /* The file's settings, each read as the kind its setting takes; false when the file could not be read or is
-     * no JSON object, which has been reported. A setting the file names twice, one which is no setting, and a
-     * value of the wrong kind are reported, and the rest still read. */
-    private bool ReadFile(string filePath, Dictionary<ProjectSetting, ProjectSettingValue> values)
+    /* The file's settings, each read as the kind its setting takes, and every setting the file gives, whatever its
+     * value; false when the file could not be read or is no JSON object, which has been reported. A setting the
+     * file names twice, one which is no setting, and a value of the wrong kind are reported, and the rest still
+     * read. */
+    private bool ReadFile(string filePath, Dictionary<ProjectSetting, ProjectSettingValue> values,
+        HashSet<ProjectSetting> given)
     {
         byte[] Bytes;
         try
@@ -160,11 +245,11 @@ internal sealed class ProjectSettingsReader
             }
             while (Reader.Read() && (Reader.TokenType == JsonTokenType.PropertyName))
             {
-                string Key = Reader.GetString()!;
                 int Line = GetLine(Text, Reader.TokenStartIndex);
+                string Key = ReadText(ref Reader, Line);
                 Reader.Read();
                 ReadFileValue(ref Reader, Key, new(filePath, Line, CompilerMessageLocation.COLUMN_UNKNOWN),
-                    values);
+                    values, given);
             }
             /* Reading past the object finds anything written after it, which the reader rejects. */
             Reader.Read();
@@ -172,7 +257,7 @@ internal sealed class ProjectSettingsReader
         catch (JsonException e)
         {
             int Line = (int)(e.LineNumber ?? 0) + 1;
-            _messages.AddError(_errorCreator.ProjectFileInvalid.CreateOptions(e.Message),
+            _messages.AddError(_errorCreator.ProjectFileInvalid.CreateOptions(GetReason(e)),
                 new CompilerMessageLocation(filePath, Line, CompilerMessageLocation.COLUMN_UNKNOWN), null);
             return false;
         }
@@ -183,7 +268,8 @@ internal sealed class ProjectSettingsReader
     private void ReadFileValue(ref Utf8JsonReader reader,
         string key,
         CompilerMessageLocation location,
-        Dictionary<ProjectSetting, ProjectSettingValue> values)
+        Dictionary<ProjectSetting, ProjectSettingValue> values,
+        HashSet<ProjectSetting> given)
     {
         ProjectSetting? Setting = ProjectSetting.All.FirstOrDefault(setting => setting.Key == key);
         if (Setting == null)
@@ -193,7 +279,7 @@ internal sealed class ProjectSettingsReader
             reader.Skip();
             return;
         }
-        if (values.ContainsKey(Setting))
+        if (!given.Add(Setting))
         {
             _messages.AddError(_errorCreator.ProjectSettingRepeated.CreateOptions(key), location, null);
             reader.Skip();
@@ -202,10 +288,11 @@ internal sealed class ProjectSettingsReader
 
         object? Value = (Setting.Kind, reader.TokenType) switch
         {
-            (ProjectSettingKind.Text, JsonTokenType.String) => reader.GetString(),
+            (ProjectSettingKind.Text, JsonTokenType.String) => ReadText(ref reader, location.Line),
             (ProjectSettingKind.Boolean, JsonTokenType.True) => true,
             (ProjectSettingKind.Boolean, JsonTokenType.False) => false,
-            (ProjectSettingKind.Integer, JsonTokenType.Number) when reader.TryGetInt32(out int Number) => Number,
+            (ProjectSettingKind.Integer, JsonTokenType.Number)
+                when TryReadWholeNumber(Encoding.UTF8.GetString(reader.ValueSpan), out BigInteger Number) => Number,
             _ => null
         };
         if (Value == null)
@@ -226,7 +313,7 @@ internal sealed class ProjectSettingsReader
             ProjectSettingKind.Text => text,
             ProjectSettingKind.Boolean when text == ProjectFileSyntax.VALUE_TRUE => true,
             ProjectSettingKind.Boolean when text == ProjectFileSyntax.VALUE_FALSE => false,
-            ProjectSettingKind.Integer when int.TryParse(text, out int Number) => Number,
+            ProjectSettingKind.Integer when TryReadWholeNumber(text, out BigInteger Number) => Number,
             _ => null
         };
         if (Value == null)
@@ -260,7 +347,8 @@ internal sealed class ProjectSettingsReader
         if (!IsValid)
         {
             Report(_errorCreator.ProjectNameInvalid.CreateOptions(name, DescribeSource(values[ProjectSetting.Name]),
-                string.Join(" ", PATH_FORBIDDEN_CHARACTERS.ToCharArray())), values[ProjectSetting.Name]);
+                CURRENT_DIRECTORY, PARENT_DIRECTORY, ListCharacters(PATH_FORBIDDEN_CHARACTERS)),
+                values[ProjectSetting.Name]);
         }
     }
 
@@ -276,7 +364,8 @@ internal sealed class ProjectSettingsReader
         if (!IsValid)
         {
             ProjectSettingValue Value = values[ProjectSetting.NameSpace];
-            Report(_errorCreator.ProjectNameSpaceInvalid.CreateOptions(nameSpace, DescribeSource(Value)), Value);
+            Report(_errorCreator.ProjectNameSpaceInvalid.CreateOptions(nameSpace, DescribeSource(Value),
+                NameCharacters(ProjectFileSyntax.NAMESPACE_EXTRA_CHARACTERS)), Value);
         }
     }
 
@@ -289,13 +378,14 @@ internal sealed class ProjectSettingsReader
         if (!IsValid)
         {
             ProjectSettingValue Value = values[ProjectSetting.Version];
-            Report(_errorCreator.ProjectVersionInvalid.CreateOptions(version, DescribeSource(Value)), Value);
+            Report(_errorCreator.ProjectVersionInvalid.CreateOptions(version, DescribeSource(Value),
+                ProjectFileSyntax.VERSION_MAX_PARTS, ProjectFileSyntax.VERSION_SEPARATOR), Value);
         }
     }
 
     /* The output directory as a full path: a relative one taken from the project's directory when the file gives
      * it, as it does by default, and from the working directory when the command line does. Null when it is not
-     * a valid path, which is reported. */
+     * a valid path, as an empty one is not, which is reported. */
     private string? ReadOutputDirectory(string projectDirectory,
         Dictionary<ProjectSetting, ProjectSettingValue> values)
     {
@@ -303,19 +393,17 @@ internal sealed class ProjectSettingsReader
         string Written = (string?)Value?.Value ?? ProjectFileSyntax.DEFAULT_OUTPUT_DIRECTORY;
         string BaseDirectory = ((Value == null) || Value.IsFromFile) ? projectDirectory
             : Directory.GetCurrentDirectory();
-        try
-        {
-            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(Written, BaseDirectory));
-        }
-        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        string? FullPath = GetFullPath(Written, BaseDirectory);
+        if (FullPath == null)
         {
             Report(_errorCreator.ProjectOutputDirectoryInvalid.CreateOptions(Written, DescribeSource(Value!)),
                 Value!);
-            return null;
         }
+        return FullPath;
     }
 
-    /* An optimization or security level, from 0 to 2, 1 when not given. */
+    /* An optimization or security level, from 0 to 2, 1 when not given. A whole number out of that range, however
+     * big, is reported as one. */
     private int ReadLevel(ProjectSetting setting, Dictionary<ProjectSetting, ProjectSettingValue> values)
     {
         if (!values.TryGetValue(setting, out ProjectSettingValue? Value))
@@ -323,23 +411,22 @@ internal sealed class ProjectSettingsReader
             return ProjectFileSyntax.DEFAULT_LEVEL;
         }
 
-        int Level = (int)Value.Value;
+        BigInteger Level = (BigInteger)Value.Value;
         if ((Level < ProjectFileSyntax.MIN_LEVEL) || (Level > ProjectFileSyntax.MAX_LEVEL))
         {
             string Allowed = string.Join(", ", Enumerable.Range(ProjectFileSyntax.MIN_LEVEL,
                 ProjectFileSyntax.MAX_LEVEL - ProjectFileSyntax.MIN_LEVEL + 1));
             Report(_errorCreator.ProjectLevelInvalid.CreateOptions(setting.Key, DescribeSource(Value), Level,
                 Allowed), Value);
+            return ProjectFileSyntax.DEFAULT_LEVEL;
         }
-        return Level;
+        return (int)Level;
     }
 
     /* A mistake in a value, reported where it was given: at its line in the file, or with no place for the
      * command line. */
     private void Report(ErrorCreateOptions error, ProjectSettingValue value)
     {
-        CompilerMessageLocation Location = value.IsFromFile ? new(value.FilePath, value.Line,
-            CompilerMessageLocation.COLUMN_UNKNOWN) : CompilerMessageLocation.None;
-        _messages.AddError(error, Location, null);
+        _messages.AddError(error, GetLocation(value), null);
     }
 }

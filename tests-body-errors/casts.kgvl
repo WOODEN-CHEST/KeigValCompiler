@@ -3,37 +3,43 @@
  * the construct. The directory parses cleanly, and the point is that each mistake is reported once,
  * where it is, without errors which only follow from others. Run the directory with:
  *
- *     dotnet run --project KeigValCompiler -- <repository root>/tests-body-errors
+ *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-body-errors
  *
- * The whole directory gives 390 errors and 43 warnings. Expected from this
- * file, 13 errors and 13 warnings:
+ * The whole directory gives 480 errors and 61 warnings. Expected from this
+ * file, 16 errors and 16 warnings:
  *
- *   line 50 EX error 80     a string cast to int, with no conversion at all (CS0030)
- *   line 51 EX error 46     a constant cast to an unsigned byte it does not fit (CS0221)
- *   line 52 EX error 46     a decimal constant cast to an int it does not fit (CS0031)
- *   line 53 EX error 46     a constant cast to a char it does not fit (CS0221)
- *   line 54 EX error 47     null cast to a value type (CS0037)
- *   line 55 EX error 80     an int cast to string, with no conversion at all (CS0030)
- *   line 56 EX error 46     a constant cast to a signed byte it does not fit (CS0221)
- *   line 57 EX error 81     a cast to a static class (CS0716)
- *   line 58 EX error 46     a long constant cast to an int it does not fit, in a constant (CS0221)
- *   line 59 EX error 46     a decimal constant cast to a long it does not fit, in a constant (CS0031)
- *   line 60 EX warning 2    a warning: an int is always an int (CS0183)
- *   line 61 EX warning 3    a warning: an int is never a string (CS0184)
- *   line 62 EX warning 3    a warning: a string is never a class unrelated to it (CS0184)
- *   line 63 EX warning 3    a warning: null is never a string (CS0184)
- *   line 64 EX warning 4    a warning: is with a static class (CS7023)
- *   line 65 EX warning 3    a warning: an int is never a long, a numeric conversion making another value (CS0184)
- *   line 66 EX warning 2    a warning: an int is always an int? (CS0183)
- *   line 67 EX warning 3    a warning: an int? is never a long (CS0184)
- *   line 68 EX error 82     as with a value type, which cannot hold null (CS0077)
- *   line 69 EX error 83     as between unrelated classes (CS0039)
- *   line 70 EX error 84     as with a generic parameter not known to be a reference type (CS0413)
- *   line 71 EX warning 5    a warning: as from long to int? always gives null (CS0458)
- *   line 72 EX warning 4    a warning: as with a static class (CS7023)
- *   line 73 EX warning 3    a warning: zero, though it converts to an enum, is never one (CS0184)
- *   line 81 EX warning 3    "is" on null cast to a Nullable, which is a constant null, as in Roslyn (CS0184)
- *   line 82 EX warning 3    "is object" on null cast to a Nullable (CS0184)
+ *   line 56 EX error 80     a string cast to int, with no conversion at all (CS0030)
+ *   line 57 EX error 46     a constant cast to an unsigned byte it does not fit (CS0221)
+ *   line 58 EX error 46     a decimal constant cast to an int it does not fit (CS0031)
+ *   line 59 EX error 46     a constant cast to a char it does not fit (CS0221)
+ *   line 60 EX error 47     null cast to a value type (CS0037)
+ *   line 61 EX error 80     an int cast to string, with no conversion at all (CS0030)
+ *   line 62 EX error 46     a constant cast to a signed byte it does not fit (CS0221)
+ *   line 63 EX error 81     a cast to a static class (CS0716)
+ *   line 64 EX error 46     a long constant cast to an int it does not fit, in a constant (CS0221)
+ *   line 65 EX error 46     a decimal constant cast to a long it does not fit, in a constant (CS0031)
+ *   line 66 EX warning 2    a warning: an int is always an int (CS0183)
+ *   line 67 EX warning 3    a warning: an int is never a string (CS0184)
+ *   line 68 EX warning 3    a warning: a string is never a class unrelated to it (CS0184)
+ *   line 69 EX warning 3    a warning: null is never a string (CS0184)
+ *   line 70 EX warning 4    a warning: is with a static class (CS7023)
+ *   line 71 EX warning 3    a warning: an int is never a long, a numeric conversion making another value (CS0184)
+ *   line 72 EX warning 2    a warning: an int is always an int? (CS0183)
+ *   line 73 EX warning 3    a warning: an int? is never a long (CS0184)
+ *   line 74 EX error 82     as with a value type, which cannot hold null (CS0077)
+ *   line 75 EX error 83     as between unrelated classes (CS0039)
+ *   line 76 EX error 84     as with a generic parameter not known to be a reference type (CS0413)
+ *   line 77 EX warning 5    a warning: as from long to int? always gives null (CS0458)
+ *   line 78 EX warning 4    a warning: as with a static class (CS7023)
+ *   line 79 EX warning 3    a warning: zero, though it converts to an enum, is never one (CS0184)
+ *   line 87 EX warning 3    "is" on null cast to a Nullable, which is a constant null, as in Roslyn (CS0184)
+ *   line 88 EX warning 3    "is object" on null cast to a Nullable (CS0184)
+ *   line 98 EX error 126    "is" testing for a reference type annotated with '?' (CS8650)
+ *   line 99 EX error 127    "as" given a reference type annotated with '?' (CS8651)
+ *   line 100 EX warning 2   a constant string, never null, tested for string (CS0183)
+ *   line 101 EX warning 2   a constant string, never null, tested for object (CS0183)
+ *   line 102 EX warning 2   a constant string field, never null, tested for string (CS0183)
+ *   line 103 EX error 44    a cast to string of ?: with no type of its own, whose int value does not convert implicitly (CS0029)
  */
 
 namespace CastErrors;
@@ -80,5 +86,20 @@ public class NullCasts
     {
         bool First = (int?)null is int;
         bool Second = (int?)null is object;
+    }
+}
+
+public class AnnotatedTests
+{
+    public const string Name = "name";
+
+    public void Run(object thing, string text, bool flag)
+    {
+        bool a = text is string?;
+        object b = thing as Animal?;
+        bool c = "abc" is string;
+        bool d = "abc" is object;
+        bool e = Name is string;
+        string f = (string)(flag ? 1 : null);
     }
 }

@@ -10,7 +10,15 @@ namespace KGVL.Text;
  * the two as its parts. */
 public builtin sealed class TextComponent
 {
+    // Properties.
+    /* A component with no text and no style of its own, as an empty string makes. */
+    public static builtin TextComponent Empty { get; }
+
+
     // Methods.
+    /* The empty component, Empty. */
+    public static builtin TextComponent CreateEmpty();
+
     /* Plain text, with no colour or style of its own. */
     public static builtin TextComponent Create(string text);
 
@@ -23,6 +31,9 @@ public builtin sealed class TextComponent
 
     /* The name of the key or button a player has bound to the key binding of this name, as "key.jump". */
     public static builtin TextComponent CreateKeybind(string key);
+
+    /* A builder starting from the empty component, as TextComponentBuilder.Create makes one. */
+    public static builtin TextComponentBuilder CreateBuilder();
 
     /* A builder starting from plain text, as TextComponentBuilder.Create makes one. */
     public static builtin TextComponentBuilder CreateBuilder(string text);

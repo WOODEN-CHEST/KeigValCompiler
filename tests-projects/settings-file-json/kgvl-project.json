@@ -1,0 +1,12 @@
+/* A project's file which is not JSON, as a value is missing, reported at the line of the mistake. Nothing after it
+ * is read, so the version given the wrong kind of value after it is not reported.
+ * Expected output, 1 error:
+ *
+ *   line 10 PJ error 2     the missing value
+ */
+{
+    "name": "json",
+    "namespace": "json",
+    "description": ,
+    "version": 5
+}

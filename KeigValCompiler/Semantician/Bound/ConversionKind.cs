@@ -34,6 +34,10 @@ internal enum ConversionKind
     /* "default" with no type of its own, to any type. */
     DefaultLiteral,
 
+    /* A "?:" with no type of its own, to any type both its values convert to implicitly, as C# allows since
+     * version 9. */
+    ConditionalExpression,
+
     ImplicitReference,
     ExplicitReference,
     Boxing,

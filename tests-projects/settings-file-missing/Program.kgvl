@@ -1,0 +1,15 @@
+/* Code which would report its local, were the project's settings right. The build stops at the settings, so it
+ * reports nothing. */
+
+using KGVL.Server;
+
+namespace Missing;
+
+public class Program
+{
+    public static void Main()
+    {
+        int unused = 1;
+        MinecraftServer.SendMessage("Missing");
+    }
+}

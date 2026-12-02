@@ -1,0 +1,24 @@
+/* Functions named Main which no class or structure holds, the one the datapack runs has to be held by: one held
+ * by the namespace, and a static one held by an interface. Each is reported where it is, rather than as no Main at
+ * all.
+ * Expected output, 2 errors:
+ *
+ *   line 14 PJ error 25    held by the namespace
+ *   line 21 PJ error 25    held by an interface
+ */
+
+using KGVL.Server;
+
+namespace Outside;
+
+public static void Main()
+{
+    MinecraftServer.SendMessage("In the namespace");
+}
+
+public interface IThing
+{
+    static void Main()
+    {
+    }
+}

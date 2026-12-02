@@ -38,4 +38,9 @@ internal static class DatapackSyntax
     internal const char NAME_SEPARATOR = '_';
     internal const char IDENTIFIER_SEPARATOR = ':';
     internal const char PATH_SEPARATOR = '/';
+
+    /* The digits counters are written with in generated names, most significant first: base 36 for the main
+     * module's items, whose identifiers are lowercase, and base 62 for scoreboard objectives and entity tags. */
+    internal const string BASE_36_DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz";
+    internal const string BASE_62_DIGITS = BASE_36_DIGITS + "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 }
