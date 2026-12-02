@@ -5,8 +5,8 @@ namespace KeigValCompiler.Semantician.Bound;
 /* A node of the bound tree, which resolving a function body builds from its parse tree, leaving that as it
  * was written. In it every name is already what it names, and every conversion is written out; later stages
  * and the backend see only this tree. Each node keeps the statement or value of the parse tree it was made
- * from, whose line messages about it point at, but for a function's whole body, which the parse tree holds as
- * a run of statements rather than as a statement.
+ * from, whose line messages about it point at, but for a function's whole body and the body of an "if" or a
+ * loop, which the parse tree holds as a run of statements rather than as a statement.
  *
  * A node has errors when a mistake in it, or in a node below it, has been reported, or when binding it is not
  * written yet. Nothing more is reported about such a node, so that one mistake makes one message. */

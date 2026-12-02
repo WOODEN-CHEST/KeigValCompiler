@@ -3,11 +3,11 @@ using KeigValCompiler.Error;
 namespace KeigValCompilerTest;
 
 /* Checks the limit on how deeply code may be nested, on sources written for it, one for each way of nesting:
- * brackets, operators of each kind, calls, member chains, lambdas, initializers, interpolated strings, blocks and
- * other statements, types, type arguments and array ranks. Each compiles 250 levels deep, which costs at most two
- * levels apiece and so stays under the limit, and gives the limit's error alone 100,000 deep, where before the
- * limit each ran out of stack or took minutes. Blocks are also checked at the limit exactly. The sources are
- * written to a directory of their own and removed afterwards. */
+ * brackets, "checked" and "unchecked", operators of each kind, calls, member chains, lambdas, initializers,
+ * interpolated strings, blocks and other statements, types, type arguments and array ranks. Each compiles 250
+ * levels deep, which costs at most two levels apiece and so stays under the limit, and gives the limit's error
+ * alone 100,000 deep, where before the limit each ran out of stack or took minutes. Blocks are also checked at the
+ * limit exactly. The sources are written to a directory of their own and removed afterwards. */
 internal class NestingDepthTester : ICodeTester
 {
     // Static fields.
@@ -24,6 +24,7 @@ internal class NestingDepthTester : ICodeTester
     private static readonly (string Name, Func<int, string> Write)[] SHAPES = new (string, Func<int, string>)[]
     {
         ("brackets", depth => InMethod($"int x = {Repeat("(", depth)}1{Repeat(")", depth)};")),
+        ("checked values", depth => InMethod($"int x = {Repeat("checked(", depth)}1{Repeat(")", depth)};")),
         ("unary operators", depth => InMethod($"int x = {Repeat("~", depth)}1;")),
         ("casts", depth => InMethod($"int x = {Repeat("(int)", depth)}1;")),
         ("binary operators", depth => InMethod($"int x = 1{Repeat(" + 1", depth)};")),
@@ -39,6 +40,7 @@ internal class NestingDepthTester : ICodeTester
         ("interpolated strings", depth => InMethod($"string s = {Repeat("$\"{", depth)}1{Repeat("}\"", depth)};")),
         ("switch expressions", depth => InMethod($"int x = 1{Repeat(" switch { _ => 1 }", depth)};")),
         ("blocks", WriteBlocks),
+        ("unchecked blocks", depth => InMethod(Repeat("unchecked { ", depth) + Repeat("} ", depth))),
         ("else ifs", depth => InMethod("if (true) { }" + Repeat(" else if (true) { }", depth))),
         ("nested ifs", depth => InMethod(Repeat("if (true) ", depth) + "{ }")),
         ("nested loops", depth => InMethod(Repeat("while (false) ", depth) + "{ }")),

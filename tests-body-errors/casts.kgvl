@@ -5,18 +5,18 @@
  *
  *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-body-errors
  *
- * The whole directory gives 480 errors and 61 warnings. Expected from this
+ * The whole directory gives 597 errors and 73 warnings. Expected from this
  * file, 16 errors and 16 warnings:
  *
  *   line 56 EX error 80     a string cast to int, with no conversion at all (CS0030)
- *   line 57 EX error 46     a constant cast to an unsigned byte it does not fit (CS0221)
+ *   line 57 EX error 134    a constant cast to an unsigned byte it does not fit (CS0221)
  *   line 58 EX error 46     a decimal constant cast to an int it does not fit (CS0031)
- *   line 59 EX error 46     a constant cast to a char it does not fit (CS0221)
+ *   line 59 EX error 134    a constant cast to a char it does not fit (CS0221)
  *   line 60 EX error 47     null cast to a value type (CS0037)
  *   line 61 EX error 80     an int cast to string, with no conversion at all (CS0030)
- *   line 62 EX error 46     a constant cast to a signed byte it does not fit (CS0221)
+ *   line 62 EX error 134    a constant cast to a signed byte it does not fit (CS0221)
  *   line 63 EX error 81     a cast to a static class (CS0716)
- *   line 64 EX error 46     a long constant cast to an int it does not fit, in a constant (CS0221)
+ *   line 64 EX error 134    a long constant cast to an int it does not fit, in a constant (CS0221)
  *   line 65 EX error 46     a decimal constant cast to a long it does not fit, in a constant (CS0031)
  *   line 66 EX warning 2    a warning: an int is always an int (CS0183)
  *   line 67 EX warning 3    a warning: an int is never a string (CS0184)

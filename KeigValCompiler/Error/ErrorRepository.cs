@@ -1347,8 +1347,10 @@ internal class ErrorRepository
 
     internal virtual ErrorDefinition ConstantOverflow { get; } = new(89,
         CompilerMessageCategory.Expression,
-        "Working out this constant gives a value outside the type \"{0}\". Constants are worked out when the code " +
-        "is compiled, and as in C#, one which overflows is an error, with no way to allow it as C#'s unchecked does");
+        "Working out this constant overflows the type \"{0}\": the result does not fit in it, or for a remainder, " +
+        "the quotient of the same two values does not. Constants are worked out when the code is compiled, and as " +
+        $"in C#, one which overflows is an error, unless it is written inside \"{KGVL.KEYWORD_UNCHECKED}\", where it " +
+        "wraps around instead");
 
     internal virtual ErrorDefinition ConstantDivisionByZero { get; } = new(90,
         CompilerMessageCategory.Expression,
@@ -1594,6 +1596,12 @@ internal class ErrorRepository
         $"\"{{0}}\" is a static \"{KGVL.KEYWORD_ABSTRACT}\" or \"{KGVL.KEYWORD_VIRTUAL}\" member of an interface, " +
         "which only a generic parameter constrained to the interface can reach, since only the type standing for " +
         "the parameter gives it a body: reach it through such a parameter");
+
+    internal virtual ErrorDefinition ConstantCastDoesNotFit { get; } = new(134,
+        CompilerMessageCategory.Expression,
+        "The constant {0} does not fit in the type \"{1}\" this cast converts it to. Constants are worked out when " +
+        "the code is compiled, and as in C#, one which does not fit is an error, unless the cast is written inside " +
+        $"\"{KGVL.KEYWORD_UNCHECKED}\", where the value wraps around instead, keeping the bits which fit");
 
 
     /* Return typed members: fields, properties, indexers, functions, constructors and operators. */
@@ -1995,6 +2003,12 @@ internal class ErrorRepository
         CompilerMessageCategory.Statement,
         $"The local \"{{0}}\" is declared with \"{KGVL.KEYWORD_VAR}\", which takes its type from its starting " +
         "value, but that calls a function which returns nothing, so there is no value to take a type from");
+
+    internal virtual ErrorDefinition JumpOutsideLoop { get; } = new(37,
+        CompilerMessageCategory.Statement,
+        $"This \"{{0}}\" is not inside a loop, so there is no loop for it to leave or to start again. " +
+        $"\"{KGVL.KEYWORD_BREAK}\" leaves the innermost loop or switch statement it is in, and " +
+        $"\"{KGVL.KEYWORD_CONTINUE}\" starts the next round of the innermost loop it is in");
 
 
     /* Command line. */
@@ -2747,6 +2761,12 @@ internal class ErrorRepository
         $"This \"{KGVL.KEYWORD_AS}\" always gives \"{KGVL.KEYWORD_NULL}\": a value of the type \"{{0}}\" is never " +
         "of the type \"{1}\", since only a numeric or enum conversion could make one, and " +
         $"\"{KGVL.KEYWORD_AS}\" finds only what a value already is",
+        CompilerMessageCategory.Expression);
+
+    internal virtual WarningDefinition ConstantAssignedInCondition { get; } = new(15,
+        WarningSeverity.Normal,
+        "This condition gives a bool the constant {0}, so it is always {0}. To compare with {0} instead, write " +
+        $"\"{KGVL.OPERATOR_EQUALS}\" rather than \"{KGVL.ASSIGN}\"",
         CompilerMessageCategory.Expression);
 
     internal virtual WarningDefinition UnusableDefaultOnExplicitImplementation { get; } = new(1,

@@ -5,7 +5,8 @@ using KeigValCompiler.Semantician.Types;
 
 namespace KeigValCompiler.Semantician.Binding;
 
-/* Works out constants as C# does, and as the runtime would compute them, decimals with TwoIntDecimal. */
+/* Works out constants as C# does, and as the runtime would compute them, decimals with TwoIntDecimal. Integer
+ * constants are checked, as in C#, unless they are written inside "unchecked", where they wrap around. */
 internal static class ConstantFolder
 {
     // Internal static methods.
@@ -59,11 +60,12 @@ internal static class ConstantFolder
      * between them and enums, whose values are ints, the value is converted as the runtime converts it: an integer
      * or a char kept as it is, a decimal truncated towards zero, and an integer made a decimal rounded to its nine
      * digits. A value which does not fit its target is no constant, and isOutOfRange says so, for the caller to
-     * report, since a constant out of its target's range is an error, casts included. Null
-     * stays a constant through an explicit reference conversion, as in C#; every other conversion keeps a constant
-     * only where an implicit one would. */
+     * report, since as in C#, a constant out of its target's range is an error, casts included, but for an integer
+     * or a char converted in an explicitly unchecked context, which wraps around to fit, keeping its low bits. A
+     * decimal's conversions to integers are checked in every context. Null stays a constant through an explicit
+     * reference conversion, as in C#; every other conversion keeps a constant only where an implicit one would. */
     internal static ConstantValue? FoldExplicitConversion(ConstantValue? value, Conversion conversion,
-        SemanticType target, out bool isOutOfRange)
+        SemanticType target, OverflowContext context, out bool isOutOfRange)
     {
         ArgumentNullException.ThrowIfNull(conversion, nameof(conversion));
         ArgumentNullException.ThrowIfNull(target, nameof(target));
@@ -98,10 +100,18 @@ internal static class ConstantFolder
             isOutOfRange = true;
             return null;
         }
-        if ((Target == null) || !NumericTypes.IsInRange(Whole, Target))
+        if (Target == null)
         {
-            isOutOfRange = Target != null;
             return null;
+        }
+        if (!NumericTypes.IsInRange(Whole, Target))
+        {
+            if ((context != OverflowContext.ExplicitlyUnchecked) || (value.Kind == ConstantValueKind.Decimal))
+            {
+                isOutOfRange = true;
+                return null;
+            }
+            Whole = WrapTo(Whole, Target);
         }
         return (Target == LibraryTypes.Char) ? ConstantValue.FromChar((char)Whole) : ConstantValue.FromInteger(Whole);
     }
@@ -109,10 +119,11 @@ internal static class ConstantFolder
     /* An operator on constants, worked out as C# works it out, when C# says it gives a constant: one of the
      * library's builtin operators, its string concatenation and inequality (WellKnownMember), or one the language
      * gives enums, never a lifted one, on constant operands already converted to what it takes; FoldNullableEquality
-     * is Roslyn's one exception. An integer result outside its type, or an integer divided by zero, is an error, as
-     * in C#, and gives no constant; decimals are worked out as the runtime works them out, with no error. */
+     * is Roslyn's one exception. An integer result outside its type is an error, as in C#, and gives no constant,
+     * but in an explicitly unchecked context, where it wraps around, keeping its low bits; an integer divided by zero
+     * is an error in every context. Decimals are worked out as the runtime works them out, with no error. */
     internal static ConstantValue? FoldOperator(OperatorCandidate candidate, IReadOnlyList<ConstantValue?> operands,
-        out ConstantFoldError error)
+        OverflowContext context, out ConstantFoldError error)
     {
         ArgumentNullException.ThrowIfNull(candidate, nameof(candidate));
         ArgumentNullException.ThrowIfNull(operands, nameof(operands));
@@ -125,9 +136,10 @@ internal static class ConstantFolder
 
         ConstantValue First = operands[0]!;
         ConstantValue? Second = (operands.Count > 1) ? operands[1] : null;
+        bool IsWrapping = context == OverflowContext.ExplicitlyUnchecked;
         if (candidate.Source == OperatorSource.Enumeration)
         {
-            return FoldEnumeration(candidate.Operator, First.Integer, Second?.Integer, out error);
+            return FoldEnumeration(candidate.Operator, First.Integer, Second?.Integer, IsWrapping, out error);
         }
         if ((candidate.Source == OperatorSource.Declared) && (candidate.Method?.WellKnown is WellKnownMember Known)
             && (Second != null))
@@ -145,7 +157,7 @@ internal static class ConstantFolder
             ConstantValueKind.Decimal => FoldDecimal(Operation, First.Decimal, Second?.Decimal),
             ConstantValueKind.Boolean => FoldBoolean(Operation, First.Boolean, Second?.Boolean ?? false),
             ConstantValueKind.Integer => FoldInteger(Operation, candidate.ParameterTypes[0], candidate.ReturnType,
-                First.Integer, Second?.Integer ?? 0, out error),
+                First.Integer, Second?.Integer ?? 0, IsWrapping, out error),
             ConstantValueKind.String or ConstantValueKind.Null when Second != null => FoldStringEquality(Operation,
                 First.Text, Second.Text),
             _ => null
@@ -206,10 +218,11 @@ internal static class ConstantFolder
     }
 
     /* An operation of the library's on integers, of the operand type given, giving the result type given, worked
-     * out exactly and then checked to fit, or, for bits and shifts, kept to the type's width, as C# keeps them: a
-     * shift's count masked to the width, and an unsigned shift of a signed value shifting its bits. */
+     * out exactly and then checked to fit, or wrapped around to fit when isWrapping, or, for bits and shifts, kept
+     * to the type's width, as C# keeps them: a shift's count masked to the width, and an unsigned shift of a signed
+     * value shifting its bits. */
     private static ConstantValue? FoldInteger(IntrinsicOperation operation, SemanticType operandType,
-        SemanticType resultType, Int128 first, Int128 second, out ConstantFoldError error)
+        SemanticType resultType, Int128 first, Int128 second, bool isWrapping, out ConstantFoldError error)
     {
         error = ConstantFoldError.None;
         IntegerFacts? Operand = IntegerFacts.Of(NumericTypes.GetLibraryType(operandType)!);
@@ -226,15 +239,15 @@ internal static class ConstantFolder
             case IntrinsicOperation.Plus:
                 return ConstantValue.FromInteger(first);
             case IntrinsicOperation.Negate:
-                return CheckFits(-first, Result, out error);
+                return CheckFits(-first, Result, isWrapping, out error);
             case IntrinsicOperation.Complement:
                 return ConstantValue.FromInteger(Wrap(~first, Operand));
             case IntrinsicOperation.Add:
-                return CheckFits(first + second, Result, out error);
+                return CheckFits(first + second, Result, isWrapping, out error);
             case IntrinsicOperation.Subtract:
-                return CheckFits(first - second, Result, out error);
+                return CheckFits(first - second, Result, isWrapping, out error);
             case IntrinsicOperation.Multiply:
-                return CheckFits(first * second, Result, out error);
+                return CheckFits(first * second, Result, isWrapping, out error);
             case IntrinsicOperation.Divide:
             case IntrinsicOperation.Remainder:
                 if (second == 0)
@@ -242,8 +255,11 @@ internal static class ConstantFolder
                     error = ConstantFoldError.DivisionByZero;
                     return null;
                 }
-                return CheckFits((operation == IntrinsicOperation.Divide) ? (first / second) : (first % second),
-                    Result, out error);
+                /* As the C# standard has it, a remainder overflows exactly when the quotient of the same values does,
+                 * which only MinValue % -1 of int and long can; wrapped around, it is 0. */
+                ConstantValue? Quotient = CheckFits(first / second, Result, isWrapping, out error);
+                return ((Quotient == null) || (operation == IntrinsicOperation.Divide)) ? Quotient
+                    : ConstantValue.FromInteger(first % second);
             case IntrinsicOperation.And:
                 return ConstantValue.FromInteger(Wrap(first & second, Operand));
             case IntrinsicOperation.Or:
@@ -263,17 +279,17 @@ internal static class ConstantFolder
     }
 
     /* The operators C# gives enums, on their values, ints: E + U, U + E, E - E, E - U, U - E, the bitwise ones, ~
-     * and the comparisons. */
+     * and the comparisons. A sum or difference outside int is an error, or wraps around to fit when isWrapping. */
     private static ConstantValue? FoldEnumeration(OverloadableOperator enumOperator, Int128 first, Int128? second,
-        out ConstantFoldError error)
+        bool isWrapping, out ConstantFoldError error)
     {
         error = ConstantFoldError.None;
         IntegerFacts Values = IntegerFacts.Of(LibraryTypes.Int32)!;
         Int128 Other = second ?? 0;
         return enumOperator switch
         {
-            OverloadableOperator.Addition => CheckFits(first + Other, Values, out error),
-            OverloadableOperator.Subtraction => CheckFits(first - Other, Values, out error),
+            OverloadableOperator.Addition => CheckFits(first + Other, Values, isWrapping, out error),
+            OverloadableOperator.Subtraction => CheckFits(first - Other, Values, isWrapping, out error),
             OverloadableOperator.BitwiseAnd => ConstantValue.FromInteger(first & Other),
             OverloadableOperator.BitwiseOr => ConstantValue.FromInteger(first | Other),
             OverloadableOperator.BitwiseXor => ConstantValue.FromInteger(first ^ Other),
@@ -364,16 +380,22 @@ internal static class ConstantFolder
         };
     }
 
-    /* An integer result, which has to fit its type, as a constant's does in C#. */
-    private static ConstantValue? CheckFits(Int128 value, IntegerFacts? type, out ConstantFoldError error)
+    /* An integer result, which has to fit its type, as a constant's does in C#; with isWrapping, as inside
+     * "unchecked", one which does not is wrapped around to fit instead. */
+    private static ConstantValue? CheckFits(Int128 value, IntegerFacts? type, bool isWrapping,
+        out ConstantFoldError error)
     {
         error = ConstantFoldError.None;
-        if ((type != null) && ((value < type.Minimum) || (value > type.Maximum)))
+        if ((type == null) || ((value >= type.Minimum) && (value <= type.Maximum)))
         {
-            error = ConstantFoldError.Overflow;
-            return null;
+            return ConstantValue.FromInteger(value);
         }
-        return ConstantValue.FromInteger(value);
+        if (isWrapping)
+        {
+            return ConstantValue.FromInteger(Wrap(value, type));
+        }
+        error = ConstantFoldError.Overflow;
+        return null;
     }
 
     /* A value kept to an integer type's width, as its bits would be. */
@@ -381,6 +403,15 @@ internal static class ConstantFolder
     {
         Int128 Mask = (Int128.One << type.BitCount) - 1;
         return ((value - type.Minimum) & Mask) + type.Minimum;
+    }
+
+    /* A value kept to the width of an integer type or char, which holds what ushort does. */
+    private static Int128 WrapTo(Int128 value, LibraryType integerType)
+    {
+        LibraryType Stored = (integerType == LibraryTypes.Char) ? LibraryTypes.UInt16 : integerType;
+        IntegerFacts Facts = IntegerFacts.Of(Stored) ?? throw new ArgumentException(
+            $"\"{integerType}\" is neither an integer type nor char.", nameof(integerType));
+        return Wrap(value, Facts);
     }
 
     private static ConstantValue? FoldWideningNumeric(ConstantValue value, SemanticType target)

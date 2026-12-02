@@ -119,8 +119,9 @@ unlike in C#'s compiler. The binding:
 
 - `BodyBindingContext`: what every body shares, and constants, each worked out when first needed. Constants may wait
   on each other at most 100 deep (`MAX_CONSTANT_DEPTH`).
-- `BodyBinder`: one body, with what its names depend on, its scopes (`BlockScope`, `ParameterScope`), and where its
-  messages go.
+- `BodyBinder`: one body, with what its names depend on, its scopes (`BlockScope`, `ParameterScope`), where its
+  messages go, and the overflow context of what it is binding, which `checked` and `unchecked` set for what they
+  hold (`BindInOverflowContext`).
 - `NameBinder` and `MemberLookup`: names in the order `language.md` gives, and C#'s member lookup, its "Color Color"
   rule and the rule for protected members reached through a value included. A function's name binds to a
   `BoundMethodGroup`, which only a call takes; anywhere else it is a `BoundNotYetSupported`.
@@ -133,20 +134,33 @@ unlike in C#'s compiler. The binding:
   and how each is passed: an `in` parameter given a variable of its own type without `in` is given the variable, as
   in C#. A default value with a mistake, reported at its declaration, is filled in as its type's default. A call to
   a function returning nothing has the type `VoidType`, which converts to nothing.
-- `ExpressionBinder` and `StatementBinder`: values and statements.
+- `ExpressionBinder` and `StatementBinder`: values and statements. A condition, of an `if`, a loop or `?:`, converts
+  to `bool` as C#'s boolean expressions do (`ExpressionBinder.BindCondition`). The body of an `if` or a loop is a
+  `BoundBlock` of its own, braced or not, and a `for` loop's locals are in a scope of their own around its body. A
+  loop's node and the `break` and `continue` statements naming it share its `LoopLabel`, made before its body is
+  bound; outside every loop, a jump is a `BoundBadStatement`. As C# binds them, `checked(e)` and `unchecked(e)`
+  are e itself, a variable given a value or passed by reference included, and `checked { ... }` is a `BoundBlock`.
 - `ConversionClassifier`: C#'s conversions, with the library's builtin conversion operators standing for C#'s
   predefined ones.
 - `OperatorResolver` and `OverloadResolver`: the operator a unary or binary operator runs, and the choice among
   operators and among functions, with C#'s tie-breakers.
-- `ConstantFolder`: constants through conversions and operators, integers as C# folds them and decimals as the
-  datapack computes them.
+- `ConstantFolder`: constants through conversions and operators, integers as C# folds them, checked unless written
+  inside `unchecked`, where they wrap around, and decimals as the datapack computes them.
+
+Every bound operator (`BoundUnaryOperator`, `BoundBinaryOperator`, `BoundIncrementOperator`,
+`BoundCompoundAssignment`) and `BoundConversion` records the `OverflowContext` it is written in, for the backend:
+`Checked` inside `checked`, and outside both where the project's `checked_arithmetic` makes it the default
+(`PackResolutionContext.IsCheckedArithmetic`, false when no settings are read, as under `--check-only`);
+`ExplicitlyUnchecked` inside `unchecked`; and `UncheckedByDefault` elsewhere, the standard library's code outside both
+included. It changes only the predefined integer and enum operations which can overflow and the explicit conversions
+between integer, char and enum types, and `spec/integers.md` compiles explicitly unchecked code apart.
 
 Not bound: `new`, indexing, lambdas, method groups other than called, a call to a generic function written without
 type arguments, whose type arguments would be inferred, a call to a value of a delegate type, `nameof`, `typeof`,
-switch expressions, events, static members reached through a generic parameter, and every statement but blocks, local
-declarations, expression statements and `return`, which in an iterator is not bound either. Each becomes a
-`BoundNotYetSupported` or a `BoundNotYetSupportedStatement`. These count as having errors, so nothing around them is
-reported and nothing in them is checked. There is no flow analysis, and no nullable warnings are given.
+switch expressions, events, static members reached through a generic parameter, and the statements `foreach`,
+`switch`, `try`, `throw` and `yield`, and `return` in an iterator. Each becomes a `BoundNotYetSupported` or a
+`BoundNotYetSupportedStatement`. These count as having errors, so nothing around them is reported and nothing in them
+is checked. There is no flow analysis, and no nullable warnings are given.
 
 
 ## Standard library (`library-stubs/`, `Semantician/Library/`)
@@ -235,12 +249,15 @@ stages' messages have a line only.
 
 ## Known differences from C#
 
-- Not parsed: `checked` and `unchecked`, an event's `add` and `remove` accessors, a lambda parameter's default
-  value, named and `ref` arguments in `: base(...)`, `: this(...)` and a record's base list, an unbound generic type
-  such as `typeof(List<>)`, a `default:` label in a section with `case` labels, and a local declared in an argument,
-  as in `TryGet(out int value)`.
+- Not parsed: an event's `add` and `remove` accessors, a lambda parameter's default value, named and `ref`
+  arguments in `: base(...)`, `: this(...)` and a record's base list, an unbound generic type such as
+  `typeof(List<>)`, a `default:` label in a section with `case` labels, a local declared in an argument, as in
+  `TryGet(out int value)`, values separated by commas in a `for` loop's first or last part, as in
+  `for (i = 0, j = 0; ; i++, j++)`, and a call of a function named inside `checked` or `unchecked`, as in
+  `checked(F)(1)`.
 - Accepted: a keyword as a local's name, such as `int static = 1;`. A declaration as the only statement of an `if` or a
-  loop without braces (C#'s CS1023) cannot be reported, since the parse tree does not keep whether a body was braced.
+  loop without braces (C#'s CS1023) cannot be reported, and neither can a lone `;` there (C#'s warning CS0642, as in
+  `if (c);`), since the parse tree does not keep whether a body was braced.
 - Not given: C#'s CS0435 to CS0437, for a namespace and a type of one name on the two sides of the library's boundary,
   though the name finds what C# finds.
 - Declaration rules not checked: `notnull` constraints, constructor chains which loop (CS0516, CS0768), and what a
@@ -250,6 +267,8 @@ stages' messages have a line only.
   declared from the far end, are slow: 3,000 take about 36 seconds.
 - A parameter's default value written as `?:` with no type of its own, as in `int? a = true ? 1 : null`, is the
   value it chooses, which a call leaving the argument out is given, where code Roslyn compiles is given null.
+- `MinValue % -1` of `int` and `long` in a constant outside `unchecked` is an error (EX 89), its quotient
+  overflowing, as the C# standard defines the remainder; Roslyn folds it to 0.
 - In bodies, in code rejected either way: a loop of more than 100 constants is RS 67 rather than C#'s CS0110, type
   arguments on a generic parameter (`T<int> x;`) are RS 2 where C# gives CS0307, a nested type called through a value
   is reported as a type reached through a value where C# gives CS1955, and a second, independent mistake in one

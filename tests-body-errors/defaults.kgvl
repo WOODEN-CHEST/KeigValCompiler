@@ -5,7 +5,7 @@
  *
  *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-body-errors
  *
- * The whole directory gives 480 errors and 61 warnings. Expected from this
+ * The whole directory gives 597 errors and 73 warnings. Expected from this
  * file, 33 errors:
  *
  *   line 58 FN error 16     a static field as a default value, which is no constant (CS1736)
@@ -30,7 +30,7 @@
  *   line 77 EX error 28     another parameter, which a default value cannot see (CS0103)
  *   line 78 EX error 31     this in a static function's default value (CS0026)
  *   line 79 EX error 39     an instance field in a static function's default value (CS0120)
- *   line 80 EX error 46     a cast of a constant an unsigned byte cannot hold (CS0221)
+ *   line 80 EX error 134    a cast of a constant an unsigned byte cannot hold (CS0221)
  *   line 81 EX error 90     a constant divided by zero (CS0020)
  *   line 82 FN error 16     this in a constructor's default value (CS1736)
  *   line 83 FN error 17     an int for an indexer's string parameter (CS1750)

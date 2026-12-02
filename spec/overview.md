@@ -76,7 +76,7 @@ NBT strings.
 
 
 ### Characters.
-Also NBT strings, just single character ones.
+Integers, as [integers.md](/spec/integers.md) describes: in a score, or in NBT as a short.
 
 
 
@@ -101,10 +101,8 @@ See [audiences.md](/spec/audiences.md).
 
 
 ### Recursion.
-Recursion, if required, created local scoreboards by using macros to create unique scoreboard
-names for each iteration. It deletes the scoreboards after the recursive function ends.
-
-NBT data may also be created for the recursive functions and deleted afterwards.
+Recursion saves the local variables a recursive call would overwrite on a stack of compounds in NBT storage. See
+[control_flow.md](/spec/control_flow.md#recursion).
 
 
 

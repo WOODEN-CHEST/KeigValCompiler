@@ -117,10 +117,12 @@ public static class Compiler
         return RunOnCompilerStack(() => RunStages(options, arguments, errorCreator, reportStage));
     }
 
-    /* Everything the resolution stage shares between its passes, for a pack which has been parsed. */
+    /* Everything the resolution stage shares between its passes, for a pack which has been parsed, with whether the
+     * user's integer arithmetic is checked by default. */
     internal static PackResolutionContext CreateResolutionContext(DataPack pack,
         ErrorRepository errorCreator,
-        CompilerMessageCollection messages)
+        CompilerMessageCollection messages,
+        bool isCheckedArithmetic)
     {
         ArgumentNullException.ThrowIfNull(pack, nameof(pack));
         ArgumentNullException.ThrowIfNull(errorCreator, nameof(errorCreator));
@@ -141,7 +143,8 @@ public static class Compiler
             BindingTable = DefaultLibraryBindings.CreateTable(),
             IdentifierGenerator = new(),
             ErrorCreator = errorCreator,
-            Messages = messages
+            Messages = messages,
+            IsCheckedArithmetic = isCheckedArithmetic
         };
     }
 
@@ -180,7 +183,9 @@ public static class Compiler
             return !Messages.HasErrors;
         }
 
-        PackResolutionContext Context = ResolvePack(Pack, options, arguments, errorCreator);
+        /* A run stopping after checking reads no settings, and arithmetic is then unchecked by default. */
+        PackResolutionContext Context = ResolvePack(Pack, options, arguments, errorCreator,
+            Settings?.IsCheckedArithmetic ?? false);
         reportStage(Context.Messages);
         if (Context.Messages.HasErrors || !options.IsGenerating)
         {
@@ -243,10 +248,11 @@ public static class Compiler
     private static PackResolutionContext ResolvePack(DataPack pack,
         CompilerOptions options,
         CompilerArguments arguments,
-        ErrorRepository errorCreator)
+        ErrorRepository errorCreator,
+        bool isCheckedArithmetic)
     {
         CompilerMessageCollection Messages = new();
-        PackResolutionContext Context = CreateResolutionContext(pack, errorCreator, Messages);
+        PackResolutionContext Context = CreateResolutionContext(pack, errorCreator, Messages, isCheckedArithmetic);
 
         new FullPackResolver().ResolvePack(Context);
 

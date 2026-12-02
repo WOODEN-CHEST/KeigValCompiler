@@ -83,7 +83,8 @@ internal static class TestCompilation
     }
 
     /* The standard library and one directory of the user's code, parsed and resolved, whatever either
-     * reported; the context holds what resolution built, and the messages of both stages. */
+     * reported, with arithmetic unchecked by default, as without a project's settings; the context holds what
+     * resolution built, and the messages of both stages. */
     internal static PackResolutionContext Resolve(string libraryDirectory, string sourceDirectory)
     {
         ArgumentNullException.ThrowIfNull(libraryDirectory, nameof(libraryDirectory));
@@ -96,7 +97,7 @@ internal static class TestCompilation
         Parser.ParseDirectory(Pack, libraryDirectory, SourceFileKind.Library);
         Parser.ParseDirectory(Pack, sourceDirectory, SourceFileKind.User);
 
-        PackResolutionContext Context = Compiler.CreateResolutionContext(Pack, ErrorCreator, Messages);
+        PackResolutionContext Context = Compiler.CreateResolutionContext(Pack, ErrorCreator, Messages, false);
         new FullPackResolver().ResolvePack(Context);
         return Context;
     }

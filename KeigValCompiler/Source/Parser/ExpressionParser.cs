@@ -928,6 +928,10 @@ internal class ExpressionParser : AbstractParserBase
             case KGVL.KEYWORD_DEFAULT:
                 return ParseDefault(Origin);
 
+            case KGVL.KEYWORD_CHECKED:
+            case KGVL.KEYWORD_UNCHECKED:
+                return ParseChecked(Word == KGVL.KEYWORD_CHECKED, Origin);
+
             case KGVL.KEYWORD_THROW:
                 return ParseMisplacedThrow(StartIndex, Origin);
         }
@@ -1055,6 +1059,15 @@ internal class ExpressionParser : AbstractParserBase
             ErrorCreator.ExpectedTypeOfTarget.CreateOptions());
         ExpectCloseParenthesis();
         return new DefaultStatement(Target) { Origin = origin };
+    }
+
+    /* "checked(value)" or "unchecked(value)", whose brackets hold any value, as brackets on their own do. */
+    private Statement ParseChecked(bool isChecked, SourceFileOrigin origin)
+    {
+        ExpectOpenParenthesis();
+        Statement Value = ParseAssignment();
+        ExpectCloseParenthesis();
+        return new CheckedExpressionStatement(Value, isChecked) { Origin = origin };
     }
 
     private void ExpectOpenParenthesis()

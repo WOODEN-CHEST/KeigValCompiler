@@ -61,6 +61,12 @@ internal sealed class BodyBinder
     /* A function whose body has "yield" in it, which makes it an iterator. */
     internal bool IsIterator { get; private init; }
 
+    /* The overflow context of what is being bound: checked inside "checked" and unchecked inside "unchecked", the
+     * innermost deciding, and outside both, checked when the project makes it the default. The standard library
+     * does not take the project's default: as a library compiled apart would be in C#, its code is unchecked
+     * there. */
+    internal OverflowContext OverflowContext { get; private set; }
+
     internal LocalScope? Scope { get; private set; }
     internal NameBinder Names { get; private init; }
     internal ExpressionBinder Expressions { get; private init; }
@@ -104,6 +110,8 @@ internal sealed class BodyBinder
         ReturnType = (Function == null) ? null : ReadReturnType(Function);
         IsIterator = (Function?.Statements != null)
             && Function.Statements.Any(statement => ContainsYield(statement));
+        OverflowContext = (Resolution.IsCheckedArithmetic && !member.SourceFile.IsLibraryFile)
+            ? OverflowContext.Checked : OverflowContext.UncheckedByDefault;
 
         Names = new(this);
         Expressions = new(this);
@@ -245,6 +253,24 @@ internal sealed class BodyBinder
         foreach (CompilerMessage Message in held)
         {
             _messages.Add(Message);
+        }
+    }
+
+    /* Binds what is written inside "checked", or inside "unchecked" when isChecked is false, in the overflow
+     * context that makes, going back to the context around it afterwards. */
+    internal T BindInOverflowContext<T>(bool isChecked, Func<T> bind)
+    {
+        ArgumentNullException.ThrowIfNull(bind, nameof(bind));
+
+        OverflowContext Around = OverflowContext;
+        OverflowContext = isChecked ? OverflowContext.Checked : OverflowContext.ExplicitlyUnchecked;
+        try
+        {
+            return bind();
+        }
+        finally
+        {
+            OverflowContext = Around;
         }
     }
 

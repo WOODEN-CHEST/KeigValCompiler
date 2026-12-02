@@ -22,6 +22,10 @@ internal class PackResolutionContext
     internal required ErrorRepository ErrorCreator { get; init; }
     internal required CompilerMessageCollection Messages { get; init; }
 
+    /* Whether the user's integer arithmetic outside "checked" and "unchecked" is checked, as the project's
+     * checked_arithmetic setting says. */
+    internal required bool IsCheckedArithmetic { get; init; }
+
 
     // Internal methods.
     /* Resolution errors are queued like the parser's, so that one missing type does not hide the rest.

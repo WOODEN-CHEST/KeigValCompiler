@@ -65,6 +65,8 @@ The following operation start, middle and end descriptions state that the mcfunc
 ### Operation start.
 At the start of the operation, the goal is to ensure that the `max_command_sequence_length` gamerule allows executing all commands
 in the datapack without issue. 
+It is set to the project's command limit, 33,554,432 unless the [project's config](/spec/kgvl-project-json.md) gives
+another, so that code which never ends stops after that many commands.
 
 There are 2 problems here to solve when ensuring this:
 1: Changing the max sequence length during a function does not change that call stack's max sequence length.

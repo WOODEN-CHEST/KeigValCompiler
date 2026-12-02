@@ -39,6 +39,10 @@ every mandatory setting.
     "optimization_level": 1, // The optimization level of the compiler, from 0 to 2. See spec/arguments.md.
                              // Optional, defaults to 1.
 
-    "security_level": 1 // The code security level, from 0 to 2. See spec/arguments.md. Optional, defaults to 1.
+    "security_level": 1, // The code security level, from 0 to 2. See spec/arguments.md. Optional, defaults to 1.
+
+    "command_limit": 33554432 // The most commands one load or tick operation of the datapack may run: the operation
+                              // sets max_command_sequence_length to it while it runs. See spec/runtime.md.
+                              // From 1 to 2147483647. Optional, defaults to 33554432.
 }
 ```

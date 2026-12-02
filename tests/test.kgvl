@@ -403,6 +403,25 @@ public class StatementTests
         string joined = (a < b) + "text";
     }
 
+    /* "checked" and "unchecked" before brackets make a value, and before a block a statement, as in C#. A
+     * statement may also start with the value. */
+    public void Overflow(int a, int b)
+    {
+        int product = checked(a * b);
+        int wrapped = unchecked(a + b) + checked(-a);
+        int nested = checked(unchecked(a * b) + (int)unchecked((uint)a));
+        const int allBits = unchecked((int)0xFFFF_FFFF);
+        checked(a) = 1;
+        checked
+        {
+            a++;
+            int inner = unchecked(a - b);
+            unchecked { b *= 31; }
+        }
+        unchecked { }
+        if (a > b) checked { a--; } else unchecked { b--; }
+    }
+
     public void Literals()
     {
         int binary = 0b1010;

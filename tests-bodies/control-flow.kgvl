@@ -1,0 +1,153 @@
+/* "if", loops, "break", "continue" and "return" in them, which the resolution stage has to accept, since C#
+ * accepts them: "if" with and without "else", "else if" chains, an "else" belonging to the nearest "if", and bodies
+ * written without braces or left empty; "while", "do ... while" and "for", a for loop's first part a declaration of
+ * one local or two, with "var", or a value, any of its parts left out, and its locals seen by its condition, its last
+ * part and its body; "break" and "continue" in every kind of loop, inside blocks and "if"s in it, each naming the
+ * innermost loop; "return" inside each, a value converted to what the function returns, in functions, a getter, a
+ * setter and a constructor; a loop in an iterator; conditions converting to bool: comparisons, "&&", "||" and "!", a
+ * Nullable compared or given a default with "??", a class's implicit conversion to bool, "default" alone, a "?:" with
+ * no type of its own whose values both convert to bool, and bools given values which are not a literal; blocks and
+ * loops side by side declaring locals of one name, a loop's local named like a field it hides, and one named like a
+ * loop's local in a block after the loop; and a "switch" inside a loop, its "break" and "continue" unchecked, as the
+ * switch statement is not bound. */
+
+namespace ControlFlow;
+
+using KGVL.Collections.Generic;
+
+public class Truthy
+{
+    public static implicit operator bool(Truthy value) => true;
+}
+
+public class ControlFlow
+{
+    bool flag;
+    int count;
+
+    public bool Flag { get; set; }
+
+    public int Value
+    {
+        get
+        {
+            while (flag)
+            {
+                return 1;
+            }
+            return 0;
+        }
+        set
+        {
+            if (value > 0)
+            {
+                count = value;
+                return;
+            }
+            count = 0;
+        }
+    }
+
+    public ControlFlow(bool c)
+    {
+        if (c)
+        {
+            return;
+        }
+        count = 1;
+    }
+
+    public void Branches(bool c, int n, bool? maybe, Truthy truthy)
+    {
+        if (c) { count = 1; }
+        if (c) { count = 1; } else { count = 2; }
+        if (c) count = 1; else count = 2;
+        if (n > 0) { count = 1; } else if (n < 0) { count = -1; } else { count = 0; }
+        if (n > 0) count = 1; else if (n < 0) count = -1;
+        if (c) if (n > 0) count = 1; else count = 2;
+        if (c) { } else { }
+        if (((n > 0) && !c) || (maybe == true)) { }
+        if (maybe ?? false) { }
+        if (truthy) { }
+        if (default) { }
+        if (c ? default : default) { }
+        if (flag = c) { }
+        if (Flag = (n > 0)) { }
+        if (flag = !c) { }
+        if ((count = n) > 0) { }
+        if (flag == true) { }
+        if (c) { int local = 1; } else { int local = 2; }
+        int chosen = (flag = c) ? 1 : 2;
+    }
+
+    public int Loops(bool c, int n)
+    {
+        while (c) { c = false; }
+        while (n > 0) n--;
+        while (c) ;
+        do { n++; } while (n < 5);
+        do n++; while (n < 10);
+        for (int i = 0; i < n; i++) { count += i; }
+        for (int i = 0, j = 10; i < j; i++) { j--; }
+        for (var k = 0; k < 3; k++) count++;
+        for (n = 0; n < 3; n++) { }
+        for (Reset(); c; Reset()) { c = false; }
+        for (; n < 3; ) { n++; }
+        for (; c; ) ;
+        for (; ; n++) { if (n > 5) { break; } }
+        for (count = 0; ; ) { break; }
+        for (;;) { break; }
+        for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) count = i + j;
+        for (int flag = 0; flag < 3; flag++) { }
+        {
+            int i = 5;
+        }
+        while (c) { int scoped = 1; }
+        while (c) { int scoped = 2; }
+        return n;
+    }
+
+    public void Jumps(bool c, int n)
+    {
+        while (c) { if (n > 0) { break; } else { continue; } }
+        do { if (c) continue; break; } while (c);
+        for (int i = 0; i < n; i++) { while (c) { break; } if (i == 2) continue; { break; } }
+        for (;;) { for (;;) { break; } break; }
+        while (c) { switch (n) { case 1: break; default: continue; } }
+    }
+
+    public int Returns(bool c, int n)
+    {
+        if (c) { return 1; }
+        else if (n > 0) return 2;
+        while (c) { return 3; }
+        do { if (n > 1) return 4; } while (c);
+        for (int i = 0; i < n; i++) { if (i == 3) { return i; } }
+        for (;;) { return 5; }
+    }
+
+    public long Widened(bool c)
+    {
+        if (c) { return 1; }
+        return 2;
+    }
+
+    public void Nothing(bool c)
+    {
+        while (c) { return; }
+        if (c) return;
+    }
+
+    public IEnumerator<int> Counted(int n)
+    {
+        for (int i = 0; i < n; i++)
+        {
+            yield return i;
+        }
+    }
+
+    void Reset()
+    {
+        count = 0;
+    }
+}

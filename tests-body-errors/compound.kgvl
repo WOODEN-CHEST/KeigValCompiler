@@ -6,7 +6,7 @@
  *
  *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-body-errors
  *
- * The whole directory gives 480 errors and 61 warnings. Expected from this
+ * The whole directory gives 597 errors and 73 warnings. Expected from this
  * file, 46 errors:
  *
  *   line 77 EX error 46     += of a constant an unsigned byte cannot hold (CS0031)

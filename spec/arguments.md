@@ -31,6 +31,7 @@ project directory.
 | `checked_arithmetic` | `--checked-arithmetic` |
 | `optimization_level` | `--optimization-level` \| `-O` |
 | `security_level` | `--security-level` \| `-S` |
+| `command_limit` | `--command-limit` |
 
 
 ### `--optimization-level` | `-O`

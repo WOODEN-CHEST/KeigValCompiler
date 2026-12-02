@@ -105,6 +105,7 @@ internal sealed class ExpressionBinder
             UnaryOperatorStatement { Operator: StatementOperator.Negation or StatementOperator.UnaryPlus
                 or StatementOperator.Not or StatementOperator.BitwiseComplement } Unary => BindUnary(Unary),
             InterpolatedStringStatement Interpolated => BindInterpolatedString(Interpolated),
+            CheckedExpressionStatement Checked => BindChecked(Checked),
             NamedFunctionCallStatement Call => _body.Calls.BindCall(_body.Names.BindCalledName(Call), Call),
             _ => new BoundNotYetSupported(syntax)
         };
@@ -136,6 +137,34 @@ internal sealed class ExpressionBinder
     {
         ArgumentNullException.ThrowIfNull(target, nameof(target));
         return Convert(BindValue(syntax), target, syntax);
+    }
+
+    /* The condition of an "if", a loop or "?:", converted implicitly to bool, as C# converts one, KGVL having no
+     * "operator true". As Roslyn has it, "?:" with no type of its own which does not convert to bool is reported as
+     * having none, and a literal true or false given to a bool there, which makes the condition always that, is
+     * warned about, as a comparison was likely meant. */
+    internal BoundExpression BindCondition(Statement syntax)
+    {
+        ArgumentNullException.ThrowIfNull(syntax, nameof(syntax));
+
+        SemanticType Boolean = _body.GetLibraryType(LibraryTypes.Boolean);
+        BoundExpression Value = BindValue(syntax);
+        if (Value.HasErrors || (Value.Type is ErrorType) || (Boolean is ErrorType))
+        {
+            return Value;
+        }
+        if ((Value is BoundConditional { Type: null } Conditional)
+            && !_body.Context.Conversions.ClassifyImplicit(Value, Boolean).DoesExist)
+        {
+            return ReportConditionalWithoutType(Conditional);
+        }
+        if ((Value is BoundAssignment { Value: BoundLiteral Given }) && Boolean.Equals(Value.Type)
+            && (Given.ConstantValue?.Kind == ConstantValueKind.Boolean))
+        {
+            _body.AddWarning(ErrorCreator.ConstantAssignedInCondition.CreateOptions(Given.ConstantValue.Boolean
+                ? KGVL.KEYWORD_TRUE : KGVL.KEYWORD_FALSE), syntax);
+        }
+        return Convert(Value, Boolean, syntax);
     }
 
     /* A parameter's default value, converted to the parameter's type, as C# checks one (§15.6.2, as Roslyn has
@@ -256,7 +285,7 @@ internal sealed class ExpressionBinder
         if (!Implicit.DoesExist)
         {
             ReportConversion(value, target, Implicit, syntax);
-            return new BoundConversion(syntax, value, Implicit, target, false, null);
+            return new BoundConversion(syntax, value, Implicit, target, false, _body.OverflowContext, null);
         }
         if (Implicit.Kind == ConversionKind.Identity)
         {
@@ -268,7 +297,7 @@ internal sealed class ExpressionBinder
         }
 
         ConstantValue? Constant = ConstantFolder.FoldImplicitConversion(value.ConstantValue, Implicit, target);
-        return new BoundConversion(syntax, value, Implicit, target, false, Constant);
+        return new BoundConversion(syntax, value, Implicit, target, false, _body.OverflowContext, Constant);
     }
 
     /* "base" before a '.': the object the member runs on, as its base class, whose members are reached without
@@ -702,11 +731,20 @@ internal sealed class ExpressionBinder
         return new BoundDefault(syntax, Type, GetDefaultConstant(Type));
     }
 
+    /* "checked(value)" or "unchecked(value)": the value, bound in the overflow context the keyword makes, which
+     * covers the operators and conversions written inside it, though not the code of the functions called there.
+     * C# binds it as a value in brackets, so it is what the value is, a variable given a value or passed by
+     * reference included, and a constant when the value is one; but a type or a namespace is reported. */
+    private BoundExpression BindChecked(CheckedExpressionStatement syntax)
+    {
+        BoundExpression Value = _body.BindInOverflowContext(syntax.IsChecked, () => BindExpression(syntax.Value));
+        return (Value is BoundTypeExpression or BoundNameSpaceExpression) ? CheckValue(Value) : Value;
+    }
+
     /* "(T)value", converted as C# casts it: by its implicit conversion when it has one, otherwise by an explicit
      * one, either of which may be user-defined. A cast which no conversion makes is reported as C# reports it,
-     * and so is a constant cast to a numeric type or an enum it does not fit, since a constant out of its target's
-     * range is an error, casts included, there being no "unchecked". A "?:" with no type of its own is given the
-     * type, as C# gives it since version 9, each of its values converted to it implicitly. */
+     * and so is a constant cast to a numeric type or an enum it does not fit (FoldCast). A "?:" with no type of its
+     * own is given the type, as C# gives it since version 9, each of its values converted to it implicitly. */
     private BoundExpression BindCast(CastStatement syntax)
     {
         SemanticType Target = _body.ReadType(syntax.TargetCastType, syntax);
@@ -727,7 +765,8 @@ internal sealed class ExpressionBinder
         {
             BoundExpression Converted = ConvertConditional(Conditional, Target);
             return Converted.HasErrors ? new BoundBadExpression(syntax, Converted)
-                : new BoundConversion(syntax, Converted, Conversion.Identity, Target, true, Converted.ConstantValue);
+                : new BoundConversion(syntax, Converted, Conversion.Identity, Target, true, _body.OverflowContext,
+                    Converted.ConstantValue);
         }
 
         Conversion Implicit = _body.Context.Conversions.ClassifyImplicit(Value, Target);
@@ -737,8 +776,8 @@ internal sealed class ExpressionBinder
         }
         if (Implicit.DoesExist)
         {
-            return new BoundConversion(syntax, Value, Implicit, Target, true, ConstantFolder.FoldImplicitConversion(
-                Value.ConstantValue, Implicit, Target));
+            return new BoundConversion(syntax, Value, Implicit, Target, true, _body.OverflowContext,
+                ConstantFolder.FoldImplicitConversion(Value.ConstantValue, Implicit, Target));
         }
 
         Conversion Explicit = _body.Context.Conversions.ClassifyExplicitOnly(Value, Target);
@@ -747,15 +786,50 @@ internal sealed class ExpressionBinder
             ReportCast(Value, Target, Explicit, syntax);
             return new BoundBadExpression(syntax, Value);
         }
-        ConstantValue? Constant = ConstantFolder.FoldExplicitConversion(Value.ConstantValue, Explicit, Target,
-            out bool IsOutOfRange);
-        if (IsOutOfRange)
+        ConstantValue? Constant = FoldCast(Value, Explicit, Target, syntax, out bool IsOutOfRange);
+        return IsOutOfRange ? new BoundBadExpression(syntax, Value)
+            : new BoundConversion(syntax, Value, Explicit, Target, true, _body.OverflowContext, Constant);
+    }
+
+    /* A value cast by an explicit conversion, worked out when it is a constant, as C# works it out
+     * (ConstantFolder.FoldExplicitConversion), and reported when it does not fit, as C# reports it: as a cast which
+     * "unchecked" would make wrap around, or for a decimal, whose conversions to integers are checked in every
+     * context, as a constant which does not fit. As in Roslyn, a constant put in a Nullable, or given to a
+     * user-defined conversion, is converted in the same way to the value type, or to what the operator takes, and
+     * has to fit it, though the result is no constant (GetConstantPart). */
+    private ConstantValue? FoldCast(BoundExpression value, Conversion conversion, SemanticType target,
+        Statement syntax, out bool isOutOfRange)
+    {
+        (Conversion Folded, SemanticType Converted) = GetConstantPart(value, conversion, target);
+        ConstantValue? Constant = ConstantFolder.FoldExplicitConversion(value.ConstantValue, Folded, Converted,
+            _body.OverflowContext, out isOutOfRange);
+        if (isOutOfRange)
         {
-            _body.AddError(ErrorCreator.ConstantDoesNotFit.CreateOptions(Value.ConstantValue!.ToString(),
-                Target.ToString()), syntax);
-            return new BoundBadExpression(syntax, Value);
+            string Written = value.ConstantValue!.ToString();
+            _body.AddError((value.ConstantValue.Kind == ConstantValueKind.Decimal)
+                ? ErrorCreator.ConstantDoesNotFit.CreateOptions(Written, Converted.ToString())
+                : ErrorCreator.ConstantCastDoesNotFit.CreateOptions(Written, Converted.ToString()), syntax);
         }
-        return new BoundConversion(syntax, Value, Explicit, Target, true, Constant);
+        return ReferenceEquals(Folded, conversion) ? Constant : null;
+    }
+
+    /* The part of a conversion which converts a value as a constant, with the type it converts it to: before a
+     * user-defined conversion's operator, the conversion to what the operator takes, and inside a nullable conversion
+     * of a value other than null, the conversion between the value types; otherwise the whole conversion. */
+    private (Conversion Conversion, SemanticType Target) GetConstantPart(BoundExpression value, Conversion conversion,
+        SemanticType target)
+    {
+        if (conversion.IsUserDefined && (conversion.Before != null) && (conversion.FromType != null))
+        {
+            return GetConstantPart(value, conversion.Before, conversion.FromType);
+        }
+        if ((conversion.Kind == ConversionKind.ExplicitNullable) && (conversion.Underlying != null)
+            && (value.ConstantValue?.Kind != ConstantValueKind.Null)
+            && (_body.Context.Conversions.GetNullableUnderlying(target) is SemanticType Underlying))
+        {
+            return GetConstantPart(value, conversion.Underlying, Underlying);
+        }
+        return (conversion, target);
     }
 
     /* "value is T", a bool which is never a constant. As C# does, it warns when the types alone decide the answer,
@@ -984,7 +1058,7 @@ internal sealed class ExpressionBinder
         }
         BoundExpression Converted = Convert(Operand, Chosen.ParameterTypes[0], syntax.Operand);
         ConstantValue? Constant = ConstantFolder.FoldOperator(Chosen, new[] { Converted.ConstantValue },
-            out ConstantFoldError Error);
+            _body.OverflowContext, out ConstantFoldError Error);
         if (Error != ConstantFoldError.None)
         {
             return RejectConstant(Error, Chosen.ReturnType, syntax, Converted);
@@ -995,7 +1069,7 @@ internal sealed class ExpressionBinder
                 syntax);
         }
         return new BoundUnaryOperator(syntax, syntax.Operator, Converted, Chosen.Source, Chosen.Method,
-            Chosen.IsLifted, Chosen.ReturnType, Constant);
+            Chosen.IsLifted, _body.OverflowContext, Chosen.ReturnType, Constant);
     }
 
     /* "-2147483648" and "-9223372036854775808", as C# reads them, or null for anything else. */
@@ -1076,7 +1150,7 @@ internal sealed class ExpressionBinder
         BoundExpression ConvertedLeft = Convert(Left, Chosen.ParameterTypes[0], syntax.Left);
         BoundExpression ConvertedRight = Convert(Right, Chosen.ParameterTypes[1], syntax.Right);
         ConstantValue? Constant = ConstantFolder.FoldOperator(Chosen, new[] { ConvertedLeft.ConstantValue,
-            ConvertedRight.ConstantValue }, out ConstantFoldError Error);
+            ConvertedRight.ConstantValue }, _body.OverflowContext, out ConstantFoldError Error);
         if (Error != ConstantFoldError.None)
         {
             return RejectConstant(Error, Chosen.ReturnType, syntax, ConvertedLeft, ConvertedRight);
@@ -1085,7 +1159,7 @@ internal sealed class ExpressionBinder
         WarnAboutComparison(syntax, Chosen, Left, Right);
         WarnAboutLiftedNull(syntax, Chosen, ConvertedLeft, ConvertedRight);
         return new BoundBinaryOperator(syntax, syntax.Operator, ConvertedLeft, ConvertedRight, Chosen.Source,
-            Chosen.Method, Chosen.IsLifted, Chosen.ReturnType, Constant);
+            Chosen.Method, Chosen.IsLifted, _body.OverflowContext, Chosen.ReturnType, Constant);
     }
 
     /* "null == null" and "null != null": constants, which C# works out without looking for an operator, two nulls
@@ -1096,7 +1170,7 @@ internal sealed class ExpressionBinder
         SemanticType Object = _body.GetLibraryType(LibraryTypes.Object);
         return new BoundBinaryOperator(syntax, syntax.Operator, Convert(left, Object, syntax.Left),
             Convert(right, Object, syntax.Right), OperatorSource.ReferenceEquality, null, false,
-            _body.GetLibraryType(LibraryTypes.Boolean),
+            _body.OverflowContext, _body.GetLibraryType(LibraryTypes.Boolean),
             ConstantValue.FromBoolean(kind == OverloadableOperator.Equals));
     }
 
@@ -1141,7 +1215,7 @@ internal sealed class ExpressionBinder
                 ? (First && Second) : (First || Second));
         }
         return new BoundBinaryOperator(syntax, syntax.Operator, ConvertedLeft, ConvertedRight,
-            OperatorSource.Logical, null, false, Boolean, Constant);
+            OperatorSource.Logical, null, false, _body.OverflowContext, Boolean, Constant);
     }
 
     /* C#'s warnings about comparisons which can tell nothing, each on its own, as Roslyn gives them: something
@@ -1434,7 +1508,7 @@ internal sealed class ExpressionBinder
         }
         Conversion LeftConversion = _body.Context.Conversions.ClassifyImplicit(Read, Chosen.ParameterTypes[0]);
         return new BoundCompoundAssignment(syntax, Written, Converted, Kind, Chosen.Source, Chosen.Method,
-            Chosen.IsLifted, LeftConversion, ResultConversion, TargetType);
+            Chosen.IsLifted, LeftConversion, ResultConversion, _body.OverflowContext, TargetType);
     }
 
     /* "++" or "--" before or after what can be given a value and read, through the operator C# finds for it:
@@ -1475,15 +1549,16 @@ internal sealed class ExpressionBinder
             return new BoundBadExpression(syntax, Written);
         }
         return new BoundIncrementOperator(syntax, Written, IsIncrement, syntax.IsPrefix, Chosen.Source, Chosen.Method,
-            Chosen.IsLifted, Written.Type!);
+            Chosen.IsLifted, _body.OverflowContext, Written.Type!);
     }
 
-    /* "condition ? whenTrue : whenFalse", the condition converted to bool. Its type is the one of the two values'
-     * types the other value converts to implicitly, as C# picks it (§12.18); with none, it has no type of its own,
-     * and takes the one it is converted to, as C# allows since version 9. A constant when all three are. */
+    /* "condition ? whenTrue : whenFalse", the condition converted to bool as any condition is (BindCondition). Its
+     * type is the one of the two values' types the other value converts to implicitly, as C# picks it (§12.18); with
+     * none, it has no type of its own, and takes the one it is converted to, as C# allows since version 9. A constant
+     * when all three are. */
     private BoundExpression BindConditional(TernaryStatement syntax)
     {
-        BoundExpression Condition = BindConvertedValue(syntax.Condition, _body.GetLibraryType(LibraryTypes.Boolean));
+        BoundExpression Condition = BindCondition(syntax.Condition);
         BoundExpression WhenTrue = BindValue(syntax.IfBody[0]);
         BoundExpression WhenFalse = BindValue(syntax.ElseBody![0]);
         if (Condition.HasErrors || WhenTrue.HasErrors || WhenFalse.HasErrors || (WhenTrue.Type is ErrorType)
@@ -1580,7 +1655,7 @@ internal sealed class ExpressionBinder
         }
         _body.AddError(ErrorCreator.NoImplicitConversion.CreateOptions(DescribeType(value), target.ToString()),
             syntax);
-        return new BoundConversion(syntax, value, Implicit, target, false, null);
+        return new BoundConversion(syntax, value, Implicit, target, false, _body.OverflowContext, null);
     }
 
     /* "throw exception" as a value, where the parser lets one stand: the exception converted to the library's

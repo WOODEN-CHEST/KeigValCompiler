@@ -5,7 +5,7 @@
  *
  *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-body-errors
  *
- * The whole directory gives 480 errors and 61 warnings. Expected from this
+ * The whole directory gives 597 errors and 73 warnings. Expected from this
  * file, 30 errors and 17 warnings:
  *
  *   line 80 EX error 85     long + ulong, which no operator takes; C# finds three, ambiguous (CS0034)
@@ -31,8 +31,8 @@
  *   line 100 EX error 89    a long constant overflowing (CS0220)
  *   line 101 EX warning 8   a warning: an unsigned byte compared with a constant it cannot hold (CS0652)
  *   line 102 EX warning 7   a warning: a parameter compared with itself (CS1718)
- *   line 103 EX error 46    -1 cast to uint (CS0221)
- *   line 104 EX error 46    -5 cast to ulong (CS0221)
+ *   line 103 EX error 134   -1 cast to uint (CS0221)
+ *   line 104 EX error 134   -5 cast to ulong (CS0221)
  *   line 105 EX error 45    -2147483648u, a negated uint, so a long, not int's smallest value (CS0266)
  *   line 106 EX warning 6   a warning: an int != null is always true (CS0472)
  *   line 107 EX error 85    | of an enum value and an int which is not zero (CS0019)

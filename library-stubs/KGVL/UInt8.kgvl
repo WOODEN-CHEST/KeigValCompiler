@@ -4,7 +4,9 @@ namespace KGVL;
  * Unlike C#'s, KGVL's byte is signed, and this, ubyte, is the unsigned one.
  *
  * As in C#, arithmetic on it is done as int: ubyte + ubyte is an int, and only ++ and -- keep
- * the type. Casting a result back keeps its low 8 bits, so it wraps around: (ubyte)300 is 44. */
+ * the type. A value it cannot hold, given back to it by ++, --, a cast or a compound assignment
+ * such as b += 100, keeps its low 8 bits in unchecked code, so it wraps around: (ubyte)300
+ * is 44. In checked code, it throws OverflowException instead. */
 public builtin readonly struct UInt8 : IEquatable<ubyte>, IComparable<ubyte>, IParsable<ubyte>
 {
     // Constants.
@@ -49,8 +51,9 @@ public builtin readonly struct UInt8 : IEquatable<ubyte>, IComparable<ubyte>, IP
 
 
     // Conversions.
-    /* Implicit where no value can be lost, explicit otherwise. An explicit conversion to a smaller
-     * integer type keeps the low bits, so it wraps around, as in C#. */
+    /* Implicit where no value can be lost, explicit otherwise. As in C#, an explicit conversion to an
+     * integer type or char which cannot hold the value keeps the value's low bits in unchecked code,
+     * so it wraps around, and throws OverflowException in checked code. */
     public static builtin explicit operator byte(ubyte value);
     public static builtin implicit operator short(ubyte value);
     public static builtin implicit operator ushort(ubyte value);

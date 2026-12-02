@@ -1,0 +1,214 @@
+/* Body binding error test source file, for "if", loops, "break", "continue" and the conditions and
+ * parts of each. Every error in here is deliberate, and was compared with what C# reports for the same
+ * code, whose code each description gives, where C# has the construct. The directory parses cleanly,
+ * and the point is that each mistake is reported once, where it is, without errors which only follow
+ * from others. Run the directory with:
+ *
+ *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-body-errors
+ *
+ * The whole directory gives 597 errors and 73 warnings. Expected from this
+ * file, 51 errors and 11 warnings:
+ *
+ *   line 96 EX error 44     an int as an if's condition (CS0029)
+ *   line 97 EX error 45     a bool? as a condition, which needs a cast (CS0266)
+ *   line 98 EX error 44     an int given to a field as a condition (CS0029)
+ *   line 99 EX error 47     null as a condition (CS0037)
+ *   line 100 EX error 45    an object as a condition, which needs a cast (CS0266)
+ *   line 101 EX error 44    a string as a condition (CS0029)
+ *   line 102 EX error 45    a class converting to bool only explicitly as a condition (CS0266)
+ *   line 103 EX error 44    a call to a function returning nothing as a condition (CS0029)
+ *   line 104 EX error 29    a type as a condition (CS0119)
+ *   line 105 EX error 28    a name nothing declares as a condition, and nothing more (CS0103)
+ *   line 106 EX error 91    a ?: of an int and null, which has no type, as a condition (CS0173)
+ *   line 107 EX error 91    a ?: of a bool and an int, which has no type, as a condition (CS0173)
+ *   line 108 EX error 91    a ?: of null and default, which has no type, as a condition (CS0173)
+ *   line 109 EX error 44    a ?: of type int as a condition (CS0029)
+ *   line 110 EX error 45    true given to a bool? as a condition, which needs a cast, with no warning (CS0266)
+ *   line 111 EX error 44    an int as an else if's condition (CS0029)
+ *   line 112 EX error 44    an int as a while's condition (CS0029)
+ *   line 113 EX error 45    an object as a do's condition (CS0266)
+ *   line 114 EX error 44    a string as a for's condition (CS0029)
+ *   line 115 EX error 91    a ?: with no type as the condition of a ?: (CS0173)
+ *   line 120 EX warning 15  true given to a bool field as a condition (CS0665)
+ *   line 121 EX warning 15  false given to it (CS0665)
+ *   line 122 EX warning 15  the assignment in brackets (CS0665)
+ *   line 123 EX warning 15  the literal in brackets (CS0665)
+ *   line 124 EX warning 15  true given to a bool property (CS0665)
+ *   line 125 EX warning 15  true given to a static bool field (CS0665)
+ *   line 126 EX warning 15  false given to a field through this (CS0665)
+ *   line 127 EX warning 15  true given to a bool as a while's condition (CS0665)
+ *   line 128 EX warning 15  false given to it as a do's condition (CS0665)
+ *   line 129 EX warning 15  true given to it as a for's condition (CS0665)
+ *   line 130 EX warning 15  true given to it as the condition of a ?: (CS0665)
+ *   line 131 EX error 55    true given to a property with no setter, reported alone (CS0200)
+ *   line 139 ST error 37    break outside every loop (CS0139)
+ *   line 140 ST error 37    continue outside every loop (CS0139)
+ *   line 141 ST error 37    break as an if's body outside every loop (CS0139)
+ *   line 142 ST error 37    continue and break as an if's bodies outside every loop, each reported (CS0139)
+ *   line 142 ST error 37    continue and break as an if's bodies outside every loop, each reported (CS0139)
+ *   line 144 ST error 37    break after a loop (CS0139)
+ *   line 152 ST error 29    a local of a for's body named like the for's local (CS0136)
+ *   line 153 ST error 29    a for's local named like a local the block around it declares after it (CS0136)
+ *   line 156 ST error 29    a for's local named like a local declared before it (CS0136)
+ *   line 157 ST error 29    a for's local named like a parameter (CS0136)
+ *   line 158 ST error 28    two locals of one name in a for's first part (CS0128)
+ *   line 160 EX error 28    a for's local used after the loop (CS0103)
+ *   line 161 ST error 29    a local of an if's body named like a local the block around it declares after it (CS0136)
+ *   line 163 ST error 29    a local of a while's body named like a parameter (CS0136)
+ *   line 164 EX error 28    a local of a do's body used in its condition (CS0103)
+ *   line 165 ST error 29    a for without braces in a for's body, declaring the outer for's local (CS0136)
+ *   line 166 EX error 50    a for's local used in its first part before its declaration (CS0841)
+ *   line 167 ST error 29    a constant of a for's body named like the for's local (CS0136)
+ *   line 172 ST error 30    a for's local named like the function's generic parameter (CS0412)
+ *   line 185 ST error 27    a number as a for's first part (CS0201)
+ *   line 186 ST error 27    a number as a for's last part (CS0201)
+ *   line 187 ST error 27    an addition as a for's first part (CS0201)
+ *   line 188 ST error 27    a field as a for's last part (CS0201)
+ *   line 189 ST error 27    an increment in brackets as a for's last part (CS0201)
+ *   line 190 ST error 32    two locals declared with var in a for's first part (CS0819)
+ *   line 191 ST error 33    a for's local declared with var from null (CS0815)
+ *   line 200 EX error 44    a string returned in an else branch of a function returning int (CS0029)
+ *   line 201 FN error 14    return without a value in a while's body, in a function returning int (CS0126)
+ *   line 207 FN error 15    return with a value in a while's body, in a function returning nothing (CS0127)
+ *   line 212 FN error 15    return with a value in a do's body, in a constructor (CS0127)
+ */
+
+namespace ControlFlowErrors;
+
+public class Explicit
+{
+    public static explicit operator bool(Explicit value) => true;
+}
+
+public class Conditions
+{
+    bool flag;
+    bool? maybe;
+    int number;
+    static bool shared;
+    bool Flag { get; set; }
+    bool ReadOnly { get; }
+
+    void Nothing() { }
+
+    public void Values(bool c, object o, string s, Explicit e)
+    {
+        if (5) { }
+        if (maybe) { }
+        if (number = 5) { }
+        if (null) { }
+        if (o) { }
+        if (s) { }
+        if (e) { }
+        if (Nothing()) { }
+        if (Conditions) { }
+        if (Absent) { }
+        if (c ? 1 : null) { }
+        if (c ? true : 1) { }
+        if (c ? null : default) { }
+        if (c ? 1 : 2) { }
+        if (maybe = true) { }
+        if (c) { } else if (5) { }
+        while (number) { }
+        do { } while (o);
+        for (; s; ) { }
+        int chosen = (c ? 1 : null) ? 2 : 3;
+    }
+
+    public void Assignments(bool c)
+    {
+        if (flag = true) { }
+        if (flag = false) { }
+        if ((flag = true)) { }
+        if (flag = (false)) { }
+        if (Flag = true) { }
+        if (shared = true) { }
+        if (this.flag = false) { }
+        while (flag = true) { }
+        do { } while (flag = false);
+        for (; flag = true; ) { }
+        int chosen = (flag = true) ? 1 : 2;
+        if (ReadOnly = true) { }
+    }
+}
+
+public class Jumps
+{
+    public void Outside(bool c)
+    {
+        break;
+        continue;
+        if (c) break;
+        if (c) { continue; } else { break; }
+        while (c) { }
+        break;
+    }
+}
+
+public class Scopes
+{
+    public void Names(bool c, int p)
+    {
+        for (int i = 0; i < 3; i++) { int i = 1; }
+        for (int j = 0; j < 3; j++) { }
+        int j = 5;
+        int k = 0;
+        for (int k = 0; k < 3; k++) { }
+        for (int p = 0; p < 3; p++) { }
+        for (int m = 0, m = 1; ; ) { break; }
+        for (int n = 0; n < 3; n++) { }
+        n = 5;
+        if (c) { int r = 1; }
+        int r = 2;
+        while (c) { int c = 1; }
+        do { int s = 1; } while (s > 0);
+        for (int t = 0; t < 1; t++) for (int t = 0; ; ) { break; }
+        for (int a = b, b = 0; ; ) { break; }
+        for (int q = 0; q < 3; q++) { const int q = 1; }
+    }
+
+    public void Generic<T>()
+    {
+        for (int T = 0; ; ) { break; }
+    }
+}
+
+public class Parts
+{
+    int field;
+
+    int Get() => 1;
+
+    public void Loops(bool c)
+    {
+        int i = 0;
+        for (5; ; ) { break; }
+        for (; ; 5) { break; }
+        for (i + 1; ; ) { break; }
+        for (; ; field) { break; }
+        for (; ; (i++)) { break; }
+        for (var a = 0, b = 1; ; ) { break; }
+        for (var n = null; ; ) { break; }
+        for (Get(); ; Get()) { break; }
+    }
+}
+
+public class Returns
+{
+    public int Valued(bool c)
+    {
+        if (c) { return 1; } else if (!c) return 2; else { return "text"; }
+        while (c) return;
+        for (;;) { return 3; }
+    }
+
+    public void Nothing(bool c)
+    {
+        while (c) { return 5; }
+    }
+
+    public Returns(bool c)
+    {
+        do { return 1; } while (c);
+    }
+}

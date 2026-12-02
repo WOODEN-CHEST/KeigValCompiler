@@ -20,6 +20,10 @@ internal sealed class BoundCompoundAssignment : BoundExpression
     internal Conversion LeftConversion { get; private init; }
     internal Conversion ResultConversion { get; private init; }
 
+    /* What the operator, and the result's conversion back, do when a result does not fit its type, which it decides
+     * for "+", "-", "*", "/" and "%" on integers and enums, and for a conversion back to a smaller integer type. */
+    internal OverflowContext OverflowContext { get; private init; }
+
     internal override IEnumerable<BoundNode> Children => new BoundNode[] { Target, Value };
 
 
@@ -33,6 +37,7 @@ internal sealed class BoundCompoundAssignment : BoundExpression
         bool isLifted,
         Conversion leftConversion,
         Conversion resultConversion,
+        OverflowContext overflowContext,
         SemanticType type)
         : base(syntax, type ?? throw new ArgumentNullException(nameof(type)), null)
     {
@@ -44,5 +49,6 @@ internal sealed class BoundCompoundAssignment : BoundExpression
         IsLifted = isLifted;
         LeftConversion = leftConversion ?? throw new ArgumentNullException(nameof(leftConversion));
         ResultConversion = resultConversion ?? throw new ArgumentNullException(nameof(resultConversion));
+        OverflowContext = overflowContext;
     }
 }

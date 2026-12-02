@@ -1,0 +1,200 @@
+/* "checked" and "unchecked", as values and as blocks, which the resolution stage has to accept, since C# does. Inside
+ * "unchecked", constants wrap around, keeping their low bits, as C# works them out: "+", "-" and "*", unary "-",
+ * "MinValue / -1", which is MinValue, and "MinValue % -1", which is 0, of int and long, the operators C# gives enums,
+ * and casts between integer, char and enum types, the innermost of "checked" and "unchecked" deciding. Each wrapped
+ * constant but a default value is checked by a constant ubyte which would not fit if it were wrong. Constant fields,
+ * constant locals, enum constants' values and parameters' default values all wrap inside "unchecked". A constant
+ * shift or bitwise operation never overflows. Code which is not constant is accepted in every context, compound
+ * assignments to a smaller type and casts to a Nullable included, its overflow being for the code to throw or wrap
+ * around when it runs. A constant cast to a Nullable, or through a user-defined conversion, is no constant, but it is
+ * converted as one to the value type, or to what the operator takes, so it wraps around inside "unchecked", as in
+ * Roslyn. A value inside "checked" or "unchecked" is what it is without them: a variable given a value, counted up or
+ * passed by "ref" or "out", a property given a value, and a constant. A block inside one keeps its locals to itself,
+ * as any block does. */
+
+namespace Checked;
+
+public enum Bits
+{
+    All = unchecked((int)0xFFFF_FFFF),
+    Wrapped = unchecked(int.MaxValue + 1),
+    Largest = int.MaxValue
+}
+
+public class Constants
+{
+    public const int Wrapped = unchecked(int.MaxValue + 1);
+    public const int Product = unchecked(int.MaxValue * 2);
+    public const int Negated = unchecked(-int.MinValue);
+    public const int Quotient = unchecked(int.MinValue / -1);
+    public const int Remainder = unchecked(int.MinValue % -1);
+    public const long LongQuotient = unchecked(long.MinValue / -1);
+    public const long LongRemainder = unchecked(long.MinValue % -1L);
+    public const uint Below = unchecked(0u - 1u);
+    public const ulong Above = unchecked(ulong.MaxValue + 1);
+    public const ulong Squared = unchecked(ulong.MaxValue * ulong.MaxValue);
+    public const Bits Next = unchecked(Bits.Largest + 1);
+    public const Bits Previous = unchecked(Bits.Wrapped - 1);
+    public const int Distance = unchecked(Bits.Largest - Bits.Wrapped);
+    public const ubyte Ubyte = unchecked((ubyte)300);
+    public const byte Byte = unchecked((byte)200);
+    public const short Short = unchecked((short)40000);
+    public const ushort Ushort = unchecked((ushort)-1);
+    public const uint Uint = unchecked((uint)-1);
+    public const ulong Ulong = unchecked((ulong)-5);
+    public const long Long = unchecked((long)ulong.MaxValue);
+    public const int FromLong = unchecked((int)4294967296L + 1);
+    public const char Char = unchecked((char)-1);
+    public const char CharWrapped = unchecked((char)70000);
+    public const char Letter = unchecked((char)(char.MaxValue + 1));
+    public const Bits Enum = unchecked((Bits)long.MaxValue);
+    public const int Inner = checked(unchecked(int.MaxValue + 1));
+    public const int Outer = unchecked(checked(int.MaxValue - 1) + 2);
+    public const int Plain = checked(2 + 3) * unchecked(4);
+    public const string Text = checked("a" + "b");
+    public const int Shifted = int.MaxValue << 1;
+    public const uint Complement = ~0u;
+
+    public const ubyte CheckWrapped = (Wrapped == int.MinValue) ? 1 : 300;
+    public const ubyte CheckProduct = (Product == -2) ? 1 : 300;
+    public const ubyte CheckNegated = (Negated == int.MinValue) ? 1 : 300;
+    public const ubyte CheckQuotient = (Quotient == int.MinValue) ? 1 : 300;
+    public const ubyte CheckRemainder = (Remainder == 0) ? 1 : 300;
+    public const ubyte CheckLongQuotient = (LongQuotient == long.MinValue) ? 1 : 300;
+    public const ubyte CheckLongRemainder = (LongRemainder == 0) ? 1 : 300;
+    public const ubyte CheckBelow = (Below == uint.MaxValue) ? 1 : 300;
+    public const ubyte CheckAbove = (Above == 0) ? 1 : 300;
+    public const ubyte CheckSquared = (Squared == 1) ? 1 : 300;
+    public const ubyte CheckNext = ((int)Next == int.MinValue) ? 1 : 300;
+    public const ubyte CheckPrevious = (Previous == Bits.Largest) ? 1 : 300;
+    public const ubyte CheckDistance = (Distance == -1) ? 1 : 300;
+    public const ubyte CheckUbyte = (Ubyte == 44) ? 1 : 300;
+    public const ubyte CheckByte = (Byte == -56) ? 1 : 300;
+    public const ubyte CheckShort = (Short == -25536) ? 1 : 300;
+    public const ubyte CheckUshort = (Ushort == 65535) ? 1 : 300;
+    public const ubyte CheckUint = (Uint == 4294967295) ? 1 : 300;
+    public const ubyte CheckUlong = (Ulong == 18446744073709551611) ? 1 : 300;
+    public const ubyte CheckLong = (Long == -1) ? 1 : 300;
+    public const ubyte CheckFromLong = (FromLong == 1) ? 1 : 300;
+    public const ubyte CheckChar = (Char == '￿') ? 1 : 300;
+    public const ubyte CheckCharWrapped = (CharWrapped == (char)4464) ? 1 : 300;
+    public const ubyte CheckLetter = (Letter == '\0') ? 1 : 300;
+    public const ubyte CheckEnum = (Enum == Bits.All) ? 1 : 300;
+    public const ubyte CheckInner = (Inner == int.MinValue) ? 1 : 300;
+    public const ubyte CheckOuter = (Outer == int.MinValue) ? 1 : 300;
+    public const ubyte CheckPlain = (Plain == 20) ? 1 : 300;
+    public const ubyte CheckText = (Text == "ab") ? 1 : 300;
+    public const ubyte CheckShifted = (Shifted == -2) ? 1 : 300;
+    public const ubyte CheckComplement = (Complement == uint.MaxValue) ? 1 : 300;
+    public const ubyte CheckAll = ((int)Bits.All == -1) ? 1 : 300;
+    public const ubyte CheckEnumWrapped = ((int)Bits.Wrapped == int.MinValue) ? 1 : 300;
+}
+
+public class Statements
+{
+    public int Property { get; set; }
+
+    public static int Defaults(int start = unchecked(int.MaxValue + 1), ubyte small = unchecked((ubyte)-1)) => start;
+
+    public static void Pass(ref int target) { }
+
+    public static void Give(out int target)
+    {
+        target = 1;
+    }
+
+    public static void Blocks(int value, long big, ubyte small, char letter, Bits bits, int? maybe)
+    {
+        unchecked
+        {
+            const int Local = int.MaxValue + 1;
+            const ubyte CheckLocal = (Local == int.MinValue) ? 1 : 300;
+            const ubyte Cast = (ubyte)-1;
+            const ubyte CheckCast = (Cast == 255) ? 1 : 300;
+            checked
+            {
+                const int Fitting = int.MaxValue - 1;
+                unchecked
+                {
+                    const long Innermost = long.MaxValue + 1;
+                    const ubyte CheckInnermost = (Innermost == long.MinValue) ? 1 : 300;
+                }
+            }
+        }
+        unchecked { int scoped = 1; }
+        unchecked { int scoped = 2; }
+
+        checked
+        {
+            value++;
+            --value;
+            value += 1;
+            small += 1;
+            small *= 2;
+            small++;
+            letter++;
+            bits++;
+            bits += 1;
+            value = -value;
+            value = value * value / value % value - value;
+            int narrowed = (int)big;
+            ubyte narrowedSmall = (ubyte)value;
+            char narrowedLetter = (char)value;
+            Bits fromInt = (Bits)value;
+            int fromBits = (int)bits;
+            int? lifted = maybe + 1;
+            ubyte? liftedCast = (ubyte?)maybe;
+            int shifted = value << 40;
+            int masked = value & -1;
+        }
+        unchecked
+        {
+            value++;
+            value -= 1;
+            small += 200;
+            small--;
+            value = -value * value;
+            ubyte narrowed = (ubyte)value;
+            ubyte? liftedCast = (ubyte?)300;
+        }
+        int both = checked(value * 2) + unchecked(value * 2);
+        if (checked(value + 1) > 0) checked { value--; } else unchecked { value++; }
+        for (int index = 0; index < checked(value * 2); index++) { }
+    }
+
+    public void Variables(int value)
+    {
+        checked(value) = 1;
+        unchecked(value) += 1;
+        checked(value)++;
+        checked(Property) = 2;
+        unchecked(Property) *= 3;
+        Pass(ref checked(value));
+        Pass(ref unchecked(value));
+        Give(out checked(value));
+        int read = checked(value);
+    }
+}
+
+public struct Meters
+{
+    public static explicit operator Meters(ubyte value) => default;
+}
+
+public struct Feet
+{
+    public static implicit operator Feet(ubyte value) => default;
+}
+
+public class UserDefined
+{
+    public void Run()
+    {
+        Meters cast = unchecked((Meters)300);
+        Meters? lifted = unchecked((Meters?)300);
+        Meters negative = unchecked((Meters)(-1));
+        Feet implicitly = unchecked((Feet)300);
+        Feet fitting = (Feet)200;
+        Meters? fittingLifted = (Meters?)255;
+    }
+}

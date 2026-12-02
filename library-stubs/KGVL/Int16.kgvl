@@ -3,7 +3,9 @@ namespace KGVL;
 /* A 16-bit signed integer, from -32768 to 32767: the type of "short".
  *
  * As in C#, arithmetic on it is done as int: short + short is an int, and only ++ and -- keep
- * the type. Casting a result back keeps its low 16 bits, so it wraps around: (short)40000 is -25536. */
+ * the type. A value it cannot hold, given back to it by ++, --, a cast or a compound assignment
+ * such as s += 1000, keeps its low 16 bits in unchecked code, so it wraps around: (short)40000
+ * is -25536. In checked code, it throws OverflowException instead. */
 public builtin readonly struct Int16 : IEquatable<short>, IComparable<short>, IParsable<short>
 {
     // Constants.
@@ -58,8 +60,9 @@ public builtin readonly struct Int16 : IEquatable<short>, IComparable<short>, IP
 
 
     // Conversions.
-    /* Implicit where no value can be lost, explicit otherwise. An explicit conversion to a smaller
-     * integer type keeps the low bits, so it wraps around, as in C#. */
+    /* Implicit where no value can be lost, explicit otherwise. As in C#, an explicit conversion to an
+     * integer type or char which cannot hold the value keeps the value's low bits in unchecked code,
+     * so it wraps around, and throws OverflowException in checked code. */
     public static builtin explicit operator byte(short value);
     public static builtin explicit operator ubyte(short value);
     public static builtin explicit operator ushort(short value);

@@ -15,7 +15,8 @@ properties and indexers; access modifiers and `static` / `abstract` / `virtual`
 `while` / `do` / `switch` / `try` / `catch` / `finally` / `throw` / `return`;
 throw expressions such as `x ?? throw new E()`, where C# allows them; `is` and
 `as` with a type; `ref` / `out` / `in` / `params`, and default parameter values;
-string interpolation; `nameof` / `typeof`.
+string interpolation; `nameof` / `typeof`; `checked` and `unchecked`, as values,
+`checked(a * b)`, and as blocks, `unchecked { ... }`.
 
 Divergences from C# worth knowing:
 
@@ -130,7 +131,8 @@ Where KGVL differs:
 - A field declaration declares one field: `public int a = 1, b = 2;` does not
   parse. Locals may still be declared several together.
 - The overloadable operators are C#'s without `operator true` and
-  `operator false`, so `&&` and `||` work on `bool` alone.
+  `operator false`, so `&&` and `||` work on `bool` alone, and the condition
+  of an `if`, a loop or `?:` has to convert to `bool` implicitly.
 - A constructor is a member with no return type, named like its type.
 
 Records are C#'s positional records. `record Point(int X, int Y)` has public
@@ -221,12 +223,22 @@ Bodies follow C#, unless this section says otherwise.
   included.
 - **`foreach`** takes C#'s pattern of `GetEnumerator`, `MoveNext` and
   `Current`, with arrays apart.
-- **Constants** are worked out as C# works them out: a constant integer
-  expression which overflows, a constant integer division by zero and a
-  constant conversion which does not fit are errors, unless written inside
-  `unchecked` ([`spec/integers.md`](../spec/integers.md)). Decimal constants are
-  worked out as a datapack computes them, so `1m / 0m` is an infinity and
-  `0m / 0m` NaN, with no error.
+- **`checked` and `unchecked`** are C#'s: each decides whether the integer
+  arithmetic written inside it throws `OverflowException` when a result does
+  not fit, or wraps around, the innermost deciding, and not the code of the
+  functions called there. Outside both, the project's `checked_arithmetic`
+  setting decides for the project's code, and the standard library's code is
+  unchecked ([`spec/integers.md`](../spec/integers.md)).
+- **Constants** are worked out as C# works them out: an integer constant which
+  overflows and a cast of a constant which does not fit are errors, whatever
+  the project's setting, unless written inside `unchecked`, where they wrap
+  around, keeping their low bits. A constant integer division by zero, a
+  constant converted implicitly to a type it does not fit, and a decimal
+  constant cast to an integer type it does not fit are errors everywhere.
+  Unlike C#'s compiler, which folds it to 0, `MinValue % -1` of `int` and
+  `long` overflows outside `unchecked`, as its quotient does, as the C#
+  standard has it. Decimal constants are worked out as a datapack computes
+  them, so `1m / 0m` is an infinity and `0m / 0m` NaN, with no error.
 - **Flow analysis** is C#'s: reading a local before it is surely assigned,
   leaving an `out` parameter unassigned, a path which returns no value and a
   `switch` section falling through are errors, and unreachable code, unused

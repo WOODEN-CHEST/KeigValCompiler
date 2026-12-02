@@ -205,9 +205,29 @@ internal class StatementParser : AbstractParserBase
                 needsTerminator = false;
                 return ParseSwitchStatement();
 
+            case KGVL.KEYWORD_CHECKED:
+            case KGVL.KEYWORD_UNCHECKED:
+                return ParseCheckedBlock(keyword == KGVL.KEYWORD_CHECKED, ref needsTerminator);
+
             default:
                 return null;
         }
+    }
+
+    /* "checked { ... }" or "unchecked { ... }". Followed by anything but a block, the keyword starts a value, as in
+     * "checked(a + b)", which is read as any other value is, so null is given then. */
+    private CheckedBlockStatement? ParseCheckedBlock(bool isChecked, ref bool needsTerminator)
+    {
+        Parser.SkipUntilNonWhitespace(null);
+        if (Parser.GetCharAtDataIndex() != KGVL.OPEN_CURLY_BRACKET)
+        {
+            return null;
+        }
+
+        needsTerminator = false;
+        CheckedBlockStatement Block = new(isChecked);
+        Block.Body.SetFrom(ParseStatementBody());
+        return Block;
     }
 
     /* Value carrying statements. The terminating ';' is left for ParseStatementInternal. */
@@ -490,9 +510,9 @@ internal class StatementParser : AbstractParserBase
         }
         Parser.IncrementDataIndex();
 
-        Statement Assignment = ParseForSection(KGVL.SEMICOLON);
-        Statement? Condition = ParseForSection(KGVL.SEMICOLON);
-        Statement Increment = ParseForSection(KGVL.CLOSE_PARENTHESIS);
+        Statement Assignment = ParseForSection(KGVL.SEMICOLON, true);
+        Statement? Condition = ParseForSection(KGVL.SEMICOLON, false);
+        Statement Increment = ParseForSection(KGVL.CLOSE_PARENTHESIS, false);
 
         if (Condition is EmptyStatement)
         {
@@ -507,17 +527,20 @@ internal class StatementParser : AbstractParserBase
         return TargetStatement;
     }
 
-    /* One of the three parts of a for loop's header. Any of them may be left out entirely. */
-    private Statement ParseForSection(char stopChar)
+    /* One of the three parts of a for loop's header. Any of them may be left out entirely. Only the first may
+     * declare locals; the condition and the last part are values. */
+    private Statement ParseForSection(char stopChar, bool isDeclarationAllowed)
     {
         Parser.SkipUntilNonWhitespace(null);
+        SourceFileOrigin Origin = GetCurrentOrigin();
         if (Parser.GetCharAtDataIndex() == stopChar)
         {
             Parser.IncrementDataIndex();
-            return new EmptyStatement() { Origin = GetCurrentOrigin() };
+            return new EmptyStatement() { Origin = Origin };
         }
 
-        Statement Section = ParseNonKeywordStatement();
+        Statement Section = isDeclarationAllowed ? ParseNonKeywordStatement() : _expressionParser.ParseExpression();
+        Section.Origin = Origin;
 
         Parser.SkipUntilNonWhitespace(null);
         if (Parser.GetCharAtDataIndex() != stopChar)

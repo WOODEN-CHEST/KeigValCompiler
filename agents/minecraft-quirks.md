@@ -70,3 +70,36 @@ where it appears; `"replace": true` drops the entries of earlier packs. A functi
 its first position. If a required function is missing or fails to compile, the whole tag is dropped.
 
 Game rule names are snake_case, like `max_command_sequence_length`; the old camelCase names are not accepted.
+`max_command_sequence_length` takes any value from 0 to 2,147,483,647.
+
+
+## Function calls and returns.
+
+In 26.3, what a function gives its caller is what its `return` gives:
+- `execute store result|success ... run function f` stores what `f` returns. When `f` ends without a `return`,
+  nothing is stored and the target keeps its value. `return fail` stores 0 into both.
+- `return run <command>` ends the function before running the command, whose result becomes the function's. So
+  `return run function g` is a tail call: what `g` returns goes straight to the function's caller. When `g` ends
+  without a `return`, the function fails, which a store takes as 0.
+- `execute if function f` passes when `f` returns a value other than 0. A function ending without a `return` fails,
+  so `unless function f` passes then, as it does for `return 0` and `return fail`.
+- `scoreboard players remove` and `scoreboard players operation` give the target's new value as their result.
+- Calls have no depth limit: only the queue's 10,000,000 entries and the command quota bound them.
+
+Measured on a Paper 26.3 server, each call with a callee returning at once: `function f` 0.28 µs,
+`execute if function f` 0.36 µs, `execute store result score ... run function f` 0.47 µs. A tail call costs about
+0.1 µs more than a plain nested call.
+
+
+## Macros.
+
+A macro function keeps the commands made from its last 8 sets of arguments. A call with another set parses every
+macro line of the function again, about 5.3 µs a line, while a call with a kept set costs about 0.23 µs more than a
+plain call. Names made by macros per recursion depth therefore stay cheap only while the depth stays within 8: at
+depth 100, an objective per depth cost 36 µs a call, while saving the values on an NBT list in storage cost 2.7 µs.
+
+
+## Numbers as text.
+
+`data modify ... set string` of a number tag writes the tag as SNBT text, so an int tag becomes its digits without a
+macro: `-1234` becomes `"-1234"`. Other number tags keep their suffix: a byte `7b` becomes `"7b"`.

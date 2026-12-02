@@ -69,8 +69,9 @@ public builtin readonly struct Char : IEquatable<char>, IComparable<char>, IPars
 
 
     // Conversions.
-    /* Implicit where no value can be lost, explicit otherwise. An explicit conversion to a smaller
-     * integer type keeps the low bits, so it wraps around, as in C#. */
+    /* Implicit where no value can be lost, explicit otherwise. As in C#, an explicit conversion to an
+     * integer type or char which cannot hold the value keeps the value's low bits in unchecked code,
+     * so it wraps around, and throws OverflowException in checked code. */
     public static builtin explicit operator byte(char value);
     public static builtin explicit operator ubyte(char value);
     public static builtin explicit operator short(char value);

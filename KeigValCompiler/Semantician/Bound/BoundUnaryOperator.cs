@@ -17,6 +17,9 @@ internal sealed class BoundUnaryOperator : BoundExpression
     internal PackFunction? Method { get; private init; }
     internal bool IsLifted { get; private init; }
 
+    /* What the operator does when its result does not fit its type, which it decides for "-" on integers. */
+    internal OverflowContext OverflowContext { get; private init; }
+
     internal override IEnumerable<BoundNode> Children => new BoundNode[] { Operand };
 
 
@@ -27,6 +30,7 @@ internal sealed class BoundUnaryOperator : BoundExpression
         OperatorSource source,
         PackFunction? method,
         bool isLifted,
+        OverflowContext overflowContext,
         SemanticType type,
         ConstantValue? constantValue)
         : base(syntax, type ?? throw new ArgumentNullException(nameof(type)), constantValue)
@@ -36,5 +40,6 @@ internal sealed class BoundUnaryOperator : BoundExpression
         Source = source;
         Method = method;
         IsLifted = isLifted;
+        OverflowContext = overflowContext;
     }
 }

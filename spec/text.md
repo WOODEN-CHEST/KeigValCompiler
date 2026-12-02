@@ -65,7 +65,8 @@ no macro is needed: `tellraw @a {storage:"<storage>",nbt:"<path>",interpret:true
 The values in a component made from an interpolated string are as they were when it was made. When the component is
 sent right away, the command may read an `int` or a string where it is: an `int` in a score through a `score` part, and
 an `int` or a string in storage through an `nbt` part. Other values, and every value in a component which is kept, are
-put in as their text.
+put in as their text. An `int` is put in as its text by storing it into an int tag and reading that tag as a string,
+which needs no macro.
 
 
 ## What the game provides.
@@ -82,3 +83,5 @@ In Minecraft 26.3:
   tag shows as its digits, while a string tag shows in quotes.
 * A `score` part shows a score as its digits, unless a number format has been set for the score or its objective,
   which the datapack never does.
+* `data modify ... set string` of a number tag writes the tag as text: an int tag gives its digits, so `-1234` becomes
+  `"-1234"`, while other number tags keep their suffix, a byte `7b` becoming `"7b"`.

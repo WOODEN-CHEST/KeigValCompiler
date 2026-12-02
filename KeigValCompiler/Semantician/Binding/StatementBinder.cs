@@ -10,8 +10,11 @@ namespace KeigValCompiler.Semantician.Binding;
 /* Binds the statements of a body. A block keeps its locals to itself, as in C#: each belongs to the whole block
  * declaring it, so that a name in the block finds it even before its declaration, where using it is an error,
  * and no local can have the name of another of the same block, or of a local or parameter of a block or
- * function around it. Kinds of statement not bound yet become BoundNotYetSupportedStatements, which count as
- * having errors, so that nothing in them is looked at or reported. */
+ * function around it. The body of an "if" or a loop is a block of its own, written in braces or not, as C# gives
+ * each a scope of its own, and the locals the first part of a "for" declares belong to the loop, as to a block
+ * around its body. A "checked" or "unchecked" block is a block bound in the overflow context it makes. Kinds of
+ * statement not bound yet become BoundNotYetSupportedStatements, which count as having errors, so that nothing in
+ * them is looked at or reported. */
 internal sealed class StatementBinder
 {
     // Private fields.
@@ -22,6 +25,10 @@ internal sealed class StatementBinder
 
     /* The constant locals whose values are being bound, which a constant naming itself comes back to. */
     private readonly HashSet<LocalSymbol> _constantsBeingBound = new(ReferenceEqualityComparer.Instance);
+
+    /* The loops whose bodies the statement being bound is in, the innermost on top: what "break" leaves and
+     * "continue" starts the next round of. */
+    private readonly Stack<LoopLabel> _loops = new();
 
 
     // Constructors.
@@ -62,7 +69,7 @@ internal sealed class StatementBinder
         ArgumentNullException.ThrowIfNull(statements, nameof(statements));
 
         BlockScope Scope = _body.PushBlock();
-        DeclareLocals(Scope, statements);
+        DeclareLocals(Scope, statements.OfType<VariableDeclarationStatement>());
         List<BoundStatement> Bound = new();
         foreach (Statement Statement in statements.Where(statement => statement is not EmptyStatement))
         {
@@ -80,21 +87,28 @@ internal sealed class StatementBinder
         {
             VariableDeclarationStatement Declaration => BindLocalDeclarations(Declaration),
             BlockStatement Block => BindBlock(Block, Block.Body),
+            CheckedBlockStatement Checked => _body.BindInOverflowContext(Checked.IsChecked,
+                () => BindBlock(Checked, Checked.Body)),
             ReturnStatement Return when !_body.IsIterator => BindReturn(Return),
-            ReturnStatement or IfStatement or WhileStatement or ForStatement or ForEachStatement or SwitchStatement
-                or TryStatement or ThrowStatement or BreakStatement or ContinueStatement or YieldStatement
-                => new BoundNotYetSupportedStatement(statement),
+            IfStatement If => BindIf(If),
+            WhileStatement { IsPairedWithDoStatement: true } DoWhile => BindDoWhile(DoWhile),
+            WhileStatement While => BindWhile(While),
+            ForStatement For => BindFor(For),
+            BreakStatement or ContinueStatement => BindJump(statement),
+            ReturnStatement or ForEachStatement or SwitchStatement or TryStatement or ThrowStatement
+                or YieldStatement => new BoundNotYetSupportedStatement(statement),
             _ => BindExpressionStatement(statement)
         };
     }
 
-    /* The locals a block declares directly, each made and added to the block when it is entered, so that the
-     * whole block finds them. A local whose name is taken is reported here, at its declaration: by another of the
-     * block, by a local or a parameter around it, or by a generic parameter of the function. */
-    private void DeclareLocals(BlockScope scope, StatementCollection statements)
+    /* The locals declared directly in a block, or in the first part of a "for", each made and added to the block or
+     * the loop when it is entered, so that the whole of it finds them. A local whose name is taken is reported here,
+     * at its declaration: by another of the block or the loop, by a local or a parameter around it, or by a generic
+     * parameter of the function. */
+    private void DeclareLocals(BlockScope scope, IEnumerable<VariableDeclarationStatement> declarations)
     {
         ErrorRepository ErrorCreator = _body.Resolution.ErrorCreator;
-        foreach (VariableDeclarationStatement Declaration in statements.OfType<VariableDeclarationStatement>())
+        foreach (VariableDeclarationStatement Declaration in declarations)
         {
             foreach (VariableAssignment Declared in Declaration.Declarations)
             {
@@ -296,6 +310,88 @@ internal sealed class StatementBinder
         }
         return new BoundReturn(statement, _body.Expressions.BindConvertedValue(statement.ReturnValue,
             _body.ReturnType));
+    }
+
+    /* "if", its condition converted to bool, and each of its bodies a block of its own. */
+    private BoundStatement BindIf(IfStatement statement)
+    {
+        BoundExpression Condition = _body.Expressions.BindCondition(statement.Condition);
+        BoundBlock Body = BindBlock(null, statement.IfBody);
+        BoundBlock? ElseBody = (statement.ElseBody == null) ? null : BindBlock(null, statement.ElseBody);
+        return new BoundIf(statement, Condition, Body, ElseBody);
+    }
+
+    /* "while", its condition converted to bool. */
+    private BoundStatement BindWhile(WhileStatement statement)
+    {
+        BoundExpression Condition = _body.Expressions.BindCondition(statement.Condition);
+        LoopLabel Label = new(statement);
+        return new BoundWhile(statement, Condition, BindLoopBody(statement.Body, Label), Label);
+    }
+
+    /* "do ... while", its condition converted to bool. The condition comes after the body, and sees none of its
+     * locals. */
+    private BoundStatement BindDoWhile(WhileStatement statement)
+    {
+        LoopLabel Label = new(statement);
+        BoundBlock Body = BindLoopBody(statement.Body, Label);
+        return new BoundDoWhile(statement, Body, _body.Expressions.BindCondition(statement.Condition), Label);
+    }
+
+    /* "for", its parts in the order they are written: the first, a declaration of the loop's locals or a value
+     * standing as a statement; the condition, which may be left out, converted to bool; the last, a value standing
+     * as a statement; and the body. The loop's locals are in a scope of their own, around the body's, which every
+     * part sees. */
+    private BoundStatement BindFor(ForStatement statement)
+    {
+        BlockScope Scope = _body.PushBlock();
+        List<BoundStatement> Initializers = new();
+        if (statement.Assignment is VariableDeclarationStatement Declaration)
+        {
+            DeclareLocals(Scope, new[] { Declaration });
+            Initializers.Add(BindLocalDeclarations(Declaration));
+        }
+        else if (statement.Assignment is not EmptyStatement)
+        {
+            Initializers.Add(BindExpressionStatement(statement.Assignment));
+        }
+
+        BoundExpression? Condition = (statement.Condition == null) ? null
+            : _body.Expressions.BindCondition(statement.Condition);
+        List<BoundStatement> Iterators = new();
+        if (statement.Increment is not EmptyStatement)
+        {
+            Iterators.Add(BindExpressionStatement(statement.Increment));
+        }
+
+        LoopLabel Label = new(statement);
+        BoundBlock Body = BindLoopBody(statement.Body, Label);
+        _body.PopScope(Scope);
+        return new BoundFor(statement, Scope.Locals, Initializers, Condition, Iterators, Body, Label);
+    }
+
+    /* A loop's body, a block of its own, in which "break" and "continue" name the loop, unless a loop inside it is
+     * nearer. */
+    private BoundBlock BindLoopBody(StatementCollection body, LoopLabel label)
+    {
+        _loops.Push(label);
+        BoundBlock Bound = BindBlock(null, body);
+        _loops.Pop();
+        return Bound;
+    }
+
+    /* "break", which leaves the innermost loop around it, or "continue", which starts that loop's next round. Outside
+     * every loop, there is none for either to name. */
+    private BoundStatement BindJump(Statement statement)
+    {
+        bool IsBreak = statement is BreakStatement;
+        if (_loops.Count == 0)
+        {
+            _body.AddError(_body.Resolution.ErrorCreator.JumpOutsideLoop.CreateOptions(IsBreak ? KGVL.KEYWORD_BREAK
+                : KGVL.KEYWORD_CONTINUE), statement);
+            return new BoundBadStatement(statement);
+        }
+        return IsBreak ? new BoundBreak(statement, _loops.Peek()) : new BoundContinue(statement, _loops.Peek());
     }
 
     /* A value standing as a statement of its own, which, as in C#, only an assignment, a call, an increment or

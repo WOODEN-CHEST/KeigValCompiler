@@ -2,10 +2,12 @@ namespace KGVL;
 
 /* A 64-bit unsigned integer, from 0 to 18446744073709551615: the type of "ulong".
  *
- * Arithmetic behaves as in C#. +, -, *, ++ and -- wrap around on overflow, so MaxValue + 1 is
- * MinValue. / and % throw DivideByZeroException when dividing by zero.
+ * Arithmetic behaves as in C#. In unchecked code, +, -, *, ++ and -- wrap around on overflow,
+ * keeping the low 64 bits, so MaxValue + 1 is MinValue and MinValue - 1 is MaxValue. In checked
+ * code, they throw OverflowException instead. Checked or not, / and % throw
+ * DivideByZeroException when dividing by zero.
  * There is no unary -, so as in C#, -x is an error.
- * A shift uses only the low 6 bits of its count, so x << 65 is x << 1. */
+ * A shift uses only the low 6 bits of its count, so x << 65 is x << 1, and never overflows. */
 public builtin readonly struct UInt64 : IEquatable<ulong>, IComparable<ulong>, IParsable<ulong>
 {
     // Constants.
@@ -71,8 +73,9 @@ public builtin readonly struct UInt64 : IEquatable<ulong>, IComparable<ulong>, I
 
 
     // Conversions.
-    /* Implicit where no value can be lost, explicit otherwise. An explicit conversion to a smaller
-     * integer type keeps the low bits, so it wraps around, as in C#. Converting to decimal rounds
+    /* Implicit where no value can be lost, explicit otherwise. As in C#, an explicit conversion to an
+     * integer type or char which cannot hold the value keeps the value's low bits in unchecked code,
+     * so it wraps around, and throws OverflowException in checked code. Converting to decimal rounds
      * to its 9 significant digits, which is why that one is explicit too. */
     public static builtin explicit operator byte(ulong value);
     public static builtin explicit operator ubyte(ulong value);
