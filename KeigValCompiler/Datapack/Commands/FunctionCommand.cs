@@ -46,6 +46,13 @@ internal sealed class FunctionCommand : DatapackCommand
 
 
     // Inherited methods.
+    /* The call alone: the word "function" costs nothing of its own. */
+    internal override long? GetMostCost(Func<DatapackFunction, long?> callCost)
+    {
+        ArgumentNullException.ThrowIfNull(callCost, nameof(callCost));
+        return callCost(Function);
+    }
+
     internal override string Write(IDatapackNameResolver names)
     {
         ArgumentNullException.ThrowIfNull(names, nameof(names));

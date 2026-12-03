@@ -7,11 +7,11 @@ namespace KeigValCompiler.Datapack.Text;
 /* Writes a text component as SNBT, as Java 26.3's text component codec reads it: a component of plain text with no
  * style and no parts as its text alone, a string; one which only joins its parts, as "+" makes one, as a list of an
  * empty string and its parts, which the game reads as the first component with the others as its parts; and any
- * other as a compound of its content's keys, its style's, and its parts under "extra". A score part is its score
- * holder and objective, and a storage part the main storage and the NBT path of its place, read as a component, each
- * named by the resolver the command is written with. A colour is its name when it is one of the game's named ones,
- * and '#' with six hexadecimal digits otherwise. Strings are quoted and escaped as the game's own
- * StringTag.quoteAndEscape does it, so that the game reads back the same text. */
+ * other as a compound of its content's keys, its style's, and its parts under "extra". The build's identifier is
+ * plain text, a score part is its score holder and objective, and a storage part the main storage and the NBT path
+ * of its place, read as a component, each named by the resolver the command is written with. A colour is its name
+ * when it is one of the game's named ones, and '#' with six hexadecimal digits otherwise. Strings are quoted and
+ * escaped as the game's own StringTag.quoteAndEscape does it, so that the game reads back the same text. */
 internal sealed class TextComponentWriter
 {
     // Static fields.
@@ -110,6 +110,11 @@ internal sealed class TextComponentWriter
             AppendQuoted(component.Content);
             return;
         }
+        if ((component.Kind == TextContentKind.BuildId) && component.Style.IsEmpty && (component.Parts.Count == 0))
+        {
+            AppendQuoted(_names.GetBuildId());
+            return;
+        }
         if (IsPlain && (component.Content.Length == 0))
         {
             _text.Append(TextSyntax.LIST_START);
@@ -150,6 +155,11 @@ internal sealed class TextComponentWriter
             case TextContentKind.Keybind:
                 AppendKey(TextSyntax.KEY_KEYBIND, ref IsFirst);
                 AppendQuoted(component.Content);
+                break;
+
+            case TextContentKind.BuildId:
+                AppendKey(TextSyntax.KEY_TEXT, ref IsFirst);
+                AppendQuoted(_names.GetBuildId());
                 break;
 
             case TextContentKind.Score:

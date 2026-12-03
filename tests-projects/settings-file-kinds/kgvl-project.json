@@ -1,14 +1,15 @@
 /* Values of the wrong kind in the project's file, a key which is no setting, and a setting given twice: each is
  * reported at its line, and the rest of the file is still read. Every setting a project has to give is right, and
  * still the build stops there, before the code, whose local would be reported otherwise.
- * Expected output, 6 errors:
+ * Expected output, 7 errors:
  *
- *   line 16 PJ error 6     "description" given a number
- *   line 17 PJ error 7     "checked_arithmetic" given a string
- *   line 18 PJ error 8     "optimization_level" given a fraction
- *   line 19 PJ error 8     "security_level" given a string
- *   line 20 PJ error 4     "output_dir", which is no setting
- *   line 21 PJ error 5     "description" given again, after a value of the wrong kind
+ *   line 17 PJ error 6     "description" given a number
+ *   line 18 PJ error 7     "checked_arithmetic" given a string
+ *   line 19 PJ error 8     "optimization_level" given a fraction
+ *   line 20 PJ error 8     "security_level" given a string
+ *   line 21 PJ error 8     "command_limit" given a string
+ *   line 22 PJ error 4     "output_dir", which is no setting
+ *   line 23 PJ error 5     "description" given again, after a value of the wrong kind
  */
 {
     "name": "kinds",
@@ -17,6 +18,7 @@
     "checked_arithmetic": "true",
     "optimization_level": 1.5,
     "security_level": "2",
+    "command_limit": "1000",
     "output_dir": "elsewhere",
     "description": "again"
 }

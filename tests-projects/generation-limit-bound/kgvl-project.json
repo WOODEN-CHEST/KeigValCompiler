@@ -1,0 +1,6 @@
+{
+    // A program with no loop and no recursion, whose bound the command line's smaller limit is below.
+    "name": "bound",
+    "namespace": "bound",
+    "command_limit": 100000
+}

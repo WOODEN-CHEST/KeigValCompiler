@@ -1,3 +1,8 @@
+execute if data storage flow:main {Stopped:"fa26172aaae81946"} run return 0
+data remove storage flow:main Stopped
+data remove storage flow:main StoppedBy
+execute unless data storage flow:main SavedMaxSequenceLength store result storage flow:main SavedMaxSequenceLength int 1 run gamerule max_command_sequence_length
+gamerule max_command_sequence_length 33554432
 scoreboard objectives remove kgvl.flow_0
 scoreboard objectives add kgvl.flow_0 dummy
 scoreboard objectives remove kgvl.flow_1
@@ -250,6 +255,8 @@ scoreboard objectives remove kgvl.flow_20
 scoreboard objectives add kgvl.flow_20 dummy
 scoreboard objectives remove kgvl.flow_21
 scoreboard objectives add kgvl.flow_21 dummy
+scoreboard objectives remove kgvl.flow_22
+scoreboard objectives add kgvl.flow_22 dummy
 scoreboard players set #kgvl kgvl.flow_E 10
 scoreboard players set #kgvl kgvl.flow_F 2
 scoreboard players set #kgvl kgvl.flow_L 7
@@ -259,3 +266,4 @@ scoreboard players set #kgvl kgvl.flow_1w -1
 scoreboard players set #kgvl kgvl.flow_1X 100000
 scoreboard players set #kgvl kgvl.flow_1Z 1000
 data modify storage flow:main Stack set value []
+scoreboard players set #kgvl kgvl.flow_22 0

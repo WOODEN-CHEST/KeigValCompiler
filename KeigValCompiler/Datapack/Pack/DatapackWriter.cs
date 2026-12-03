@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -22,7 +24,14 @@ namespace KeigValCompiler.Datapack.Pack;
  * It names what the commands refer to, as spec/naming.md says, while it writes them: every register is a score of
  * the fake player "#kgvl", in an objective of its own from the objective name provider, the storage is
  * "<namespace>:main", and each generated key of it has a name from the storage key name provider. A register or
- * a key is named when it is first written, and keeps that name. Tables are not written, so none is named. */
+ * a key is named when it is first written, and keeps that name. Tables are not written, so none is named.
+ *
+ * The build's identifier, which the Stopped mark holds, is worked out from the files themselves: every file is
+ * made with each place of the identifier holding BUILD_ID_PLACEHOLDER, and the identifier is the first
+ * BUILD_ID_LENGTH lowercase hexadecimal digits of the SHA-256 of them all, in the ordinal order of their paths in
+ * the datapack's directory, written with '/', each its path in UTF-8, a 0 byte, its length as 8 bytes, least
+ * significant first, and its bytes. The files are then made again with the identifier, and written. So the same
+ * code and compiler give the same identifier, and any change to any file another. */
 internal sealed class DatapackWriter : IDatapackNameResolver
 {
     // Static fields.
@@ -47,6 +56,9 @@ internal sealed class DatapackWriter : IDatapackNameResolver
 
     /* The datapack's name providers, from when it starts being written. */
     private DatapackNames? _names;
+
+    /* The build's identifier, once the files have been hashed. */
+    private string? _buildId;
 
 
     // Constructors.
@@ -76,6 +88,7 @@ internal sealed class DatapackWriter : IDatapackNameResolver
         ArgumentNullException.ThrowIfNull(sourceDirectories, nameof(sourceDirectories));
 
         _names = new(projectNameSpace);
+        _buildId = null;
         foreach (DatapackFunction Function in model.Functions)
         {
             CheckMacroLines(Function);
@@ -88,28 +101,28 @@ internal sealed class DatapackWriter : IDatapackNameResolver
             _functionNames.Add(Function, Name);
         }
 
+        List<(string Path, byte[] Content)>? Files = MakeFiles(model, description, projectNameSpace,
+            compilerVersion);
+        if (Files == null)
+        {
+            return false;
+        }
+        _buildId = ComputeBuildId(Files);
+        Files = MakeFiles(model, description, projectNameSpace, compilerVersion)!;
+
         try
         {
             if (!PrepareDirectory(directory, sourceDirectories))
             {
                 return false;
             }
-            WriteJson(Path.Combine(directory, DatapackSyntax.PACK_META_FILE), writer =>
+            foreach ((string FilePath, byte[] Content) in Files)
             {
-                writer.WriteStartObject(DatapackSyntax.KEY_PACK);
-                writer.WriteString(DatapackSyntax.KEY_DESCRIPTION, description);
-                writer.WriteNumber(DatapackSyntax.KEY_MIN_FORMAT, DatapackSyntax.PACK_FORMAT);
-                writer.WriteNumber(DatapackSyntax.KEY_MAX_FORMAT, DatapackSyntax.PACK_FORMAT);
-                writer.WriteEndObject();
-            });
-            WriteJson(Path.Combine(directory, DatapackSyntax.BUILD_FILE),
-                writer => writer.WriteString(DatapackSyntax.KEY_COMPILER_VERSION, compilerVersion.ToString()));
-            foreach (DatapackFunction Function in model.Functions)
-            {
-                WriteFunction(directory, Function);
+                string FullPath = Path.Combine(directory, FilePath.Replace(DatapackSyntax.PATH_SEPARATOR,
+                    Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(FullPath)!);
+                File.WriteAllBytes(FullPath, Content);
             }
-            WriteTag(directory, DatapackSyntax.LOAD_TAG, model.LoadFunctions);
-            WriteTag(directory, DatapackSyntax.TICK_TAG, model.TickFunctions);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -122,8 +135,8 @@ internal sealed class DatapackWriter : IDatapackNameResolver
 
 
     // Private static methods.
-    /* A file written as one JSON object, which the action fills. */
-    private static void WriteJson(string path, Action<Utf8JsonWriter> writeContent)
+    /* A file of one JSON object, which the action fills. */
+    private static byte[] MakeJson(Action<Utf8JsonWriter> writeContent)
     {
         using MemoryStream Stream = new();
         using (Utf8JsonWriter Writer = new(Stream, _jsonOptions))
@@ -132,20 +145,36 @@ internal sealed class DatapackWriter : IDatapackNameResolver
             writeContent(Writer);
             Writer.WriteEndObject();
         }
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllBytes(path, Stream.ToArray());
+        return Stream.ToArray();
     }
 
-    /* Where in the datapack a definable item of a kind is written, by its identifier: in the directory of its
-     * namespace, then of its kind, at its path, with the kind's extension. */
-    private static string GetItemPath(string directory, string identifier, string kindDirectory, string extension)
+    /* Where in the datapack's directory a definable item of a kind is written, by its identifier, as a path
+     * written with '/': in the directory of its namespace, then of its kind, at its path, with the kind's
+     * extension. */
+    private static string GetItemPath(string identifier, string kindDirectory, string extension)
     {
         int Separator = identifier.IndexOf(DatapackSyntax.IDENTIFIER_SEPARATOR);
         string NameSpace = identifier[..Separator];
-        string ItemPath = identifier[(Separator + 1)..].Replace(DatapackSyntax.PATH_SEPARATOR,
-            Path.DirectorySeparatorChar);
-        return Path.Combine(directory, DatapackSyntax.DATA_DIRECTORY, NameSpace, kindDirectory, ItemPath)
-            + extension;
+        string ItemPath = identifier[(Separator + 1)..];
+        return string.Join(DatapackSyntax.PATH_SEPARATOR, DatapackSyntax.DATA_DIRECTORY, NameSpace, kindDirectory,
+            ItemPath) + extension;
+    }
+
+    /* The build's identifier: the start of the SHA-256 of the files, in the ordinal order of their paths, each its
+     * path, a 0 byte, its length and its bytes. */
+    private static string ComputeBuildId(List<(string Path, byte[] Content)> files)
+    {
+        using IncrementalHash Hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] Length = new byte[sizeof(long)];
+        foreach ((string FilePath, byte[] Content) in files.OrderBy(file => file.Path, StringComparer.Ordinal))
+        {
+            Hash.AppendData(Encoding.UTF8.GetBytes(FilePath));
+            Hash.AppendData(new byte[] { 0 });
+            BinaryPrimitives.WriteInt64LittleEndian(Length, Content.Length);
+            Hash.AppendData(Length);
+            Hash.AppendData(Content);
+        }
+        return Convert.ToHexStringLower(Hash.GetHashAndReset())[..DatapackSyntax.BUILD_ID_LENGTH];
     }
 
     /* A directory's path as the system reaches it, so that two paths which reach one directory are the same: each
@@ -285,32 +314,76 @@ internal sealed class DatapackWriter : IDatapackNameResolver
         return true;
     }
 
-    /* A function's file: each of its commands on a line of its own. */
-    private void WriteFunction(string directory, DatapackFunction function)
+    /* The datapack's files, by their paths in its directory, written with '/', in the order they are written:
+     * pack.mcmeta, kgvl-build.json first, so that a directory written only in part is still known to be the
+     * compiler's, then each function and the tags. Null when the names in a message make it longer than the game
+     * reads, which has been reported. */
+    private List<(string Path, byte[] Content)>? MakeFiles(DatapackModel model,
+        string description,
+        string projectNameSpace,
+        Version compilerVersion)
+    {
+        List<(string Path, byte[] Content)> Files = new()
+        {
+            (DatapackSyntax.PACK_META_FILE, MakeJson(writer =>
+            {
+                writer.WriteStartObject(DatapackSyntax.KEY_PACK);
+                writer.WriteString(DatapackSyntax.KEY_DESCRIPTION, description);
+                writer.WriteNumber(DatapackSyntax.KEY_MIN_FORMAT, DatapackSyntax.PACK_FORMAT);
+                writer.WriteNumber(DatapackSyntax.KEY_MAX_FORMAT, DatapackSyntax.PACK_FORMAT);
+                writer.WriteEndObject();
+            })),
+            (DatapackSyntax.BUILD_FILE, MakeJson(
+                writer => writer.WriteString(DatapackSyntax.KEY_COMPILER_VERSION, compilerVersion.ToString())))
+        };
+        foreach (DatapackFunction Function in model.Functions)
+        {
+            byte[]? Content = MakeFunction(Function, projectNameSpace);
+            if (Content == null)
+            {
+                return null;
+            }
+            Files.Add((GetItemPath(GetFunctionName(Function), DatapackSyntax.FUNCTION_DIRECTORY,
+                DatapackSyntax.FUNCTION_EXTENSION), Content));
+        }
+        AddTag(Files, DatapackSyntax.LOAD_TAG, model.LoadFunctions);
+        AddTag(Files, DatapackSyntax.TICK_TAG, model.TickFunctions);
+        return Files;
+    }
+
+    /* A function's file: each of its commands on a line of its own, in UTF-8. Null when the names in a message
+     * make it longer than the game reads, which is reported. */
+    private byte[]? MakeFunction(DatapackFunction function, string projectNameSpace)
     {
         StringBuilder Text = new();
         foreach (DatapackCommand Command in function.Commands)
         {
-            Text.Append(Command.Write(this)).Append(DatapackSyntax.LINE_SEPARATOR);
+            try
+            {
+                Text.Append(Command.Write(this)).Append(DatapackSyntax.LINE_SEPARATOR);
+            }
+            catch (MessageTooLongException e)
+            {
+                _messages.AddError(_errorCreator.DataPackMessageTooLong.CreateOptions(function.Origin, e.Length,
+                    e.MaxLength, projectNameSpace), CompilerMessageLocation.None, null);
+                return null;
+            }
         }
-        string FilePath = GetItemPath(directory, GetFunctionName(function), DatapackSyntax.FUNCTION_DIRECTORY,
-            DatapackSyntax.FUNCTION_EXTENSION);
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        File.WriteAllText(FilePath, Text.ToString(), new UTF8Encoding(false));
+        return new UTF8Encoding(false).GetBytes(Text.ToString());
     }
 
     /* A function tag of the minecraft namespace, listing functions in the order they run, when it lists any. As
      * it does not replace what other packs list, every pack's functions run. */
-    private void WriteTag(string directory, string tag, List<DatapackFunction> functions)
+    private void AddTag(List<(string Path, byte[] Content)> files, string tag, List<DatapackFunction> functions)
     {
         if (functions.Count == 0)
         {
             return;
         }
         string Identifier = DatapackSyntax.MINECRAFT_NAMESPACE + DatapackSyntax.IDENTIFIER_SEPARATOR + tag;
-        string FilePath = GetItemPath(directory, Identifier, Path.Combine(DatapackSyntax.TAGS_DIRECTORY,
-            DatapackSyntax.FUNCTION_DIRECTORY), DatapackSyntax.JSON_EXTENSION);
-        WriteJson(FilePath, writer =>
+        string FilePath = GetItemPath(Identifier, DatapackSyntax.TAGS_DIRECTORY + DatapackSyntax.PATH_SEPARATOR
+            + DatapackSyntax.FUNCTION_DIRECTORY, DatapackSyntax.JSON_EXTENSION);
+        files.Add((FilePath, MakeJson(writer =>
         {
             writer.WriteStartArray(DatapackSyntax.KEY_VALUES);
             foreach (DatapackFunction Function in functions)
@@ -318,7 +391,7 @@ internal sealed class DatapackWriter : IDatapackNameResolver
                 writer.WriteStringValue(GetFunctionName(Function));
             }
             writer.WriteEndArray();
-        });
+        })));
     }
 
     /* The name providers, which exist only once writing has started. */
@@ -384,4 +457,7 @@ internal sealed class DatapackWriter : IDatapackNameResolver
     }
 
     public string GetStorageRoot(StorageKey root) => GetStorageKey(root);
+
+    /* The placeholder while the files are made to be hashed, and the identifier once they have been. */
+    public string GetBuildId() => _buildId ?? DatapackSyntax.BUILD_ID_PLACEHOLDER;
 }

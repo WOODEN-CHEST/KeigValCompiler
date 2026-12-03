@@ -2143,6 +2143,11 @@ internal class ErrorRepository
         CompilerMessageCategory.Project,
         "The output directory \"{0}\", given by \"{1}\", is not a valid path");
 
+    internal virtual ErrorDefinition ProjectCommandLimitInvalid { get; } = new(27,
+        CompilerMessageCategory.Project,
+        "The setting \"{0}\", given by \"{1}\", is {2}, and has to be from {3} to {4}, as it is the most commands " +
+        "one operation of the datapack may run");
+
     internal virtual ErrorDefinition EntryPointNotFound { get; } = new(16,
         CompilerMessageCategory.Project,
         $"The project's code declares no function named \"{KGVL.ENTRY_POINT_NAME}\", which the datapack runs " +
@@ -2203,6 +2208,12 @@ internal class ErrorRepository
         CompilerMessageCategory.Project,
         "\"{0}\" is reached through more than {1} symbolic links, as a loop of them makes it, so the compiler " +
         "cannot tell whether the datapack's directory holds the code being compiled, and writes no datapack");
+
+    internal virtual ErrorDefinition DataPackMessageTooLong { get; } = new(28,
+        CompilerMessageCategory.Project,
+        "The function made from \"{0}\" sends a message with \"say\" which is {1} characters long once the names " +
+        "in it are written, but the game reads one of at most {2}. The names are made from the project's " +
+        "namespace, \"{3}\", which is too long for it, so choose a shorter one");
 
 
     /* Generation: what the compiler does not turn into commands. */

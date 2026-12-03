@@ -82,6 +82,8 @@ internal sealed class DatapackUses : IDatapackNameResolver
 
     public string GetStorageKey(StorageKey key) => PLACEHOLDER_NAME;
 
+    public string GetBuildId() => DatapackSyntax.BUILD_ID_PLACEHOLDER;
+
     public string GetStorageRoot(StorageKey root)
     {
         ArgumentNullException.ThrowIfNull(root, nameof(root));

@@ -1,4 +1,5 @@
 using System.Text;
+using KeigValCompiler.Datapack.Pack;
 
 namespace KeigValCompiler.Datapack.Commands;
 
@@ -65,6 +66,13 @@ internal sealed class MacroLineCommand : DatapackCommand
 
 
     // Inherited methods.
+    /* Not known: the command is only known when it runs, and may call a function. */
+    internal override long? GetMostCost(Func<DatapackFunction, long?> callCost)
+    {
+        ArgumentNullException.ThrowIfNull(callCost, nameof(callCost));
+        return null;
+    }
+
     internal override string Write(IDatapackNameResolver names)
     {
         ArgumentNullException.ThrowIfNull(names, nameof(names));

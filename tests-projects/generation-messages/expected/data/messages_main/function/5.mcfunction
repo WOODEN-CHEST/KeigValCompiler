@@ -1,20 +1,3 @@
-scoreboard objectives remove kgvl.messages_0
-scoreboard objectives remove kgvl.messages_1
-scoreboard objectives remove kgvl.messages_2
-scoreboard objectives remove kgvl.messages_3
-scoreboard objectives remove kgvl.messages_4
-scoreboard objectives remove kgvl.messages_5
-scoreboard objectives remove kgvl.messages_6
-scoreboard objectives remove kgvl.messages_7
-scoreboard objectives remove kgvl.messages_8
-scoreboard objectives remove kgvl.messages_9
-scoreboard objectives remove kgvl.messages_a
-scoreboard objectives remove kgvl.messages_b
-scoreboard objectives remove kgvl.messages_c
-scoreboard objectives remove kgvl.messages_d
-scoreboard objectives remove kgvl.messages_e
-scoreboard objectives remove kgvl.messages_f
-scoreboard objectives remove kgvl.messages_g
-scoreboard objectives remove kgvl.messages_h
-data remove storage messages:main MessageText
-data remove storage messages:main Stack
+execute if data storage messages:main {Stopped:"452c8d14c460bf93"} run return 0
+function messages_main:1
+scoreboard players set #kgvl kgvl.messages_i 1

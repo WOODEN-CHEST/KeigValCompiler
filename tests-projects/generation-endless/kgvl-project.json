@@ -1,0 +1,6 @@
+{
+    // A program which never ends, run under a command limit of 1,000 commands.
+    "name": "endless",
+    "namespace": "endless",
+    "command_limit": 1000
+}

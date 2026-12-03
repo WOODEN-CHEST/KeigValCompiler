@@ -15,6 +15,7 @@ internal static class ProjectFileSyntax
     public const string KEY_CHECKED_ARITHMETIC = "checked_arithmetic";
     public const string KEY_OPTIMIZATION_LEVEL = "optimization_level";
     public const string KEY_SECURITY_LEVEL = "security_level";
+    public const string KEY_COMMAND_LIMIT = "command_limit";
 
     /* A key's words are joined by this, where a command-line argument's are joined by '-'. */
     public const char KEY_WORD_SEPARATOR = '_';
@@ -30,6 +31,12 @@ internal static class ProjectFileSyntax
     public const int DEFAULT_LEVEL = 1;
     public const int MIN_LEVEL = 0;
     public const int MAX_LEVEL = 2;
+
+    /* The most commands one operation of the datapack may run: at least one, and at most what the game rule
+     * max_command_sequence_length holds. */
+    public const int DEFAULT_COMMAND_LIMIT = 33_554_432;
+    public const int MIN_COMMAND_LIMIT = 1;
+    public const int MAX_COMMAND_LIMIT = int.MaxValue;
 
     /* The characters a namespace of the game is made of: lowercase letters, digits, '_', '-' and '.'. */
     public const string NAMESPACE_EXTRA_CHARACTERS = "_-.";

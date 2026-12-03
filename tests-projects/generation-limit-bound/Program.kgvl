@@ -1,0 +1,44 @@
+/* A program which holds no loop and no call leading back, whose bound, the most Main's function can cost of the
+ * command quota as if every test passed, 53 commands, is over the command limit of 40, which the command line gives
+ * over the file's 100,000: so the load operation handles the limit, setting the game rule
+ * max_command_sequence_length to 40. Its run stays within it, 30 commands with the middle function's own, as Total
+ * of a negative number returns before its sum, which the bound counts for all three calls, so the completion flag is
+ * set to 1 and the end function only restores the rule and removes the objectives. */
+
+using KGVL.Server;
+
+namespace Bound;
+
+public class Program
+{
+    public static void Main()
+    {
+        int first = Total(-1);
+        int second = Total(-2);
+        int third = Total(3);
+        MinecraftServer.SendMessage($"Totals: {first}, {second} and {third}");
+    }
+
+    /* n plus 1 to 12, or 0 for a negative n. */
+    private static int Total(int n)
+    {
+        if (n < 0)
+        {
+            return 0;
+        }
+        int sum = n;
+        sum += 1;
+        sum += 2;
+        sum += 3;
+        sum += 4;
+        sum += 5;
+        sum += 6;
+        sum += 7;
+        sum += 8;
+        sum += 9;
+        sum += 10;
+        sum += 11;
+        sum += 12;
+        return sum;
+    }
+}

@@ -95,4 +95,4 @@ The NBT storage in use use "{project_namespace}:main".
 ## Non-generated names.
 
 In some rarer cases, non-generated names may be used. For example, the main NBT storage's properties used at runtime
-have normal root names, such as `Stack` for the call stack.
+have normal root names, such as `Stack` for the call stack and `MessageText` for the text of values put into messages.

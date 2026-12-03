@@ -1,3 +1,8 @@
+execute if data storage recursion:main {Stopped:"3bfdacd5b4673c7c"} run return 0
+data remove storage recursion:main Stopped
+data remove storage recursion:main StoppedBy
+execute unless data storage recursion:main SavedMaxSequenceLength store result storage recursion:main SavedMaxSequenceLength int 1 run gamerule max_command_sequence_length
+gamerule max_command_sequence_length 33554432
 scoreboard objectives remove kgvl.recursion_0
 scoreboard objectives add kgvl.recursion_0 dummy
 scoreboard objectives remove kgvl.recursion_1
@@ -70,5 +75,8 @@ scoreboard objectives remove kgvl.recursion_y
 scoreboard objectives add kgvl.recursion_y dummy
 scoreboard objectives remove kgvl.recursion_z
 scoreboard objectives add kgvl.recursion_z dummy
+scoreboard objectives remove kgvl.recursion_A
+scoreboard objectives add kgvl.recursion_A dummy
 scoreboard players set #kgvl kgvl.recursion_m 2
 data modify storage recursion:main Stack set value []
+scoreboard players set #kgvl kgvl.recursion_A 0

@@ -1,3 +1,8 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using KeigValCompiler.Datapack;
 using KeigValCompiler.Datapack.Commands;
 using KeigValCompiler.Datapack.NumberProviders;
 using KeigValCompiler.Datapack.Pack;
@@ -9,11 +14,12 @@ namespace KeigValCompilerTest;
 
 /* Checks the datapack model's commands and how they are named: the exact text of every kind of command, written
  * with TestDatapackNames' fixed names, nested commands, places in the storage, SNBT, messages reading scores and the
- * storage, and macro lines included; that the model refuses what the game would not read as meant; the files
- * DatapackWriter writes for a model made here, with the names it gives registers, keys of the storage and
- * functions, an admin function's included; and what DatapackUses lists of that model, and of a message's parts.
- * Every text expected here was read by Java 26.3's own command dispatcher, as the game reads a function's file, with
- * sample values put into each macro line first. */
+ * storage, and macro lines included; that the model refuses what the game would not read as meant; what each costs
+ * of the command quota, and the bound CommandQuotaBound gives a call of a function; the files DatapackWriter writes
+ * for a model made here, with the names it gives registers, keys of the storage and functions, an admin function's
+ * included, and the build's identifier, the start of the SHA-256 of the files the test expects, worked out here; and
+ * what DatapackUses lists of that model, and of a message's parts. Every text expected here was read by Java 26.3's
+ * own command dispatcher, as the game reads a function's file, with sample values put into each macro line first. */
 internal class DatapackCommandTester : ICodeTester
 {
     // Static fields.
@@ -23,6 +29,15 @@ internal class DatapackCommandTester : ICodeTester
     private const string ALL_FILES_PATTERN = "*";
     private const char PATH_SEPARATOR = '/';
     private static readonly Version COMPILER_VERSION = new(1, 0, 0, 0);
+
+    /* What a call of each function costs, as the tests of the commands' costs count it. */
+    private const long FIB_COST = 100;
+    private const long RESTORE_COST = 3;
+
+    /* The build's identifier, as the writer's case writes it in its end function's file. */
+    private const int BUILD_ID_LENGTH = 16;
+    private const string END_FILE = "data/abcd_main/function/4.mcfunction";
+    private static readonly Regex BUILD_ID_PATTERN = new("Stopped:\"([0-9a-f]{16})\"");
 
     private static readonly TestDatapackNames NAMES = new();
 
@@ -36,6 +51,7 @@ internal class DatapackCommandTester : ICodeTester
     private static readonly StorageKey STACK = StorageKey.CreateFixed("Stack");
     private static readonly StorageKey SAVED_LENGTH = StorageKey.CreateFixed("SavedMaxSequenceLength");
     private static readonly StorageKey STOPPED = StorageKey.CreateFixed("Stopped");
+    private static readonly StorageKey STOPPED_BY = StorageKey.CreateFixed("StoppedBy");
     private static readonly StorageKey REGISTERS = StorageKey.CreateFixed("Registers");
     private static readonly StorageKey VALUE = StorageKey.CreateFixed("Value");
     private static readonly StorageKey KEY_A = StorageKey.CreateGenerated("a");
@@ -157,6 +173,26 @@ internal class DatapackCommandTester : ICodeTester
                 new ScoreMatchesClause(ExecuteTest.If, FIB_N, ScoreRange.AtLeast(1))
             }, null),
             "execute store success score #kgvl t if score #kgvl n matches 1..");
+        yield return ("the command limit saved unless it is", new ExecuteCommand(new ExecuteClause[]
+            {
+                new DataConditionClause(ExecuteTest.Unless, new StoragePlace(SAVED_LENGTH)),
+                new StoreStorageClause(StoreKind.Result, new StoragePlace(SAVED_LENGTH), 1)
+            }, new GameruleCommand(CommandSyntax.RULE_MAX_COMMAND_SEQUENCE_LENGTH, null)),
+            "execute unless data storage test:main SavedMaxSequenceLength store result storage test:main "
+            + "SavedMaxSequenceLength int 1 run gamerule max_command_sequence_length");
+        yield return ("a match of the storage's root", new ExecuteCommand(
+            new DataConditionClause(ExecuteTest.If, STOPPED, new NbtBuildId()), new ReturnValueCommand(0)),
+            "execute if data storage test:main {Stopped:\"0123456789abcdef\"} run return 0");
+        yield return ("a match of the root alone", new ExecuteCommand(
+            new DataConditionClause(ExecuteTest.Unless, STOPPED_BY, new NbtString("kill")), null),
+            "execute unless data storage test:main {StoppedBy:\"kill\"}");
+        yield return ("a match of the root by a compound", new ExecuteCommand(
+            new DataConditionClause(ExecuteTest.If, REGISTERS, new NbtCompound((KEY_A, new NbtInt(1)))),
+            new ReturnValueCommand(1)),
+            "execute if data storage test:main {Registers:{a:1}} run return 1");
+        yield return ("a test of a place alone", new ExecuteCommand(
+            new DataConditionClause(ExecuteTest.If, FRAME.Key(KEY_A)), null),
+            "execute if data storage test:main Stack[-1].a");
         yield return ("an execute run by an execute", new ExecuteCommand(
             new ScoreMatchesClause(ExecuteTest.If, FIB_N, ScoreRange.Exactly(0)),
             new ExecuteCommand(new ScoreMatchesClause(ExecuteTest.Unless, FIB_R, ScoreRange.Exactly(0)),
@@ -226,6 +262,9 @@ internal class DatapackCommandTester : ICodeTester
         yield return ("a string set", new DataModifyValueCommand(new StoragePlace(KEY_A), DataModification.Set,
             new NbtString("True")),
             "data modify storage test:main a set value \"True\"");
+        yield return ("the build's identifier set", new DataModifyValueCommand(new StoragePlace(STOPPED),
+            DataModification.Set, new NbtBuildId()),
+            "data modify storage test:main Stopped set value \"0123456789abcdef\"");
         yield return ("a string holding a double quote set", new DataModifyValueCommand(new StoragePlace(KEY_A),
             DataModification.Set, new NbtString("say \"hi\" \\ there")),
             "data modify storage test:main a set value 'say \"hi\" \\\\ there'");
@@ -247,6 +286,19 @@ internal class DatapackCommandTester : ICodeTester
             TextComponentValue.Join(TextComponentValue.PlainText("is "),
                 TextComponentValue.StoredAt(new StoragePlace(KEY_A)))),
             "tellraw @a [\"\",\"is \",{storage:\"test:main\",nbt:\"a\",interpret:true}]");
+        yield return ("the build's identifier to the one running the command", new TellrawCommand(
+            CommandSyntax.SELECTOR_SELF, TextComponentValue.Join(TextComponentValue.PlainText("build "),
+                TextComponentValue.BuildId())),
+            "tellraw @s [\"\",\"build \",\"0123456789abcdef\"]");
+        yield return ("the build's identifier alone", new TellrawCommand(CommandSyntax.SELECTOR_SELF,
+            TextComponentValue.BuildId()),
+            "tellraw @s \"0123456789abcdef\"");
+        yield return ("the build's identifier of a colour", new TellrawCommand(CommandSyntax.SELECTOR_ALL_PLAYERS,
+            TextComponentValue.BuildId() with
+            {
+                Style = TextStyle.None with { Color = new TextColorValue(0xFFAA00) }
+            }),
+            "tellraw @a {text:\"0123456789abcdef\",color:\"gold\"}");
         yield return ("a translation of a score and a place below a root", new TellrawCommand(
             CommandSyntax.SELECTOR_ALL_PLAYERS, TextComponentValue.Translatable("chat.type.text", new[]
             {
@@ -269,6 +321,16 @@ internal class DatapackCommandTester : ICodeTester
             "say kgvl@Abc, 5 @ 6, and @");
         yield return ("a message as long as the game reads", new SayCommand(new string('x', 256)),
             "say " + new string('x', 256));
+        yield return ("a message naming a function", new SayCommand(SayPart.FromText("Run \"function "),
+            SayPart.FromFunction(RESUME), SayPart.FromText("\" to start it again.")),
+            "say Run \"function test_admin:resume\" to start it again.");
+        yield return ("a message ending in a function's name", new SayCommand(SayPart.FromText("Run "),
+            SayPart.FromFunction(FIB)),
+            "say Run test:fib");
+        yield return ("a function's name alone", new SayCommand(SayPart.FromFunction(FIB)), "say test:fib");
+        yield return ("a message as long as the game reads, with a function's name", new SayCommand(
+            SayPart.FromText(new string('x', 248)), SayPart.FromFunction(FIB)),
+            "say " + new string('x', 248) + "test:fib");
         yield return ("a function scheduled", new ScheduleFunctionCommand(FIB, 1),
             "schedule function test:fib 1t append");
         yield return ("an admin function scheduled", new ScheduleFunctionCommand(RESUME, 20),
@@ -289,7 +351,8 @@ internal class DatapackCommandTester : ICodeTester
     }
 
     /* A model of a datapack which uses every kind of name the writer gives, the recursive Fib function of
-     * control_flow.md included, and the files it is written as, by their paths in the datapack. */
+     * control_flow.md included, and the files it is written as, by their paths in the datapack, each place of the
+     * build's identifier holding BUILD_ID_PLACEHOLDER, as the files it is worked out from do. */
     internal static (DatapackModel Model, Dictionary<string, string> Files) CreateWriterCase()
     {
         Register Number = new("Fib.n");
@@ -352,10 +415,15 @@ internal class DatapackCommandTester : ICodeTester
         {
             new DataRemoveCommand(new StoragePlace(Stopped)),
             new ScheduleFunctionCommand(Start, 1),
-            new SayCommand("The datapack starts again.")
+            new SayCommand("The datapack starts again."),
+            new SayCommand(SayPart.FromText("It runs "), SayPart.FromFunction(Start), SayPart.FromText(" first.")),
+            new TellrawCommand(CommandSyntax.SELECTOR_SELF, TextComponentValue.Join(
+                TextComponentValue.PlainText("Build "), TextComponentValue.BuildId()))
         });
         End.Commands.AddRange(new DatapackCommand[]
         {
+            new ExecuteCommand(new DataConditionClause(ExecuteTest.If, Stopped, new NbtBuildId()),
+                new ReturnValueCommand(0)),
             new DataModifyValueCommand(new StoragePlace(Report), DataModification.Set,
                 new NbtCompound((Message, new NbtInt(0)))),
             new ExecuteCommand(new StoreStorageClause(StoreKind.Result, new StoragePlace(Report).Key(Message), 1),
@@ -407,8 +475,12 @@ internal class DatapackCommandTester : ICodeTester
                 "data remove storage abcd:main Stopped",
                 "schedule function abcd_main:0 1t append",
                 "say The datapack starts again.",
+                "say It runs abcd_main:0 first.",
+                $"tellraw @s [\"\",\"Build \",\"{DatapackSyntax.BUILD_ID_PLACEHOLDER}\"]",
                 ""),
             ["data/abcd_main/function/4.mcfunction"] = string.Join("\n",
+                $"execute if data storage abcd:main {{Stopped:\"{DatapackSyntax.BUILD_ID_PLACEHOLDER}\"}} run "
+                    + "return 0",
                 "data modify storage abcd:main 2 set value {1:0}",
                 "execute store result storage abcd:main 2.1 int 1 run scoreboard players get #kgvl kgvl.abcd_1",
                 "function abcd_main:3 with storage abcd:main 2",
@@ -426,12 +498,65 @@ internal class DatapackCommandTester : ICodeTester
     /* Writes a model as the compiler does, into a new directory, which writing creates. */
     internal static bool WriteModel(DatapackModel model, string directory, CompilerMessageCollection messages)
     {
-        return new DatapackWriter(new ErrorRepository(), messages).Write(model, directory, DESCRIPTION,
-            PROJECT_NAMESPACE, COMPILER_VERSION, Array.Empty<string>());
+        return WriteModel(model, directory, DESCRIPTION, messages);
+    }
+
+    /* The files expected, the build's identifier put in for each placeholder: worked out here from the files
+     * holding the placeholder, as the start of the SHA-256 of all of them, in the ordinal order of their paths, each
+     * its path in UTF-8, a 0 byte, the length of its text in UTF-8 as 8 bytes, least significant first, and that
+     * text. */
+    internal static Dictionary<string, string> WithBuildId(Dictionary<string, string> files)
+    {
+        ArgumentNullException.ThrowIfNull(files, nameof(files));
+        using MemoryStream Hashed = new();
+        foreach ((string FilePath, string Text) in files.OrderBy(file => file.Key, StringComparer.Ordinal))
+        {
+            byte[] Content = new UTF8Encoding(false).GetBytes(Text);
+            byte[] Length = new byte[sizeof(long)];
+            BinaryPrimitives.WriteInt64LittleEndian(Length, Content.Length);
+            Hashed.Write(Encoding.UTF8.GetBytes(FilePath));
+            Hashed.WriteByte(0);
+            Hashed.Write(Length);
+            Hashed.Write(Content);
+        }
+        string Identifier = Convert.ToHexStringLower(SHA256.HashData(Hashed.ToArray()))[..BUILD_ID_LENGTH];
+        return files.ToDictionary(file => file.Key,
+            file => file.Value.Replace(DatapackSyntax.BUILD_ID_PLACEHOLDER, Identifier));
     }
 
 
     // Private static methods.
+    private static bool WriteModel(DatapackModel model,
+        string directory,
+        string description,
+        CompilerMessageCollection messages)
+    {
+        return new DatapackWriter(new ErrorRepository(), messages).Write(model, directory, description,
+            PROJECT_NAMESPACE, COMPILER_VERSION, Array.Empty<string>());
+    }
+
+    /* The files a model is written as, with a description, by their paths in the datapack, or null when it was not
+     * written. */
+    private static Dictionary<string, string>? ReadWritten(DatapackModel model, string description)
+    {
+        string OutputDirectory = CreateTemporaryPath();
+        try
+        {
+            CompilerMessageCollection Messages = new();
+            if (!WriteModel(model, OutputDirectory, description, Messages) || Messages.HasErrors)
+            {
+                return null;
+            }
+            return Directory.GetFiles(OutputDirectory, ALL_FILES_PATTERN, SearchOption.AllDirectories)
+                .ToDictionary(path => Path.GetRelativePath(OutputDirectory, path)
+                    .Replace(Path.DirectorySeparatorChar, PATH_SEPARATOR), path => File.ReadAllText(path));
+        }
+        finally
+        {
+            DeleteDirectory(OutputDirectory);
+        }
+    }
+
     /* Checks. */
     private static FailedTestResult? CheckText(string testName, string actual, string expected)
     {
@@ -545,6 +670,19 @@ internal class DatapackCommandTester : ICodeTester
             () => new SayCommand("a\t"));
         yield return CheckRefused<ArgumentException>("a message joining the next line",
             () => new SayCommand("a\\"));
+        yield return CheckRefused<ArgumentException>("a message of no part", () => new SayCommand());
+        yield return CheckRefused<ArgumentException>("a message of empty texts",
+            () => new SayCommand(SayPart.FromText(""), SayPart.FromText("")));
+        yield return CheckRefused<ArgumentException>("a selector across a message's texts",
+            () => new SayCommand(SayPart.FromText("hi @"), SayPart.FromText("a")));
+        yield return CheckRefused<ArgumentException>("an '@' before a function's name, which may start a selector",
+            () => new SayCommand(SayPart.FromText("mail @"), SayPart.FromFunction(Plain)));
+        yield return CheckRefused<ArgumentException>("a message ending in a space after a function's name",
+            () => new SayCommand(SayPart.FromFunction(Plain), SayPart.FromText(" ")));
+        yield return CheckRefused<ArgumentException>("a message's text longer than the game reads",
+            () => new SayCommand(SayPart.FromText(new string('x', 257)), SayPart.FromFunction(Plain)));
+        yield return CheckRefused<MessageTooLongException>("a message made too long by a function's name",
+            () => new SayCommand(SayPart.FromText(new string('x', 249)), SayPart.FromFunction(FIB)).Write(NAMES));
         yield return CheckRefused<ArgumentException>("a macro line with no argument",
             () => new MacroLineCommand(MacroLinePart.FromText("say hi")));
         yield return CheckRefused<ArgumentException>("a macro line starting an argument in its text",
@@ -594,24 +732,13 @@ internal class DatapackCommandTester : ICodeTester
     /* The files the writer writes for the model, by their paths in the datapack, and their text. */
     private static IEnumerable<FailedTestResult?> CheckWriter()
     {
-        (DatapackModel Model, Dictionary<string, string> Expected) = CreateWriterCase();
-        string OutputDirectory = CreateTemporaryPath();
-        Dictionary<string, string> Actual;
-        try
+        (DatapackModel Model, Dictionary<string, string> WithPlaceholder) = CreateWriterCase();
+        Dictionary<string, string> Expected = WithBuildId(WithPlaceholder);
+        Dictionary<string, string>? Actual = ReadWritten(Model, DESCRIPTION);
+        if (Actual == null)
         {
-            CompilerMessageCollection Messages = new();
-            if (!WriteModel(Model, OutputDirectory, Messages) || Messages.HasErrors)
-            {
-                yield return new("the writer's datapack", "was not written");
-                yield break;
-            }
-            Actual = Directory.GetFiles(OutputDirectory, ALL_FILES_PATTERN, SearchOption.AllDirectories)
-                .ToDictionary(path => Path.GetRelativePath(OutputDirectory, path)
-                    .Replace(Path.DirectorySeparatorChar, PATH_SEPARATOR), path => File.ReadAllText(path));
-        }
-        finally
-        {
-            DeleteDirectory(OutputDirectory);
+            yield return new("the writer's datapack", "was not written");
+            yield break;
         }
 
         foreach (string FilePath in Expected.Keys.Union(Actual.Keys).Order(StringComparer.Ordinal))
@@ -628,6 +755,145 @@ internal class DatapackCommandTester : ICodeTester
             {
                 yield return CheckText($"the writer's {FilePath}", ActualText, ExpectedText);
             }
+        }
+    }
+
+    /* The build's identifier: the same for the same files, and another when one file differs, as pack.mcmeta does
+     * with another description. */
+    private static IEnumerable<FailedTestResult?> CheckBuildId()
+    {
+        Dictionary<string, string>? First = ReadWritten(CreateWriterCase().Model, DESCRIPTION);
+        Dictionary<string, string>? Again = ReadWritten(CreateWriterCase().Model, DESCRIPTION);
+        Dictionary<string, string>? Changed = ReadWritten(CreateWriterCase().Model, DESCRIPTION + " changed");
+        if ((First == null) || (Again == null) || (Changed == null))
+        {
+            yield return new("the build's identifier", "a datapack was not written");
+            yield break;
+        }
+        string FirstId = BUILD_ID_PATTERN.Match(First[END_FILE]).Groups[1].Value;
+        string ChangedId = BUILD_ID_PATTERN.Match(Changed[END_FILE]).Groups[1].Value;
+        yield return CheckText("the build's identifier of the same files", BUILD_ID_PATTERN.Match(Again[END_FILE])
+            .Groups[1].Value, FirstId);
+        yield return ((ChangedId.Length == BUILD_ID_LENGTH) && (ChangedId != FirstId)) ? null
+            : new("the build's identifier of another description", $"is {ChangedId}, as the first's {FirstId}");
+    }
+
+    /* What a call of each function of a model costs at most of the command quota, and what each kind of command
+     * costs, every call of FIB counted as FIB_COST and of RESTORE as RESTORE_COST. */
+    private static IEnumerable<FailedTestResult?> CheckCosts()
+    {
+        Register Score = new("n");
+        Func<DatapackFunction, long?> CallCost = function => ReferenceEquals(function, FIB) ? FIB_COST
+            : ReferenceEquals(function, RESTORE) ? RESTORE_COST : null;
+        (string TestName, DatapackCommand Command, long? Expected)[] Commands =
+        {
+            ("a command", new ObjectiveAddCommand(Score), 1),
+            ("a test and what it runs", new ExecuteCommand(
+                new ScoreMatchesClause(ExecuteTest.If, Score, ScoreRange.AtMost(1)),
+                new ReturnRunCommand(new ScoreGetCommand(Score))), 2),
+            ("a test and a call", new ExecuteCommand(
+                new ScoreMatchesClause(ExecuteTest.Unless, Score, ScoreRange.Exactly(0)), new FunctionCommand(FIB)),
+                1 + FIB_COST),
+            ("a call", new FunctionCommand(FIB), FIB_COST),
+            ("a macro function's call", new FunctionCommand(RESTORE, null), RESTORE_COST),
+            ("a return of a value", new ReturnValueCommand(1), 0),
+            ("a return failing", new ReturnFailCommand(), 0),
+            ("a tail call", new ReturnRunCommand(new FunctionCommand(FIB)), FIB_COST),
+            ("a test of a function, then of a score", new ExecuteCommand(new ExecuteClause[]
+            {
+                new FunctionConditionClause(ExecuteTest.If, FIB),
+                new ScoreMatchesClause(ExecuteTest.If, Score, ScoreRange.Exactly(1))
+            }, null), FIB_COST + 1),
+            ("a call's result stored", new ExecuteCommand(new StoreScoreClause(StoreKind.Result, Score),
+                new FunctionCommand(FIB)), 1 + FIB_COST),
+            ("a match of the storage's root which returns", new ExecuteCommand(
+                new DataConditionClause(ExecuteTest.If, STOPPED, new NbtBuildId()), new ReturnValueCommand(0)), 1),
+            ("a test of the storage, a store and a query", new ExecuteCommand(new ExecuteClause[]
+            {
+                new DataConditionClause(ExecuteTest.Unless, new StoragePlace(SAVED_LENGTH)),
+                new StoreStorageClause(StoreKind.Result, new StoragePlace(SAVED_LENGTH), 1)
+            }, new GameruleCommand(CommandSyntax.RULE_MAX_COMMAND_SEQUENCE_LENGTH, null)), 3),
+            ("an execute run by an execute", new ExecuteCommand(
+                new ScoreMatchesClause(ExecuteTest.If, Score, ScoreRange.Exactly(0)),
+                new ExecuteCommand(new ScoreMatchesClause(ExecuteTest.Unless, Score, ScoreRange.Exactly(0)),
+                    new ReturnFailCommand())), 2),
+            ("a message naming a function, which it does not call", new SayCommand(SayPart.FromText("Run "),
+                SayPart.FromFunction(FIB)), 1),
+            ("a function scheduled, which runs later", new ScheduleFunctionCommand(FIB, 1), 1),
+            ("a macro line, whose command is only known when it runs", new MacroLineCommand(
+                MacroLinePart.FromText("say "), MacroLinePart.FromArgument(KEY_A)), null)
+        };
+        foreach ((string TestName, DatapackCommand Command, long? Expected) in Commands)
+        {
+            long? Actual = Command.GetMostCost(CallCost);
+            yield return (Actual == Expected) ? null
+                : new($"the cost of {TestName}", $"is {Actual?.ToString() ?? "unknown"}, not "
+                    + $"{Expected?.ToString() ?? "unknown"}");
+        }
+
+        /* Leaf costs its call and two commands; Twice its call, a call of Leaf and a test of Leaf and of a score;
+         * Top its call, a store and a call of Twice, a call of Leaf and a tail call of Twice. A function calling
+         * itself, one holding a macro line, and those calling them have no bound, and a chain of calls each making
+         * two of the next counts as MAX_COUNTED once over it. */
+        DatapackFunction Leaf = new("leaf");
+        Leaf.Commands.AddRange(new DatapackCommand[]
+        {
+            new ObjectiveAddCommand(Score), new ScoreChangeCommand(ScoreChange.Set, Score, 1),
+            new ReturnValueCommand(0)
+        });
+        DatapackFunction Twice = new("twice");
+        Twice.Commands.AddRange(new DatapackCommand[]
+        {
+            new FunctionCommand(Leaf),
+            new ExecuteCommand(new ExecuteClause[]
+            {
+                new FunctionConditionClause(ExecuteTest.If, Leaf),
+                new ScoreMatchesClause(ExecuteTest.If, Score, ScoreRange.Exactly(1))
+            }, null)
+        });
+        DatapackFunction Top = new("top");
+        Top.Commands.AddRange(new DatapackCommand[]
+        {
+            new ExecuteCommand(new StoreScoreClause(StoreKind.Result, Score), new FunctionCommand(Twice)),
+            new FunctionCommand(Leaf),
+            new ReturnRunCommand(new FunctionCommand(Twice))
+        });
+        DatapackFunction Loop = new("loop");
+        Loop.Commands.AddRange(new DatapackCommand[]
+        {
+            new ScoreChangeCommand(ScoreChange.Add, Score, 1), new FunctionCommand(Loop)
+        });
+        DatapackFunction CallsLoop = new("calls loop");
+        CallsLoop.Commands.Add(new FunctionCommand(Loop));
+        DatapackFunction Macro = new("macro", true);
+        Macro.Commands.Add(new MacroLineCommand(MacroLinePart.FromText("say "), MacroLinePart.FromArgument(KEY_A)));
+        DatapackFunction CallsMacro = new("calls macro");
+        CallsMacro.Commands.Add(new FunctionCommand(Macro, null));
+        DatapackFunction Chain = new("chain 40");
+        for (int Index = 39; Index >= 0; Index--)
+        {
+            DatapackFunction Next = Chain;
+            Chain = new($"chain {Index}");
+            Chain.Commands.AddRange(new[] { new FunctionCommand(Next), new FunctionCommand(Next) });
+        }
+
+        CommandQuotaBound Bound = new();
+        (string TestName, DatapackFunction Function, long? Expected)[] Functions =
+        {
+            ("a function of commands", Leaf, 3),
+            ("a function calling and testing another", Twice, 8),
+            ("a function storing a call's result and calling", Top, 21),
+            ("a function calling itself", Loop, null),
+            ("a function calling one which calls itself", CallsLoop, null),
+            ("a function calling a macro function", CallsMacro, null),
+            ("a chain of calls doubling at each step", Chain, CommandQuotaBound.MAX_COUNTED)
+        };
+        foreach ((string TestName, DatapackFunction Function, long? Expected) in Functions)
+        {
+            long? Actual = Bound.GetMostCost(Function);
+            yield return (Actual == Expected) ? null
+                : new($"the bound of {TestName}", $"is {Actual?.ToString() ?? "none"}, not "
+                    + $"{Expected?.ToString() ?? "none"}");
         }
     }
 
@@ -665,7 +931,9 @@ internal class DatapackCommandTester : ICodeTester
     {
         FailedTestResult?[] Results = CheckCommands()
             .Concat(CheckRefusals())
+            .Concat(CheckCosts())
             .Concat(CheckWriter())
+            .Concat(CheckBuildId())
             .Concat(CheckUses())
             .Concat(CheckMessageUses())
             .ToArray();

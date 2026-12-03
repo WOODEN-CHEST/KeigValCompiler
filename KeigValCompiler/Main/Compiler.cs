@@ -204,7 +204,8 @@ public static class Compiler
     {
         CompilerMessageCollection Messages = new();
         PackFunction? Main = new EntryPointFinder(context, Messages).Find(settings);
-        DatapackModel? Model = (Main == null) ? null : new DatapackGenerator(context, Messages).Generate(Main);
+        DatapackModel? Model = (Main == null) ? null : new DatapackGenerator(context, Messages).Generate(Main,
+            settings);
         bool IsWritten = (Model != null) && new DatapackWriter(context.ErrorCreator, Messages).Write(Model,
             settings.DataPackDirectory, settings.Description, settings.NameSpace, CompilerVersion,
             new[] { settings.ProjectDirectory, libraryDirectory });

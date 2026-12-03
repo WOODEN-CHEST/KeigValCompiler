@@ -71,6 +71,13 @@ internal class CompilerArguments
             + "nothing, to 2, everything it can.");
         AddSetting(ProjectSetting.SecurityLevel, 'S', "level", "How much the datapack checks for values it does "
             + "not expect, from 0, nothing, to 2, everything it can.");
+        AddSetting(ProjectSetting.CommandLimit, null, "count", "The most commands one operation of the datapack, "
+            + $"such as the one running {KGVL.ENTRY_POINT_NAME} when it is loaded, may run, from "
+            + $"{ProjectFileSyntax.MIN_COMMAND_LIMIT} to {ProjectFileSyntax.MAX_COMMAND_LIMIT}, "
+            + $"{ProjectFileSyntax.DEFAULT_COMMAND_LIMIT} if not given. While the operation runs, the datapack sets "
+            + "the game rule max_command_sequence_length to it, unless the compiler can show that the operation "
+            + "stays within both it and the rule's default, and an operation reaching it stops the datapack for "
+            + "good.");
         Repository.Register(Help);
         Repository.Register(Library);
         Repository.Register(ParseOnly);

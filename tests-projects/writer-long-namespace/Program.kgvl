@@ -1,0 +1,17 @@
+/* A program which never ends, so that the load operation handles the command limit. */
+
+using KGVL.Server;
+
+namespace LongNamespace;
+
+public class Program
+{
+    public static void Main()
+    {
+        int count = 0;
+        while (true)
+        {
+            count++;
+        }
+    }
+}

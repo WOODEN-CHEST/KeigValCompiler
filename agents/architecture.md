@@ -213,14 +213,37 @@ After resolution, `Compiler.GenerateDataPack` makes the datapack:
 - `DatapackGenerator` builds a `DatapackModel` with only what the code needs: `Main` and every function of the
   program's it calls, directly or not, from code which can run, each lowered into the intermediate form, given its
   frames, and written as a `DatapackFunction` of its own followed by the functions of its branches and loops, `Main`'s
-  first and the others in the order first called. When the commands use no register and no storage (`DatapackUses`),
-  the load tag runs `Main`'s alone. Otherwise the load tag runs a start function, `Main`'s and an end function, each a
-  top-level execution of its own, and the model holds the start function first and the end function last: the start
-  function removes and adds the objective of every register the commands use, since one a run left behind keeps its
-  scores, sets the registers of the `ConstantPool`, and sets the stack, `Stack`, to an empty list when the commands
-  use it; the end function removes the objectives, the stack and the compound of `MessageTextPlaces` the commands use.
-  What C# runs before a function the datapack runs, initializing the type holding it, is a GN message: its static
-  constructor, and the starting values of its static fields and properties which are not constants.
+  first and the others in the order first called, and then `RuntimeWriter` writes the runtime around them. The load
+  operation handles the command limit, the project's `command_limit`, unless the program is bounded, no function it
+  runs holding a loop or making a call which can lead back into it (`CallGraph`), and its bound, the most a call of
+  `Main`'s function can cost of the command quota as if every test passed (`CommandQuotaBound`), is within both the
+  limit and the game rule's default, 65,536, which the compiler takes as the world's limit. What C# runs before a
+  function the datapack runs, initializing the type holding it, is a GN message: its static constructor, and the
+  starting values of its static fields and properties which are not constants.
+- `RuntimeWriter` writes the runtime of `spec/runtime.md`. Without the limit handled, when the commands use no register
+  and no storage (`DatapackUses`), the load tag runs `Main`'s function alone. Otherwise the load tag runs a start
+  function, `Main`'s and an end function, each a top-level execution of its own, and the model holds the start
+  function first and the end function last: the start function removes and adds the objective of every register the
+  commands use, since one a run left behind keeps its scores, sets the registers of the `ConstantPool`, and sets the
+  stack, `Stack`, to an empty list when the commands use it; the end function removes the objectives, the stack and
+  the compound of `MessageTextPlaces` the commands use. With the limit handled, the load tag runs a start, a middle
+  and an end function, each ending at once while the storage's `Stopped` holds the build's identifier. The start
+  function removes another build's `Stopped` and `StoppedBy`, saves `max_command_sequence_length` in
+  `SavedMaxSequenceLength` unless a run which did not end saved it already, sets the rule to the limit, which the
+  functions after it run with, prepares as above, the objective of the completion flag, a register of its own, among
+  the others, and sets the flag to 0 last. The middle function calls `Main`'s and sets the flag to 1. The end function
+  first restores the rule, by a macro function reading `SavedMaxSequenceLength`, which fails, changing nothing, when
+  nothing is saved, and removes that, so that the fewest of its commands run before it under the project's limit;
+  then, when the flag is still 0, which a run stopped by the limit leaves it, it says the uncaught exception
+  `CommandSequenceLengthLimitReached`, naming the admin function `resume`, and sets `Stopped` to the build's
+  identifier and `StoppedBy` to the exception; last it runs the cleanup, which removes every objective and every root
+  of the storage the program uses, the mark kept. After the program's functions the model holds the middle function,
+  the end function, the crash, the cleanup, the restoring macro function and the halt (`schedule clear` of the load
+  tag's three functions, the rule restored, then the cleanup), and then the admin functions: `status` answers the
+  operator with `tellraw @s` and returns 2 when stopped and 0 otherwise, `resume` removes the mark and schedules the
+  load tag's three functions for the next tick in their order, `stop` and `kill` run the halt and leave the mark,
+  `StoppedBy` naming them, and `uninstall` runs the halt and removes the mark. All but `status` `say` what they did,
+  naming the datapack by its namespace.
 - The intermediate form, `Generation/Lowered/`, is a tree over registers which keeps the code's control flow, every
   read and write of a register named in it: each `LoweredStatement` names the registers it reads and those it gives a
   value, and a statement holding blocks names only what it does itself. A `LoweredFunction` holds its `PackFunction`,
@@ -357,13 +380,21 @@ After resolution, `Compiler.GenerateDataPack` makes the datapack:
   40 on one path is taken for a loop, PJ 26). It names what the commands refer to as it writes them: each register a
   score of the fake player `#kgvl` in an objective of its own, the storage `<namespace>:main`, and each generated key
   of it a base-62 name, each keeping the name it is first given. It names no table, as it writes no number provider
-  files.
+  files. The build's identifier, which `Stopped` holds, is worked out from the files: they are made in memory with
+  `DatapackSyntax.BUILD_ID_PLACEHOLDER` in each place of it, the identifier is the first 16 lowercase hexadecimal
+  digits of the SHA-256 over all of them, in the ordinal order of their paths written with `/`, each its path in
+  UTF-8, a 0 byte, its length as 8 bytes, least significant first, and its bytes, and the files are then made again
+  with it and written. So the same code and compiler give the same identifier, and any change to a file another. A
+  `say` message which the names written into it make longer than the game reads is PJ 28, and nothing is written.
 
-The model is not text: a `DatapackCommand` writes itself, naming what it refers to through an
-`IDatapackNameResolver`, only when the datapack is written, so that the model can be changed before then. The
+The model is not text: a `DatapackCommand` writes itself, naming what it refers to and the build's identifier through
+an `IDatapackNameResolver`, only when the datapack is written, so that the model can be changed before then. The
 resolver extends `IProviderNameResolver`, so that commands and the providers in them are named by one writer.
 `DatapackUses` lists what a model's commands use, every register and every root of the main storage, each once, by
-writing them through a resolver of its own which records what it is asked to name.
+writing them through a resolver of its own which records what it is asked to name. Each command also says the most it
+costs of the command quota as 26.3 counts it (`GetMostCost`), a call what its function costs and a macro line nothing
+known, and `CommandQuotaBound` adds them up into the most a call of a function can cost, none for a function which
+leads back into itself.
 
 
 ## Datapack pieces (`Datapack/`)
@@ -371,18 +402,20 @@ writing them through a resolver of its own which records what it is asked to nam
 - `Pack/`, `Naming/`: the model of a datapack, and the name providers. A `DatapackFunction` is plain or a macro
   function, which every call gives its arguments and which alone may hold macro lines.
 - `Commands/`: a class for each command, writing one line as 26.3's grammar reads it, the game's words in
-  `CommandSyntax`: scoreboard objectives and scores, `execute` with its clauses and the command it runs, which is a
-  model of its own, `return`, `function`, `data`, `gamerule`, `say`, `schedule`, macro lines, `tellraw` and `title`.
-  Each refuses what the game would not read as meant, such as adding a negative number, an `execute` ending with a
-  store, or text which a function's file would not keep as written.
+  `CommandSyntax`: scoreboard objectives and scores, `execute` with its clauses, tests of scores, of functions and of
+  the main storage, a place of it or a match of its root (`DataConditionClause`), and stores, and the command it runs,
+  which is a model of its own, `return`, `function`, `data`, `gamerule`, `say`, whose message may name functions,
+  `schedule`, macro lines, `tellraw` and `title`. Each refuses what the game would not read as meant, such as adding a
+  negative number, an `execute` ending with a store, or text which a function's file would not keep as written.
 - `Storage/`: places in the main storage (`StoragePlace`, an NBT path from a key at its root), its keys (`StorageKey`,
-  fixed, such as `Stack`, or generated), and NBT values known when compiling, compounds, lists, ints and strings,
-  written as SNBT.
+  fixed, such as `Stack`, or generated), and NBT values known when compiling, compounds, lists, ints and strings, and
+  the build's identifier (`NbtBuildId`), written as SNBT.
 - `Text/`: text components known when compiling but for their parts read when the command sending them runs, a score
   part showing a register's score as its digits and a storage part showing the tag at a place of the main storage read
-  as a component (`interpret:true`); colours; and `TextComponentWriter`, which writes a component as the SNBT the
-  game's codec reads, naming what its run-time parts read through the command's `IDatapackNameResolver`, quoting and
-  escaping strings as the game's own `StringTag.quoteAndEscape` does. `TextSyntax` holds the game's side of it, its
+  as a component (`interpret:true`), and a part showing the build's identifier, which the resolver gives; colours;
+  and `TextComponentWriter`, which writes a component as the SNBT the game's codec reads, naming what its run-time
+  parts read through the command's `IDatapackNameResolver`, quoting and escaping strings as the game's own
+  `StringTag.quoteAndEscape` does. `TextSyntax` holds the game's side of it, its
   colours' names included. Which of the library's `TextColor` properties is which colour is for `TextBindings` to say,
   so nothing here knows the library's members.
 - `NumberProviders/`: a model of 26.3's number providers and predicates. It evaluates them with the game's exact

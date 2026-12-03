@@ -94,6 +94,7 @@ internal sealed class ProjectSettingsReader
         string? OutputDirectory = ReadOutputDirectory(projectDirectory, Values);
         int OptimizationLevel = ReadLevel(ProjectSetting.OptimizationLevel, Values);
         int SecurityLevel = ReadLevel(ProjectSetting.SecurityLevel, Values);
+        int CommandLimit = ReadCommandLimit(Values);
         if (_messages.ErrorCount > ErrorCount)
         {
             return null;
@@ -114,7 +115,8 @@ internal sealed class ProjectSettingsReader
             IsCheckedArithmetic = Values.TryGetValue(ProjectSetting.CheckedArithmetic,
                 out ProjectSettingValue? Checked) && (bool)Checked.Value,
             OptimizationLevel = OptimizationLevel,
-            SecurityLevel = SecurityLevel
+            SecurityLevel = SecurityLevel,
+            CommandLimit = CommandLimit
         };
     }
 
@@ -421,6 +423,26 @@ internal sealed class ProjectSettingsReader
             return ProjectFileSyntax.DEFAULT_LEVEL;
         }
         return (int)Level;
+    }
+
+    /* The most commands one operation of the datapack may run, from 1 to the most the game rule holds,
+     * 33,554,432 when not given. A whole number out of that range, however big, is reported as one. */
+    private int ReadCommandLimit(Dictionary<ProjectSetting, ProjectSettingValue> values)
+    {
+        if (!values.TryGetValue(ProjectSetting.CommandLimit, out ProjectSettingValue? Value))
+        {
+            return ProjectFileSyntax.DEFAULT_COMMAND_LIMIT;
+        }
+
+        BigInteger Limit = (BigInteger)Value.Value;
+        if ((Limit < ProjectFileSyntax.MIN_COMMAND_LIMIT) || (Limit > ProjectFileSyntax.MAX_COMMAND_LIMIT))
+        {
+            Report(_errorCreator.ProjectCommandLimitInvalid.CreateOptions(ProjectSetting.CommandLimit.Key,
+                DescribeSource(Value), Limit, ProjectFileSyntax.MIN_COMMAND_LIMIT,
+                ProjectFileSyntax.MAX_COMMAND_LIMIT), Value);
+            return ProjectFileSyntax.DEFAULT_COMMAND_LIMIT;
+        }
+        return (int)Limit;
     }
 
     /* A mistake in a value, reported where it was given: at its line in the file, or with no place for the

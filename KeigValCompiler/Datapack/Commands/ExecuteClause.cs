@@ -1,3 +1,5 @@
+using KeigValCompiler.Datapack.Pack;
+
 namespace KeigValCompiler.Datapack.Commands;
 
 /* A clause of an "execute" command, before what it runs: a condition, which stops the command when its test
@@ -12,6 +14,15 @@ internal abstract class ExecuteClause
 
     // Internal methods.
     internal abstract string Write(IDatapackNameResolver names);
+
+    /* What the clause costs of the command quota when it is reached, as Java 26.3 counts it: 1, even when its test
+     * fails, unless a kind of clause says otherwise. A call costs what callCost gives for the function it calls.
+     * Null when what it costs cannot be known when compiling. */
+    internal virtual long? GetMostCost(Func<DatapackFunction, long?> callCost)
+    {
+        ArgumentNullException.ThrowIfNull(callCost, nameof(callCost));
+        return 1;
+    }
 
 
     // Protected static methods.

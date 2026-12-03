@@ -22,6 +22,9 @@ internal sealed class ProjectSettings
     internal required int OptimizationLevel { get; init; }
     internal required int SecurityLevel { get; init; }
 
+    /* The most commands one operation of the datapack may run. */
+    internal required int CommandLimit { get; init; }
+
     /* The directory the datapack is written into: one of its own, named after the project, in the output
      * directory. */
     internal string DataPackDirectory => Path.Combine(OutputDirectory, Name);

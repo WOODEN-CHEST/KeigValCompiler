@@ -22,12 +22,14 @@ internal sealed class ProjectSetting
         ProjectSettingKind.Integer, false);
     internal static ProjectSetting SecurityLevel { get; } = new(ProjectFileSyntax.KEY_SECURITY_LEVEL,
         ProjectSettingKind.Integer, false);
+    internal static ProjectSetting CommandLimit { get; } = new(ProjectFileSyntax.KEY_COMMAND_LIMIT,
+        ProjectSettingKind.Integer, false);
 
     /* Every setting, in the order the project file's description lists them. */
     internal static IReadOnlyList<ProjectSetting> All { get; } = new ProjectSetting[]
     {
         Name, Description, Version, NameSpace, OutputDirectory, MainClass, CheckedArithmetic, OptimizationLevel,
-        SecurityLevel
+        SecurityLevel, CommandLimit
     };
 
 

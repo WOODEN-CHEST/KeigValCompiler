@@ -23,4 +23,8 @@ internal interface IDatapackNameResolver : IProviderNameResolver
     /* The name of a key at the root of the main storage, where a place's path starts. It is the name GetStorageKey
      * gives, asked for apart so that a resolver can tell which roots a datapack uses. */
     string GetStorageRoot(StorageKey root);
+
+    /* The identifier of the datapack's build, which the "Stopped" mark holds: the same for the same files written,
+     * and another for any change to any of them, as spec/exceptions.md describes it. */
+    string GetBuildId();
 }

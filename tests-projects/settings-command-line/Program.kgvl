@@ -1,7 +1,7 @@
 /* Settings given on the command line, by the arguments in arguments.txt, to a project with no file. Each mistake
  * is reported with no place, naming the argument which gave the value, and so is the namespace, which no argument
  * gives. The build stops there, so the local is not reported.
- * Expected output, 7 errors:
+ * Expected output, 8 errors:
  *
  *   PJ error 11    "--name" gives a name which cannot name a directory
  *   PJ error 10    the namespace is not given, and there is no file to give it
@@ -10,6 +10,7 @@
  *   PJ error 14    "-O" gives a whole number far out of range
  *   PJ error 8     "-S" gives a fraction
  *   PJ error 15    "--output-directory=" gives an empty directory
+ *   PJ error 27    "--command-limit" gives one more than the most the game rule holds
  */
 
 using KGVL.Server;

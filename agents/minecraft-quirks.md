@@ -54,14 +54,15 @@ While any objective is displayed, a reset that leaves a holder with no scores se
 
 ## Command quota and function tags.
 
-In 26.3, every top-level execution starts with `max_command_sequence_length` (65,536 by default) of quota: a command
-typed in chat or the console, each function in the `#minecraft:tick` and `#minecraft:load` tags, and each scheduled
-function. Each command costs 1 and each condition or store of an `execute` 1 more, so
-`execute store result score ... run compute ...` costs 2, and a condition which fails still costs its 1. `function`
-and `return` cost nothing themselves: each call of a function costs 1, `return run <command>` costs what its command
-does, and `return <n>` nothing. So `function f` costs 1 and then what `f` runs. When the quota runs out, the rest of
-the execution is skipped and only the server log says so ("Command execution stopped due to limit"). The queue also
-holds at most 10,000,000 entries, which no game rule changes.
+In 26.3, every top-level execution starts with `max_command_sequence_length` (65,536 by default) of quota, at least
+1: a command typed in chat or the console, each function in the `#minecraft:tick` and `#minecraft:load` tags, and
+each scheduled function, whose own call costs 1 of it. Each command costs 1 and each condition or store of an `execute`
+1 more, so `execute store result score ... run compute ...` costs 2, and a condition which fails still costs its 1.
+`function` and `return` cost nothing themselves: each call of a function costs 1, `return run <command>` costs what
+its command does, and `return <n>` nothing. So `function f` costs 1 and then what `f` runs. When the quota runs out,
+the rest of the execution is skipped and only the server log says so ("Command execution stopped due to limit"); the
+tag's next function still runs, with a quota of its own. The queue also holds at most 10,000,000 entries, which no
+game rule changes.
 
 This rule and `max_command_forks` are read only when a top-level execution starts, so a change applies from the next
 one. A function listed first in the tick or load tag can therefore raise the limit for the functions after it, and
@@ -73,7 +74,27 @@ where it appears; `"replace": true` drops the entries of earlier packs. A functi
 its first position. If a required function is missing or fails to compile, the whole tag is dropped.
 
 Game rule names are snake_case, like `max_command_sequence_length`; the old camelCase names are not accepted.
-`max_command_sequence_length` takes any value from 0 to 2,147,483,647.
+`max_command_sequence_length` takes any value from 0 to 2,147,483,647. `gamerule <rule>` alone gives the rule's value
+as its result, so `execute store result storage ... int 1 run gamerule max_command_sequence_length` saves it, and
+setting a rule to the value it holds fails ("Game rule ... is already set to ...").
+
+
+## Failing commands and what operators see.
+
+In 26.3, a command which fails in a function, as `data remove` of a missing tag or `schedule clear` of nothing
+scheduled does, ends only itself, and the function goes on. The functions of a tag and scheduled functions run with
+the server's source, its output suppressed, and `/function` runs a function's commands with output suppressed too, so
+an operator sees none of their failures, only `Function ... returned <n>` when it returns a value. `say` still reaches
+every player and the server's log, from a function of a tag as `[Server] <message>`. `tellraw @s` reaches the player
+running the function, and fails when the console runs it.
+
+
+## Schedules.
+
+In 26.3, `schedule function <f> <n>t append` keeps the runs of `f` already scheduled, but the queue holds one run of a
+name per tick, so scheduling `f` again for the same tick changes nothing. A tick's functions run in the order they
+were scheduled, each a top-level execution of its own with the server's source. `schedule clear <f>` removes every run
+of `f`, and fails when there is none.
 
 
 ## Function calls and returns.
@@ -101,6 +122,10 @@ Measured on a Paper 26.3 server, each call with a callee returning at once: `fun
 
 ## Macros.
 
+A macro argument which is an int tag is put into the line as its digits, as SNBT writes an int, and a string tag as its
+text. When an argument is missing, the call fails without running the function, which in a function is one failed
+command. `function <f> with storage <namespace>:main` gives the whole storage as the arguments.
+
 A macro function keeps the commands made from its last 8 sets of arguments. A call with another set parses every
 macro line of the function again, about 5.3 µs a line, while a call with a kept set costs about 0.23 µs more than a
 plain call. Names made by macros per recursion depth therefore stay cheap only while the depth stays within 8: at
@@ -111,6 +136,15 @@ depth 100, an objective per depth cost 36 µs a call, while saving the values on
 
 `data modify storage ... append`, `prepend` and `insert` make the list at their path when there is none, so
 `append` to a missing `Stack` starts it.
+
+
+## Testing storage.
+
+`execute if data storage <id> <path>` passes when the path holds a tag. A path which starts with a compound,
+`{<key>:<value>}`, matches the storage's root when the root holds each entry: a compound holding at least the entries
+given, a list at least the elements, and any other tag equal. So
+`execute if data storage <namespace>:main {Stopped:"<id>"}` tests the value of one key at the root. An `execute` may
+end with either test.
 
 
 ## Numbers as text.

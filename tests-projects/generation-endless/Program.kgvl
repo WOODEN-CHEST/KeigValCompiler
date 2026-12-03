@@ -1,0 +1,26 @@
+/* A program which never ends: Main sends a message, then counts in a loop which nothing leaves, so the load
+ * operation handles the command limit, 1,000 by the project's file. The start function ends at once when Stopped
+ * holds the build's identifier, removes another build's mark, saves the game rule max_command_sequence_length unless
+ * it is saved already, sets it to 1,000, which the middle and end functions run with, prepares the objectives, the
+ * completion flag's among them, and sets the flag to 0. The middle function runs Main, which the limit stops, so the
+ * flag stays 0, and the end function restores the rule through a macro function, then says the uncaught exception,
+ * which names the admin function resume, marks the datapack stopped for good, Stopped holding the build's identifier
+ * and StoppedBy the exception, and removes the objectives, but leaves the mark. The admin module holds status,
+ * resume, stop, kill and uninstall. */
+
+using KGVL.Server;
+
+namespace Endless;
+
+public class Program
+{
+    public static void Main()
+    {
+        MinecraftServer.SendMessage("Counting until the command limit stops it.");
+        int count = 0;
+        while (true)
+        {
+            count++;
+        }
+    }
+}

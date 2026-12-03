@@ -1,4 +1,5 @@
 using System.Globalization;
+using KeigValCompiler.Datapack.Pack;
 
 namespace KeigValCompiler.Datapack.Commands;
 
@@ -17,6 +18,13 @@ internal sealed class ReturnValueCommand : DatapackCommand
 
 
     // Inherited methods.
+    /* Nothing: a return of a value costs nothing. */
+    internal override long? GetMostCost(Func<DatapackFunction, long?> callCost)
+    {
+        ArgumentNullException.ThrowIfNull(callCost, nameof(callCost));
+        return 0;
+    }
+
     internal override string Write(IDatapackNameResolver names)
     {
         ArgumentNullException.ThrowIfNull(names, nameof(names));

@@ -1,0 +1,11 @@
+/* A namespace of 73 characters, which makes the message the load operation says when it reaches the command limit,
+ * naming the admin function resume, longer than the 256 characters "say" takes. It is reported before anything is
+ * written.
+ * Expected output, 1 error:
+ *
+ *   PJ error 28            the message is 263 characters long
+ */
+{
+    "name": "long",
+    "namespace": "a_namespace_long_enough_that_the_message_of_the_command_limit_is_too_long"
+}

@@ -9,8 +9,9 @@ internal static class CommandSyntax
     internal const string TITLE = "title";
     internal const string TITLE_ACTION_BAR = "actionbar";
 
-    /* Every player online. */
+    /* Every player online, and the one running the command, such as the operator running an admin function. */
     internal const string SELECTOR_ALL_PLAYERS = "@a";
+    internal const string SELECTOR_SELF = "@s";
 
     internal const char ARGUMENT_SEPARATOR = ' ';
 
@@ -82,8 +83,10 @@ internal static class CommandSyntax
     internal const string FROM = "from";
     internal const string STRING = "string";
 
-    /* gamerule. Game rules are named in snake_case. */
+    /* gamerule. Game rules are named in snake_case. max_command_sequence_length is the most commands one
+     * top-level execution runs, which a world that does not set it holds as its default. */
     internal const string RULE_MAX_COMMAND_SEQUENCE_LENGTH = "max_command_sequence_length";
+    internal const int DEFAULT_MAX_COMMAND_SEQUENCE_LENGTH = 65_536;
 
     /* schedule. A time in ticks is written with this unit. */
     internal const string CLEAR = "clear";

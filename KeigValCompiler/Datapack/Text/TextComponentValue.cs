@@ -6,8 +6,8 @@ namespace KeigValCompiler.Datapack.Text;
 /* A text component known when compiling, but for what its run-time parts read when the command sending it runs, as
  * the compiler works out a message to write into a command itself, as spec/text.md describes. It never changes; each
  * change makes a new one. It shows plain text, a translated text with its arguments and fallback text, a key
- * binding, a register's score or the component kept at a place of the main storage, has a style, and has parts after
- * it, which are as it is in every style they do not set. */
+ * binding, the identifier of the datapack's build, a register's score or the component kept at a place of the main
+ * storage, has a style, and has parts after it, which are as it is in every style they do not set. */
 internal sealed record TextComponentValue(
     TextContentKind Kind,
     string Content,
@@ -54,6 +54,14 @@ internal sealed record TextComponentValue(
     {
         ArgumentNullException.ThrowIfNull(key, nameof(key));
         return new(TextContentKind.Keybind, key, Array.Empty<TextComponentValue>(), null, TextStyle.None,
+            Array.Empty<TextComponentValue>());
+    }
+
+    /* A part showing the identifier of the datapack's build as plain text, which the resolver gives when the command
+     * sending it is written. */
+    internal static TextComponentValue BuildId()
+    {
+        return new(TextContentKind.BuildId, string.Empty, Array.Empty<TextComponentValue>(), null, TextStyle.None,
             Array.Empty<TextComponentValue>());
     }
 

@@ -1,4 +1,5 @@
 using KeigValCompiler.Datapack.NumberProviders;
+using KeigValCompiler.Datapack.Pack;
 
 namespace KeigValCompiler.Datapack.Commands;
 
@@ -19,6 +20,16 @@ internal abstract class DatapackCommand
 
     // Internal methods.
     internal abstract string Write(IDatapackNameResolver names);
+
+    /* The most the command can cost of the command quota when it runs, as Java 26.3 counts it: 1, unless a kind of
+     * command says otherwise, each test in it counted as passing. A call costs what callCost gives for the function
+     * it calls, the call and what the function runs. Null when what it costs cannot be known when compiling, as for
+     * a macro line, whose command is only known when it runs, or a call of a function whose cost cannot. */
+    internal virtual long? GetMostCost(Func<DatapackFunction, long?> callCost)
+    {
+        ArgumentNullException.ThrowIfNull(callCost, nameof(callCost));
+        return 1;
+    }
 
 
     // Protected static methods.

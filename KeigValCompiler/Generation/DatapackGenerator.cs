@@ -1,10 +1,8 @@
-using KeigValCompiler.Datapack;
 using KeigValCompiler.Datapack.Commands;
-using KeigValCompiler.Datapack.NumberProviders;
 using KeigValCompiler.Datapack.Pack;
-using KeigValCompiler.Datapack.Storage;
 using KeigValCompiler.Error;
 using KeigValCompiler.Generation.Lowered;
+using KeigValCompiler.Main.Project;
 using KeigValCompiler.Semantician.Bound;
 using KeigValCompiler.Semantician.Member;
 using KeigValCompiler.Semantician.Resolver;
@@ -15,22 +13,14 @@ namespace KeigValCompiler.Generation;
  * needs: Main and every function of the program's it calls, directly or not, from code which can run, each lowered
  * into the intermediate form, given the frames which keep its registers across the calls which can lead back into
  * it, and written as a function of commands of its own, followed by the functions made for its branches and loops;
- * the load tag runs Main's. When the commands use registers or the main storage, the
- * load tag runs a start function before it and an end function after it, each a top-level execution of its own: the
- * start function makes the objective of every register, removing it first, since one which a run left behind when
- * it did not end keeps its scores, sets the constants the functions read, and empties the stack, which such a run
- * can leave frames on; the end function removes every objective, the stack, and the places messages put bools into
- * as their text, which a message always sets before it reads them. What the compiler does not turn into commands is
- * reported, and then there is no model. That includes what C# runs before a function the datapack runs: the
- * initialization of the type holding it. */
+ * then the runtime around them, which RuntimeWriter writes. The runtime handles the project's command limit unless
+ * the compiler can show that running Main stays within it and within the game rule's default, which the compiler
+ * takes as the world's limit: when no function the program runs holds a loop or makes a call which can lead back
+ * into it, and the most Main's function can cost of the command quota, as if every test passed, is within both. What
+ * the compiler does not turn into commands is reported, and then there is no model. That includes what C# runs
+ * before a function the datapack runs: the initialization of the type holding it. */
 internal sealed class DatapackGenerator
 {
-    // Static fields.
-    /* What the load operation's start and end functions are made from, as messages name them. */
-    private const string START_ORIGIN = "the start of the load operation";
-    private const string END_ORIGIN = "the end of the load operation";
-
-
     // Private fields.
     private readonly PackResolutionContext _context;
     private readonly CompilerMessageCollection _messages;
@@ -45,11 +35,12 @@ internal sealed class DatapackGenerator
 
 
     // Internal methods.
-    /* The datapack's model, or null when a part of the code could not be turned into commands, which has been
-     * reported. */
-    internal DatapackModel? Generate(PackFunction main)
+    /* The datapack's model, for a project of these settings, or null when a part of the code could not be turned
+     * into commands, which has been reported. */
+    internal DatapackModel? Generate(PackFunction main, ProjectSettings settings)
     {
         ArgumentNullException.ThrowIfNull(main, nameof(main));
+        ArgumentNullException.ThrowIfNull(settings, nameof(settings));
 
         int ErrorCount = _messages.ErrorCount;
         ConstantPool Constants = new();
@@ -67,7 +58,8 @@ internal sealed class DatapackGenerator
             return null;
         }
 
-        FrameInserter Frames = new(new CallGraph(Functions));
+        CallGraph Calls = new(Functions);
+        FrameInserter Frames = new(Calls);
         Dictionary<LoweredFunction, DatapackFunction> Written = new(ReferenceEqualityComparer.Instance);
         foreach (LoweredFunction Function in Functions)
         {
@@ -82,7 +74,9 @@ internal sealed class DatapackGenerator
             Model.Functions.AddRange(new FunctionWriter(Function, Written,
                 MemberRelations.GetQualifiedDisplayName(Function.Function)).Write());
         }
-        AddLoadFunctions(Model, Written[Functions[0]], Constants, TextPlaces);
+        DatapackFunction MainFunction = Written[Functions[0]];
+        new RuntimeWriter(settings.NameSpace, settings.CommandLimit, Constants, TextPlaces).Write(Model,
+            MainFunction, IsLimitHandled(Functions, Calls, MainFunction, settings.CommandLimit));
         return Model;
     }
 
@@ -116,51 +110,25 @@ internal sealed class DatapackGenerator
             && (initialValue.ConstantValue == null);
     }
 
-    /* The functions the load tag runs, in order: Main's alone when no command uses a register or the main storage,
-     * and otherwise the start function, Main's and the end function, which the model holds first and last. */
-    private static void AddLoadFunctions(DatapackModel model,
+    /* Whether the load operation handles the command limit: unless the program is bounded, no function it runs
+     * holding a loop or making a call which can lead back into it, and the most Main's function can cost of the
+     * command quota, as if every test passed, is within both the project's limit and the game rule's default. */
+    private static bool IsLimitHandled(IReadOnlyList<LoweredFunction> functions,
+        CallGraph calls,
         DatapackFunction main,
-        ConstantPool constants,
-        MessageTextPlaces textPlaces)
+        int commandLimit)
     {
-        DatapackUses Uses = new(model);
-        StoragePlace Stack = new(StorageKey.CreateFixed(DatapackSyntax.STACK_KEY));
-        if (Uses.StorageRoots.Any(root => !root.Equals(Stack.Root) && !root.Equals(textPlaces.Root)))
-        {
-            throw new NotImplementedException("The datapack's commands keep data in its storage outside the stack "
-                + "and the compound of messages' texts, which the load operation's start and end functions do not "
-                + "prepare and remove.");
-        }
-        if ((Uses.Registers.Count == 0) && (Uses.StorageRoots.Count == 0))
-        {
-            model.LoadFunctions.Add(main);
-            return;
-        }
+        bool IsBounded = !functions.Any(function => HoldsLoop(function.Body)
+            || CallGraph.GetCalls(function.Body).Any(call => calls.CanLeadBack(function, call)));
+        long? Bound = IsBounded ? new CommandQuotaBound().GetMostCost(main) : null;
+        return (Bound == null)
+            || (Bound > Math.Min(commandLimit, CommandSyntax.DEFAULT_MAX_COMMAND_SEQUENCE_LENGTH));
+    }
 
-        DatapackFunction Start = new(START_ORIGIN);
-        DatapackFunction End = new(END_ORIGIN);
-        foreach (Register Used in Uses.Registers)
-        {
-            Start.Commands.Add(new ObjectiveRemoveCommand(Used));
-            Start.Commands.Add(new ObjectiveAddCommand(Used));
-            End.Commands.Add(new ObjectiveRemoveCommand(Used));
-        }
-        foreach ((int Value, Register Holder) in constants.Constants)
-        {
-            Start.Commands.Add(new ScoreChangeCommand(ScoreChange.Set, Holder, Value));
-        }
-        foreach (StorageKey Root in Uses.StorageRoots)
-        {
-            StoragePlace Place = new(Root);
-            if (Root.Equals(Stack.Root))
-            {
-                Start.Commands.Add(new DataModifyValueCommand(Stack, DataModification.Set, new NbtList()));
-            }
-            End.Commands.Add(new DataRemoveCommand(Place));
-        }
-        model.Functions.Insert(0, Start);
-        model.Functions.Add(End);
-        model.LoadFunctions.AddRange(new[] { Start, main, End });
+    /* Whether a block holds a loop, in the blocks its statements hold included. */
+    private static bool HoldsLoop(LoweredBlock block)
+    {
+        return block.Statements.Any(statement => (statement is LoweredLoop) || statement.Blocks.Any(HoldsLoop));
     }
 
 

@@ -41,12 +41,29 @@ internal static class DatapackSyntax
 
     /* Names which are not generated: the module of the admin functions, "<namespace>_admin", the path of the
      * main storage's identifier, "<namespace>:main", the fake player holding every score of the datapack, the
-     * main storage's list of frames, the stack, and its compound of the texts messages read. */
+     * main storage's list of frames, the stack, its compound of the texts messages read, the value of the game rule
+     * max_command_sequence_length which the load operation saves to restore it, the mark of the datapack stopped
+     * for good, holding the build's identifier, and what stopped it. */
     internal const string ADMIN_MODULE_SUFFIX = "_admin";
     internal const string MAIN_STORAGE_PATH = "main";
     internal const string SCORE_HOLDER = "#kgvl";
     internal const string STACK_KEY = "Stack";
     internal const string MESSAGE_TEXT_KEY = "MessageText";
+    internal const string SAVED_LIMIT_KEY = "SavedMaxSequenceLength";
+    internal const string STOPPED_KEY = "Stopped";
+    internal const string STOPPED_BY_KEY = "StoppedBy";
+
+    /* The admin functions' plain names, which operators type. */
+    internal const string ADMIN_STATUS = "status";
+    internal const string ADMIN_RESUME = "resume";
+    internal const string ADMIN_STOP = "stop";
+    internal const string ADMIN_KILL = "kill";
+    internal const string ADMIN_UNINSTALL = "uninstall";
+
+    /* What the identifier of the build is while the files it is worked out from are hashed, and how many of the
+     * hash's hexadecimal digits it is. */
+    internal const string BUILD_ID_PLACEHOLDER = "0000000000000000";
+    internal const int BUILD_ID_LENGTH = 16;
 
     /* The digits counters are written with in generated names, most significant first: base 36 for the main
      * module's items, whose identifiers are lowercase, and base 62 for scoreboard objectives and entity tags. */

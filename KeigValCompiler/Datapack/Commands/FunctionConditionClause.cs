@@ -28,6 +28,13 @@ internal sealed class FunctionConditionClause : ExecuteClause
 
 
     // Inherited methods.
+    /* The call alone: the test of what the function returns costs nothing of its own. */
+    internal override long? GetMostCost(Func<DatapackFunction, long?> callCost)
+    {
+        ArgumentNullException.ThrowIfNull(callCost, nameof(callCost));
+        return callCost(Function);
+    }
+
     internal override string Write(IDatapackNameResolver names)
     {
         ArgumentNullException.ThrowIfNull(names, nameof(names));

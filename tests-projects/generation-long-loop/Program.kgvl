@@ -1,0 +1,21 @@
+/* A loop which runs more commands than the game rule max_command_sequence_length allows by default, 65,536: 30,000
+ * rounds of four commands each. As the program holds a loop, the load operation handles the command limit, so the
+ * middle function runs with the project's limit, 33,554,432 by default, and Main ends, sending its message; the
+ * completion flag is set to 1, and the end function restores the rule as the start function found it. */
+
+using KGVL.Server;
+
+namespace LongLoop;
+
+public class Program
+{
+    public static void Main()
+    {
+        int count = 0;
+        for (int i = 0; i < 30000; i++)
+        {
+            count += 2;
+        }
+        MinecraftServer.SendMessage($"Counted to {count}");
+    }
+}

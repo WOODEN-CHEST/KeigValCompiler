@@ -70,6 +70,12 @@ an `int` or a string in storage through an `nbt` part. Other values, and every v
 put in as their text. An `int` is put in as its text by storing it into an int tag and reading that tag as a string,
 which needs no macro.
 
+A `bool` in a component sent right away is put in as its text through the main storage's `MessageText` compound:
+right before the command sending the component, a key of the compound is given `"False"`, then `"True"` when the
+`bool` is true, and the command reads the key with an `nbt` part with `interpret:true`. The n-th such `bool` of a
+message uses the n-th key, which every message shares, as nothing runs between a message's keys being given their
+texts and the message being sent. The end of the datapack's run removes the compound.
+
 
 ## What the game provides.
 
