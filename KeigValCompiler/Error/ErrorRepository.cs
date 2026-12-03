@@ -2212,8 +2212,9 @@ internal class ErrorRepository
         $"\"x{KGVL.OPERATOR_INCREMENT}{KGVL.SEMICOLON}\" do, calls to the static functions of the program's code, " +
         "calls which send a message known when compiling, as " +
         $"\"MinecraftServer{KGVL.MEMBER_ACCESS}SendMessage{KGVL.OPEN_PARENTHESIS}{KGVL.DOUBLE_QUOTE}Hello" +
-        $"{KGVL.DOUBLE_QUOTE}{KGVL.CLOSE_PARENTHESIS}\" does, and a \"{KGVL.KEYWORD_RETURN}\" at the end of a " +
-        "function");
+        $"{KGVL.DOUBLE_QUOTE}{KGVL.CLOSE_PARENTHESIS}\" does, \"{KGVL.KEYWORD_IF}\" and \"{KGVL.KEYWORD_ELSE}\", " +
+        $"the loops \"{KGVL.KEYWORD_WHILE}\", \"{KGVL.KEYWORD_DO}\" and \"{KGVL.KEYWORD_FOR}\", " +
+        $"\"{KGVL.KEYWORD_BREAK}\", \"{KGVL.KEYWORD_CONTINUE}\" and \"{KGVL.KEYWORD_RETURN}\"");
 
     internal virtual ErrorDefinition CallNotGenerated { get; } = new(2,
         CompilerMessageCategory.Generation,
@@ -2274,15 +2275,10 @@ internal class ErrorRepository
         $"comparisons, the operators \"{KGVL.OPERATOR_NOT}\", " +
         $"\"{KGVL.OPERATOR_CONDITIONAL_AND}\", \"{KGVL.OPERATOR_CONDITIONAL_OR}\", \"{KGVL.OPERATOR_BITWISE_AND}\", " +
         $"\"{KGVL.OPERATOR_BITWISE_OR}\", \"{KGVL.OPERATOR_BITWISE_XOR}\", \"{KGVL.OPERATOR_EQUALS}\" and " +
-        $"\"{KGVL.OPERATOR_NOT_EQUALS}\" of bools, and giving a local or a parameter a value with " +
-        $"\"{KGVL.ASSIGN}\", \"{KGVL.OPERATOR_INCREMENT}\", \"{KGVL.OPERATOR_DECREMENT}\" and the compound " +
-        "assignments of those operators");
-
-    internal virtual ErrorDefinition ConditionalEffectNotGenerated { get; } = new(11,
-        CompilerMessageCategory.Generation,
-        "The right side of \"{0}\" gives a variable a value or calls a function, and it runs only when the left " +
-        "side does not decide the result. The compiler does not turn code which runs only under a condition into " +
-        "commands, so it does not turn this \"{0}\" into commands");
+        $"\"{KGVL.OPERATOR_NOT_EQUALS}\" of bools, \"{KGVL.TYPE_NULLABLE_INDICATOR} " +
+        $"{KGVL.TERNARY_BRANCH_SEPARATOR}\" choosing between two such values, and giving a local or a parameter a " +
+        $"value with \"{KGVL.ASSIGN}\", \"{KGVL.OPERATOR_INCREMENT}\", \"{KGVL.OPERATOR_DECREMENT}\" and the " +
+        "compound assignments of those operators");
 
     internal virtual ErrorDefinition ParameterPassingNotGenerated { get; } = new(12,
         CompilerMessageCategory.Generation,
@@ -2305,10 +2301,12 @@ internal class ErrorRepository
 
     internal virtual ErrorDefinition ReturnMissingAtEnd { get; } = new(15,
         CompilerMessageCategory.Generation,
-        "The function \"{0}\" returns a value, and its last statement is not a " +
-        $"\"{KGVL.KEYWORD_RETURN}\" giving one. The compiler turns a function returning a value into commands " +
-        $"only when its last statement is a \"{KGVL.KEYWORD_RETURN}\" with a value, as it does not work out " +
-        "whether every way through the function ends in one");
+        "The function \"{0}\" returns a value, and the end of its body can be reached, so that a way through it " +
+        $"ends without a \"{KGVL.KEYWORD_RETURN}\" giving one. Which code can be reached is worked out as C# " +
+        "works it out, where only a condition which is a constant can rule a way out, as in " +
+        $"\"{KGVL.KEYWORD_WHILE} {KGVL.OPEN_PARENTHESIS}{KGVL.KEYWORD_TRUE}{KGVL.CLOSE_PARENTHESIS}\": every way " +
+        $"through a function returning a value has to end in a \"{KGVL.KEYWORD_RETURN}\" with a value, or in a " +
+        "loop which is never left");
 
 
     /* Standard library. */

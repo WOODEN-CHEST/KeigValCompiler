@@ -3,12 +3,15 @@
  * value of the program's; to functions with a parameter written with "ref", "out", "in", given a variable without
  * it, or "params", given no values; to functions with a parameter of a type no score holds, a long and a generic
  * parameter's type, and to one returning a string, called alone, whose body reports nothing, as it is not turned
- * into commands; a right side of "&&" calling a function. A function returning a value whose last statement is not
- * a "return" is reported at its declaration, one whose "return" comes before its last statement too, and that
- * "return" as well; a function called reports what it holds, checked arithmetic; and the initialization of a class
- * whose function the datapack runs is reported, its static constructor, and a static field and a static property
- * starting with a call. A class whose function is not called, and one with nothing to initialize, report nothing.
- * Expected output, 18 errors:
+ * into commands. A function returning a value the end of whose body can be reached is reported at its declaration;
+ * a function called reports what it holds, checked arithmetic; and the initialization of a class whose function the
+ * datapack runs is reported, its static constructor, and a static field and a static property starting with a
+ * call. A class whose function is not called, and one with nothing to initialize, report nothing. Neither do the
+ * right side of "&&" calling a function, which runs only when the left side does not decide the result, nor a
+ * function whose "return" comes before its last statement, which can never run, so that the end of its body cannot
+ * be reached: both are turned into commands, the statement after the "return" lowered only for what it would
+ * report.
+ * Expected output, 15 errors:
  *
  *   line 45 GN error 2     a static function of the library's written in KGVL
  *   line 46 GN error 2     a function of an int
@@ -20,10 +23,7 @@
  *   line 52 GN error 13    a parameter of the type long
  *   line 53 GN error 13    a parameter of a generic parameter's type
  *   line 54 GN error 14    a string returned, by a call standing alone
- *   line 55 GN error 11    "&&" whose right side calls a function
  *   line 60 GN error 15    a function returning a value which ends giving a variable a value
- *   line 65 GN error 15    a function returning a value whose "return" is not its last statement
- *   line 67 GN error 1     that "return"
  *   line 73 GN error 7     checked arithmetic in a function Main calls
  *   line 128 GN error 4    a static field of a class whose function is called, starting with a call
  *   line 129 GN error 4    a static property of that class starting with a call

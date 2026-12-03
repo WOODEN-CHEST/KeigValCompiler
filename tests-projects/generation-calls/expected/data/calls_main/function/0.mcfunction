@@ -114,6 +114,6 @@ scoreboard objectives remove kgvl.calls_U
 scoreboard objectives add kgvl.calls_U dummy
 scoreboard objectives remove kgvl.calls_V
 scoreboard objectives add kgvl.calls_V dummy
-scoreboard players set kgvl kgvl.calls_a 2
-scoreboard players set kgvl kgvl.calls_F 3
-scoreboard players set kgvl kgvl.calls_A 31
+scoreboard players set #kgvl kgvl.calls_a 2
+scoreboard players set #kgvl kgvl.calls_F 3
+scoreboard players set #kgvl kgvl.calls_A 31

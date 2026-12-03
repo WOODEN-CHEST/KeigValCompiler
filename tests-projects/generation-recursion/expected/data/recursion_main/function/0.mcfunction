@@ -70,8 +70,5 @@ scoreboard objectives remove kgvl.recursion_y
 scoreboard objectives add kgvl.recursion_y dummy
 scoreboard objectives remove kgvl.recursion_z
 scoreboard objectives add kgvl.recursion_z dummy
-scoreboard objectives remove kgvl.recursion_A
-scoreboard objectives add kgvl.recursion_A dummy
-scoreboard players set kgvl kgvl.recursion_m 2
-scoreboard players set kgvl kgvl.recursion_z 3
+scoreboard players set #kgvl kgvl.recursion_m 2
 data modify storage recursion:main Stack set value []

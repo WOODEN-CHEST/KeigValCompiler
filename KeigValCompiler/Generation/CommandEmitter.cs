@@ -7,10 +7,10 @@ using KeigValCompiler.Generation.Lowered;
 
 namespace KeigValCompiler.Generation;
 
-/* Writes a function lowered into the intermediate form as the commands of a datapack function, a statement at a
- * time: a constant set, added or removed by "scoreboard players set|add|remove", a copy and an operation by
- * "scoreboard players operation", and a message sent by "tellraw @a", or "title @a actionbar" above the hotbar, as
- * spec/audiences.md gives them for the audience of every player online.
+/* Writes the statements of the intermediate form which run no code under a condition as commands, for the
+ * FunctionWriter, which writes the rest: a constant set, added or removed by "scoreboard players set|add|remove", a
+ * copy and an operation by "scoreboard players operation", and a message sent by "tellraw @a", or "title @a
+ * actionbar" above the hotbar, as spec/audiences.md gives them for the audience of every player online.
  *
  * A condition is written as clauses of "execute", any-of of all-ofs of single tests, a negation taken down to its
  * single tests, "unless" for a negated one. Putting a single test into a register is one command,
@@ -19,14 +19,15 @@ namespace KeigValCompiler.Generation;
  * "execute" which stops at a test before its last stores nothing.
  *
  * A call is its arguments block, then "function <f>", or "execute store result score <register> run function <f>"
- * for a value which goes into a register, as spec/control_flow.md gives it. A return of a constant is
- * "return <value>", and of a register "return run scoreboard players get <register>", unless the command before it
- * has the register's new value as its result, as the operations of "scoreboard players" have, and the call of a
- * function returning a value has its value: that command is then run by "return run" in its place, so that the
- * function's value is the command's result and a call there is a tail call. The frame statements are written as
- * "data modify storage <main> Stack append value {}", "execute store result storage <main> Stack[-1].<key> int 1
- * run scoreboard players get <register>", "execute store result score <register> run data get storage <main>
- * Stack[-1].<key>", and "data remove storage <main> Stack[-1]". */
+ * for a value which goes into a register, as spec/control_flow.md gives it. A return giving the KGVL function's
+ * value as the datapack function's own is "return <value>" for a constant, and for a register "return run
+ * scoreboard players get <register>", unless the command before it has the register's new value as its result, as
+ * the operations of "scoreboard players" have, and the call of a function returning a value has its value: that
+ * command is then run by "return run" in its place, so that the function's value is the command's result and a
+ * call there is a tail call. The frame statements are written as "data modify storage <main> Stack append value
+ * {}", "execute store result storage <main> Stack[-1].<key> int 1 run scoreboard players get <register>", "execute
+ * store result score <register> run data get storage <main> Stack[-1].<key>", and "data remove storage <main>
+ * Stack[-1]". */
 internal static class CommandEmitter
 {
     // Static fields.
@@ -36,37 +37,14 @@ internal static class CommandEmitter
 
 
     // Internal static methods.
-    /* Writes a function's commands into the datapack function made for it, a call naming the function made for
-     * the function it calls. */
-    internal static void Emit(LoweredFunction function,
-        DatapackFunction target,
-        IReadOnlyDictionary<LoweredFunction, DatapackFunction> functions)
-    {
-        ArgumentNullException.ThrowIfNull(function, nameof(function));
-        ArgumentNullException.ThrowIfNull(target, nameof(target));
-        ArgumentNullException.ThrowIfNull(functions, nameof(functions));
-
-        LoweredStatement? Previous = null;
-        foreach (LoweredStatement Statement in function.Body.Statements)
-        {
-            if (Statement is LoweredReturn Return)
-            {
-                EmitReturn(Return, Previous, target.Commands, functions);
-            }
-            else
-            {
-                EmitStatement(Statement, target.Commands, functions);
-            }
-            Previous = Statement;
-        }
-    }
-
-
-    // Private static methods.
-    private static void EmitStatement(LoweredStatement statement,
+    /* Writes a statement which holds no block of control flow, a call's arguments block included. */
+    internal static void EmitStatement(LoweredStatement statement,
         List<DatapackCommand> commands,
         IReadOnlyDictionary<LoweredFunction, DatapackFunction> functions)
     {
+        ArgumentNullException.ThrowIfNull(statement, nameof(statement));
+        ArgumentNullException.ThrowIfNull(commands, nameof(commands));
+        ArgumentNullException.ThrowIfNull(functions, nameof(functions));
         switch (statement)
         {
             case LoweredSet Set:
@@ -98,10 +76,7 @@ internal static class CommandEmitter
                 break;
 
             case LoweredCall Call:
-                foreach (LoweredStatement Argument in Call.Arguments.Statements)
-                {
-                    EmitStatement(Argument, commands, functions);
-                }
+                EmitArguments(Call, commands, functions);
                 DatapackCommand Run = new FunctionCommand(GetFunction(Call.Callee, functions));
                 commands.Add((Call.Result == null) ? Run
                     : new ExecuteCommand(new StoreScoreClause(StoreKind.Result, Call.Result), Run));
@@ -131,13 +106,35 @@ internal static class CommandEmitter
         }
     }
 
-    /* A return: of a constant, of the register the command before it gives its result to, run by "return run" in
-     * its place, or of a register as "scoreboard players get" gives it. */
-    private static void EmitReturn(LoweredReturn statement,
+    /* Writes a call's arguments block, the statements giving the called function's parameters their values. */
+    internal static void EmitArguments(LoweredCall call,
+        List<DatapackCommand> commands,
+        IReadOnlyDictionary<LoweredFunction, DatapackFunction> functions)
+    {
+        ArgumentNullException.ThrowIfNull(call, nameof(call));
+        foreach (LoweredStatement Argument in call.Arguments.Statements)
+        {
+            EmitStatement(Argument, commands, functions);
+        }
+    }
+
+    /* Writes a return giving the KGVL function's value as the datapack function's own: of a constant, of the
+     * register the command before it gives its result to, run by "return run" in its place, or of a register as
+     * "scoreboard players get" gives it. The statement before it is the one whose command the commands end with, or
+     * null when they end with none. */
+    internal static void EmitValueReturn(LoweredReturn statement,
         LoweredStatement? previous,
         List<DatapackCommand> commands,
         IReadOnlyDictionary<LoweredFunction, DatapackFunction> functions)
     {
+        ArgumentNullException.ThrowIfNull(statement, nameof(statement));
+        ArgumentNullException.ThrowIfNull(commands, nameof(commands));
+        ArgumentNullException.ThrowIfNull(functions, nameof(functions));
+        if (!statement.HasValue)
+        {
+            throw new ArgumentException("A return giving no value gives the function's caller nothing to read.",
+                nameof(statement));
+        }
         if (statement.IsConstant)
         {
             commands.Add(new ReturnValueCommand(statement.Constant));
@@ -163,7 +160,8 @@ internal static class CommandEmitter
         }
     }
 
-    private static DatapackFunction GetFunction(LoweredFunction function,
+    /* The datapack function made for a KGVL function. */
+    internal static DatapackFunction GetFunction(LoweredFunction function,
         IReadOnlyDictionary<LoweredFunction, DatapackFunction> functions)
     {
         if (!functions.TryGetValue(function, out DatapackFunction? Found))
@@ -196,8 +194,9 @@ internal static class CommandEmitter
 
     /* A condition as any-of of all-ofs, each all-of the clauses of one "execute", the condition negated when it
      * stands under an odd number of negations. */
-    private static List<List<ExecuteClause>> GetAllOfs(LoweredCondition condition, bool isNegated)
+    internal static List<List<ExecuteClause>> GetAllOfs(LoweredCondition condition, bool isNegated)
     {
+        ArgumentNullException.ThrowIfNull(condition, nameof(condition));
         ExecuteTest Test = isNegated ? ExecuteTest.Unless : ExecuteTest.If;
         switch (condition)
         {

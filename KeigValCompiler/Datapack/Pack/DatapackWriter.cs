@@ -20,7 +20,7 @@ namespace KeigValCompiler.Datapack.Pack;
  * code was read from, which emptying it would delete.
  *
  * It names what the commands refer to, as spec/naming.md says, while it writes them: every register is a score of
- * the fake player "kgvl", in an objective of its own from the objective name provider, the storage is
+ * the fake player "#kgvl", in an objective of its own from the objective name provider, the storage is
  * "<namespace>:main", and each generated key of it has a name from the storage key name provider. A register or
  * a key is named when it is first written, and keeps that name. Tables are not written, so none is named. */
 internal sealed class DatapackWriter : IDatapackNameResolver

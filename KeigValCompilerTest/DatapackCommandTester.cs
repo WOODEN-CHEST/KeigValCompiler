@@ -55,11 +55,11 @@ internal class DatapackCommandTester : ICodeTester
         yield return ("objectives add", new ObjectiveAddCommand(FIB_N), "scoreboard objectives add n dummy");
         yield return ("objectives remove", new ObjectiveRemoveCommand(FIB_N), "scoreboard objectives remove n");
         yield return ("players set", new ScoreChangeCommand(ScoreChange.Set, FIB_N, int.MinValue),
-            "scoreboard players set kgvl n -2147483648");
+            "scoreboard players set #kgvl n -2147483648");
         yield return ("players add", new ScoreChangeCommand(ScoreChange.Add, FIB_N, 0),
-            "scoreboard players add kgvl n 0");
+            "scoreboard players add #kgvl n 0");
         yield return ("players remove", new ScoreChangeCommand(ScoreChange.Remove, FIB_N, int.MaxValue),
-            "scoreboard players remove kgvl n 2147483647");
+            "scoreboard players remove #kgvl n 2147483647");
         (ScoreOperator Operator, string Symbol)[] Operators =
         {
             (ScoreOperator.Assign, "="), (ScoreOperator.Add, "+="), (ScoreOperator.Subtract, "-="),
@@ -69,33 +69,33 @@ internal class DatapackCommandTester : ICodeTester
         foreach ((ScoreOperator Operator, string Symbol) in Operators)
         {
             yield return ($"operation {Symbol}", new ScoreOperationCommand(FIB_R, Operator, FIB_N),
-                $"scoreboard players operation kgvl r {Symbol} kgvl n");
+                $"scoreboard players operation #kgvl r {Symbol} #kgvl n");
         }
-        yield return ("players get", new ScoreGetCommand(FIB_N), "scoreboard players get kgvl n");
-        yield return ("players reset", new ScoreResetCommand(FIB_N), "scoreboard players reset kgvl n");
+        yield return ("players get", new ScoreGetCommand(FIB_N), "scoreboard players get #kgvl n");
+        yield return ("players reset", new ScoreResetCommand(FIB_N), "scoreboard players reset #kgvl n");
 
         /* execute, and the ranges of scores. */
         yield return ("execute, return and get, three commands", new ExecuteCommand(
             new ScoreMatchesClause(ExecuteTest.If, FIB_N, ScoreRange.AtMost(1)),
             new ReturnRunCommand(new ScoreGetCommand(FIB_N))),
-            "execute if score kgvl n matches ..1 run return run scoreboard players get kgvl n");
+            "execute if score #kgvl n matches ..1 run return run scoreboard players get #kgvl n");
         yield return ("unless, and a range of two bounds", new ExecuteCommand(
             new ScoreMatchesClause(ExecuteTest.Unless, FIB_N, ScoreRange.Between(0, 9)), new FunctionCommand(FIB)),
-            "execute unless score kgvl n matches 0..9 run function test:fib");
+            "execute unless score #kgvl n matches 0..9 run function test:fib");
         yield return ("a range of one score", new ExecuteCommand(
             new ScoreMatchesClause(ExecuteTest.If, FIB_N, ScoreRange.Exactly(5)), new ReturnValueCommand(1)),
-            "execute if score kgvl n matches 5 run return 1");
+            "execute if score #kgvl n matches 5 run return 1");
         yield return ("a range of one score, given both bounds", new ExecuteCommand(
             new ScoreMatchesClause(ExecuteTest.If, FIB_N, ScoreRange.Between(7, 7)), new ReturnValueCommand(7)),
-            "execute if score kgvl n matches 7 run return 7");
+            "execute if score #kgvl n matches 7 run return 7");
         yield return ("a range with no top", new ExecuteCommand(
             new ScoreMatchesClause(ExecuteTest.If, FIB_N, ScoreRange.AtLeast(2_147_483_643)),
             new ReturnFailCommand()),
-            "execute if score kgvl n matches 2147483643.. run return fail");
+            "execute if score #kgvl n matches 2147483643.. run return fail");
         yield return ("a range of negative scores", new ExecuteCommand(
             new ScoreMatchesClause(ExecuteTest.If, FIB_N, ScoreRange.Between(int.MinValue, -1)),
             new ScoreChangeCommand(ScoreChange.Set, FIB_N, 0)),
-            "execute if score kgvl n matches -2147483648..-1 run scoreboard players set kgvl n 0");
+            "execute if score #kgvl n matches -2147483648..-1 run scoreboard players set #kgvl n 0");
         (ScoreComparison Comparison, string Symbol)[] Comparisons =
         {
             (ScoreComparison.Less, "<"), (ScoreComparison.LessOrEqual, "<="), (ScoreComparison.Equal, "="),
@@ -105,38 +105,38 @@ internal class DatapackCommandTester : ICodeTester
         {
             yield return ($"comparison {Symbol}", new ExecuteCommand(
                 new ScoreComparisonClause(ExecuteTest.If, FIB_R, Comparison, FIB_N), new ReturnValueCommand(1)),
-                $"execute if score kgvl r {Symbol} kgvl n run return 1");
+                $"execute if score #kgvl r {Symbol} #kgvl n run return 1");
         }
         yield return ("a test of a score alone", new ExecuteCommand(
             new ScoreMatchesClause(ExecuteTest.If, FIB_N, ScoreRange.AtLeast(1)), null),
-            "execute if score kgvl n matches 1..");
+            "execute if score #kgvl n matches 1..");
         yield return ("a comparison alone", new ExecuteCommand(
             new ScoreComparisonClause(ExecuteTest.Unless, FIB_R, ScoreComparison.Equal, FIB_N), null),
-            "execute unless score kgvl r = kgvl n");
+            "execute unless score #kgvl r = #kgvl n");
         yield return ("a test of a function, then of a score alone", new ExecuteCommand(new ExecuteClause[]
             {
                 new FunctionConditionClause(ExecuteTest.If, FIB),
                 new ScoreMatchesClause(ExecuteTest.If, FIB_R, ScoreRange.Exactly(1))
             }, null),
-            "execute if function test:fib if score kgvl r matches 1");
+            "execute if function test:fib if score #kgvl r matches 1");
         yield return ("a branch which returns on some paths", new ExecuteCommand(new ExecuteClause[]
             {
                 new ScoreMatchesClause(ExecuteTest.If, FIB_N, ScoreRange.AtLeast(1)),
                 new FunctionConditionClause(ExecuteTest.If, FIB)
             }, new ReturnRunCommand(new ScoreGetCommand(FIB_R))),
-            "execute if score kgvl n matches 1.. if function test:fib run return run scoreboard players get kgvl r");
+            "execute if score #kgvl n matches 1.. if function test:fib run return run scoreboard players get #kgvl r");
         yield return ("unless function", new ExecuteCommand(new FunctionConditionClause(ExecuteTest.Unless, FIB),
             new ReturnValueCommand(0)),
             "execute unless function test:fib run return 0");
         yield return ("a call's result stored", new ExecuteCommand(new StoreScoreClause(StoreKind.Result, FIB_R),
             new FunctionCommand(FIB)),
-            "execute store result score kgvl r run function test:fib");
+            "execute store result score #kgvl r run function test:fib");
         yield return ("a call's success stored", new ExecuteCommand(new StoreScoreClause(StoreKind.Success, FIB_T),
             new FunctionCommand(FIB)),
-            "execute store success score kgvl t run function test:fib");
+            "execute store success score #kgvl t run function test:fib");
         yield return ("a score stored in a frame", new ExecuteCommand(
             new StoreStorageClause(StoreKind.Result, FRAME.Key(KEY_A), 1), new ScoreGetCommand(FIB_N)),
-            "execute store result storage test:main Stack[-1].a int 1 run scoreboard players get kgvl n");
+            "execute store result storage test:main Stack[-1].a int 1 run scoreboard players get #kgvl n");
         yield return ("a success stored in the storage, scaled", new ExecuteCommand(
             new StoreStorageClause(StoreKind.Success, new StoragePlace(REGISTERS).Key(KEY_B), 10),
             new DataGetCommand(FRAME.Key(KEY_A), null)),
@@ -148,18 +148,18 @@ internal class DatapackCommandTester : ICodeTester
             + "max_command_sequence_length");
         yield return ("a frame's value read back", new ExecuteCommand(new StoreScoreClause(StoreKind.Result, FIB_N),
             new DataGetCommand(FRAME.Key(KEY_A), null)),
-            "execute store result score kgvl n run data get storage test:main Stack[-1].a");
+            "execute store result score #kgvl n run data get storage test:main Stack[-1].a");
         yield return ("a test's success stored", new ExecuteCommand(new ExecuteClause[]
             {
                 new StoreScoreClause(StoreKind.Success, FIB_T),
                 new ScoreMatchesClause(ExecuteTest.If, FIB_N, ScoreRange.AtLeast(1))
             }, null),
-            "execute store success score kgvl t if score kgvl n matches 1..");
+            "execute store success score #kgvl t if score #kgvl n matches 1..");
         yield return ("an execute run by an execute", new ExecuteCommand(
             new ScoreMatchesClause(ExecuteTest.If, FIB_N, ScoreRange.Exactly(0)),
             new ExecuteCommand(new ScoreMatchesClause(ExecuteTest.Unless, FIB_R, ScoreRange.Exactly(0)),
                 new ReturnFailCommand())),
-            "execute if score kgvl n matches 0 run execute unless score kgvl r matches 0 run return fail");
+            "execute if score #kgvl n matches 0 run execute unless score #kgvl r matches 0 run return fail");
 
         /* return. */
         yield return ("return a value", new ReturnValueCommand(0), "return 0");
@@ -168,7 +168,7 @@ internal class DatapackCommandTester : ICodeTester
         yield return ("a tail call", new ReturnRunCommand(new FunctionCommand(FIB)), "return run function test:fib");
         yield return ("an operation's result returned",
             new ReturnRunCommand(new ScoreOperationCommand(FIB_R, ScoreOperator.Add, FIB_T)),
-            "return run scoreboard players operation kgvl r += kgvl t");
+            "return run scoreboard players operation #kgvl r += #kgvl t");
 
         /* function. */
         yield return ("a call", new FunctionCommand(FIB), "function test:fib");
@@ -345,25 +345,25 @@ internal class DatapackCommandTester : ICodeTester
                 "scoreboard objectives add kgvl.abcd_2 dummy",
                 "execute store result storage abcd:main SavedMaxSequenceLength int 1 run gamerule "
                     + "max_command_sequence_length",
-                "scoreboard players set kgvl kgvl.abcd_0 15",
-                "execute store result score kgvl kgvl.abcd_1 run function abcd_main:1",
+                "scoreboard players set #kgvl kgvl.abcd_0 15",
+                "execute store result score #kgvl kgvl.abcd_1 run function abcd_main:1",
                 ""),
             ["data/abcd_main/function/1.mcfunction"] = string.Join("\n",
-                "execute if score kgvl kgvl.abcd_0 matches ..1 run return run scoreboard players get kgvl "
+                "execute if score #kgvl kgvl.abcd_0 matches ..1 run return run scoreboard players get #kgvl "
                     + "kgvl.abcd_0",
                 "data modify storage abcd:main Stack append value {}",
-                "execute store result storage abcd:main Stack[-1].0 int 1 run scoreboard players get kgvl "
+                "execute store result storage abcd:main Stack[-1].0 int 1 run scoreboard players get #kgvl "
                     + "kgvl.abcd_0",
-                "scoreboard players remove kgvl kgvl.abcd_0 1",
-                "execute store result score kgvl kgvl.abcd_1 run function abcd_main:1",
-                "execute store result score kgvl kgvl.abcd_0 run data get storage abcd:main Stack[-1].0",
-                "execute store result storage abcd:main Stack[-1].0 int 1 run scoreboard players get kgvl "
+                "scoreboard players remove #kgvl kgvl.abcd_0 1",
+                "execute store result score #kgvl kgvl.abcd_1 run function abcd_main:1",
+                "execute store result score #kgvl kgvl.abcd_0 run data get storage abcd:main Stack[-1].0",
+                "execute store result storage abcd:main Stack[-1].0 int 1 run scoreboard players get #kgvl "
                     + "kgvl.abcd_1",
-                "scoreboard players remove kgvl kgvl.abcd_0 2",
-                "execute store result score kgvl kgvl.abcd_2 run function abcd_main:1",
-                "execute store result score kgvl kgvl.abcd_1 run data get storage abcd:main Stack[-1].0",
+                "scoreboard players remove #kgvl kgvl.abcd_0 2",
+                "execute store result score #kgvl kgvl.abcd_2 run function abcd_main:1",
+                "execute store result score #kgvl kgvl.abcd_1 run data get storage abcd:main Stack[-1].0",
                 "data remove storage abcd:main Stack[-1]",
-                "return run scoreboard players operation kgvl kgvl.abcd_1 += kgvl kgvl.abcd_2",
+                "return run scoreboard players operation #kgvl kgvl.abcd_1 += #kgvl kgvl.abcd_2",
                 ""),
             ["data/abcd_main/function/2.mcfunction"] =
                 "$gamerule max_command_sequence_length $(SavedMaxSequenceLength)\n",
@@ -375,7 +375,7 @@ internal class DatapackCommandTester : ICodeTester
                 ""),
             ["data/abcd_main/function/4.mcfunction"] = string.Join("\n",
                 "data modify storage abcd:main 2 set value {1:0}",
-                "execute store result storage abcd:main 2.1 int 1 run scoreboard players get kgvl kgvl.abcd_1",
+                "execute store result storage abcd:main 2.1 int 1 run scoreboard players get #kgvl kgvl.abcd_1",
                 "function abcd_main:3 with storage abcd:main 2",
                 "function abcd_main:2 with storage abcd:main",
                 "data remove storage abcd:main 2",

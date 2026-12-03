@@ -56,9 +56,12 @@ While any objective is displayed, a reset that leaves a holder with no scores se
 
 In 26.3, every top-level execution starts with `max_command_sequence_length` (65,536 by default) of quota: a command
 typed in chat or the console, each function in the `#minecraft:tick` and `#minecraft:load` tags, and each scheduled
-function. Each command costs 1, each modifier of an `execute` 1 more and each function call 1, so
-`execute store result score ... run compute ...` costs 2. When the quota runs out, the rest of the execution is
-skipped and only the server log says so. The queue also holds at most 10,000,000 entries, which no game rule changes.
+function. Each command costs 1 and each condition or store of an `execute` 1 more, so
+`execute store result score ... run compute ...` costs 2, and a condition which fails still costs its 1. `function`
+and `return` cost nothing themselves: each call of a function costs 1, `return run <command>` costs what its command
+does, and `return <n>` nothing. So `function f` costs 1 and then what `f` runs. When the quota runs out, the rest of
+the execution is skipped and only the server log says so ("Command execution stopped due to limit"). The queue also
+holds at most 10,000,000 entries, which no game rule changes.
 
 This rule and `max_command_forks` are read only when a top-level execution starts, so a change applies from the next
 one. A function listed first in the tick or load tag can therefore raise the limit for the functions after it, and

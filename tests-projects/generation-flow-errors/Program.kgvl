@@ -1,0 +1,189 @@
+/* What the compiler does not turn into commands in code with control flow, each reported at its line, and nothing
+ * dropped: the statements "switch", "foreach", "try" and "throw"; a condition of an "if" and of a "while" comparing
+ * strings, whose branch and body are still lowered for what they report; "/" in a branch of "?:"; a branch which an
+ * "if" whose condition is the constant false never takes, and code after a "return", both lowered for what they
+ * report. A function returning a value whose body's end can be reached, as C# works it out, is reported at its
+ * declaration, as the end of a body has no line of its own: one returning on some paths only, one whose loop's
+ * condition is no constant, though "x >= int.MinValue" always holds, one whose "while (true)" a "break" leaves, and
+ * one whose "foreach" can end, its "foreach" reported as well. A "while (true)" or a "for (;;)" which is never left
+ * but by "return", a "do" returning before its condition, an "if (true)" returning, an "if" and "else" both
+ * returning, a "throw", a "switch", whose ends are not worked out, and a "return" before code which never runs
+ * report nothing of the kind. With the errors, no datapack is written.
+ * Expected output, 18 errors:
+ *
+ *   line 43 GN error 1     "switch"
+ *   line 49 GN error 1     "foreach"
+ *   line 52 GN error 1     "try"
+ *   line 60 GN error 9     strings compared in an "if"'s condition
+ *   line 62 GN error 9     a local of the type long in that "if"'s branch
+ *   line 64 GN error 9     strings compared in a "while"'s condition
+ *   line 66 GN error 9     a local of the type long in that loop's body
+ *   line 68 GN error 8     "/" in a branch of "?:"
+ *   line 71 GN error 9     a local of the type long in a branch "if (false)" never takes
+ *   line 76 GN error 1     a "switch" after a "return"
+ *   line 86 GN error 15    a function returning on some paths only
+ *   line 94 GN error 15    a function whose loop's condition is no constant
+ *   line 122 GN error 15   a function whose "while (true)" a "break" leaves
+ *   line 164 GN error 1    "throw"
+ *   line 169 GN error 1    "switch"
+ *   line 176 GN error 15   a function whose "foreach" can end
+ *   line 178 GN error 1    that "foreach"
+ *   line 187 GN error 9    a local of the type long after a "return"
+ */
+
+using KGVL;
+
+namespace FlowErrors;
+
+public class Program
+{
+    public static void Main()
+    {
+        int a = 3;
+        switch (a)
+        {
+            case 1:
+                a = 2;
+                break;
+        }
+        foreach (char letter in Text())
+        {
+        }
+        try
+        {
+            a = 4;
+        }
+        catch (Exception problem)
+        {
+            a = 5;
+        }
+        if (Text() == "x")
+        {
+            long first = 1;
+        }
+        while (Text() == "y")
+        {
+            long second = 2;
+        }
+        int halved = (a > 0) ? a / 2 : 1;
+        if (false)
+        {
+            long third = 3;
+        }
+        int b = SomePaths(a) + NotConstant(a) + Endless(a) + Forever(a) + Broken(a) + DoOnce(a) + IfTrue(a);
+        b += ElseBoth(a) + Thrown(a) + Switched(a) + Looped(a) + AfterReturn(a);
+        return;
+        switch (b)
+        {
+        }
+    }
+
+    private static string Text()
+    {
+        return "text";
+    }
+
+    private static int SomePaths(int x)
+    {
+        if (x > 0)
+        {
+            return 1;
+        }
+    }
+
+    private static int NotConstant(int x)
+    {
+        while (x >= int.MinValue)
+        {
+            x++;
+        }
+    }
+
+    private static int Endless(int x)
+    {
+        while (true)
+        {
+            if (x > 5)
+            {
+                return x;
+            }
+            x++;
+        }
+    }
+
+    private static int Forever(int x)
+    {
+        for (;;)
+        {
+            x++;
+        }
+    }
+
+    private static int Broken(int x)
+    {
+        while (true)
+        {
+            if (x > 5)
+            {
+                break;
+            }
+            x++;
+        }
+    }
+
+    private static int DoOnce(int x)
+    {
+        do
+        {
+            return x;
+        } while (true);
+    }
+
+    private static int IfTrue(int x)
+    {
+        if (true)
+        {
+            return x;
+        }
+    }
+
+    private static int ElseBoth(int x)
+    {
+        if (x > 0)
+        {
+            return 1;
+        }
+        else
+        {
+            return 2;
+        }
+    }
+
+    private static int Thrown(int x)
+    {
+        throw null;
+    }
+
+    private static int Switched(int x)
+    {
+        switch (x)
+        {
+            default:
+                return 1;
+        }
+    }
+
+    private static int Looped(int x)
+    {
+        foreach (char letter in Text())
+        {
+            return 1;
+        }
+    }
+
+    private static int AfterReturn(int x)
+    {
+        return x;
+        long fourth = 4;
+    }
+}

@@ -48,5 +48,5 @@ scoreboard objectives remove kgvl.scores_n
 scoreboard objectives add kgvl.scores_n dummy
 scoreboard objectives remove kgvl.scores_o
 scoreboard objectives add kgvl.scores_o dummy
-scoreboard players set kgvl kgvl.scores_3 31
-scoreboard players set kgvl kgvl.scores_7 -1
+scoreboard players set #kgvl kgvl.scores_3 31
+scoreboard players set #kgvl kgvl.scores_7 -1

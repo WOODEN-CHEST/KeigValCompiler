@@ -12,9 +12,10 @@ using KeigValCompiler.Semantician.Resolver;
 namespace KeigValCompiler.Generation;
 
 /* Builds the model of the datapack from the resolved code, as spec/runtime.md describes it, with only what the code
- * needs: Main and every function of the program's it calls, directly or not, each lowered into the intermediate
- * form, given the frames which keep its registers across the calls which can lead back into it, and written as a
- * function of commands of its own; the load tag runs Main's. When the commands use registers or the stack, the
+ * needs: Main and every function of the program's it calls, directly or not, from code which can run, each lowered
+ * into the intermediate form, given the frames which keep its registers across the calls which can lead back into
+ * it, and written as a function of commands of its own, followed by the functions made for its branches and loops;
+ * the load tag runs Main's. When the commands use registers or the stack, the
  * load tag runs a start function before it and an end function after it, each a top-level execution of its own: the
  * start function makes the objective of every register, removing it first, since one which a run left behind when
  * it did not end keeps its scores, sets the constants the functions read, and empties the stack, which such a run
@@ -51,7 +52,7 @@ internal sealed class DatapackGenerator
 
         int ErrorCount = _messages.ErrorCount;
         ConstantPool Constants = new();
-        IReadOnlyList<LoweredFunction> Functions = new ProgramLowerer(_context, _messages, Constants).Lower(main);
+        List<LoweredFunction> Functions = GetCalled(new ProgramLowerer(_context, _messages, Constants).Lower(main));
         IEnumerable<PackMember> Holders = Functions.Select(function => MemberRelations.GetHoldingMember(
             function.Function)).OfType<PackMember>().Distinct<PackMember>(ReferenceEqualityComparer.Instance);
         foreach (PackMember Holder in Holders)
@@ -74,8 +75,9 @@ internal sealed class DatapackGenerator
         DatapackModel Model = new();
         foreach (LoweredFunction Function in Functions)
         {
-            CommandEmitter.Emit(Function, Written[Function], Written);
             Model.Functions.Add(Written[Function]);
+            Model.Functions.AddRange(new FunctionWriter(Function, Written,
+                MemberRelations.GetQualifiedDisplayName(Function.Function)).Write());
         }
         AddLoadFunctions(Model, Written[Functions[0]], Constants);
         return Model;
@@ -83,6 +85,26 @@ internal sealed class DatapackGenerator
 
 
     // Private static methods.
+    /* The functions lowered which Main, the first, calls, directly or not, from code which can run, in the order
+     * they were lowered: one called only from code which never runs was lowered for what it reports alone. */
+    private static List<LoweredFunction> GetCalled(IReadOnlyList<LoweredFunction> lowered)
+    {
+        HashSet<LoweredFunction> Called = new(ReferenceEqualityComparer.Instance) { lowered[0] };
+        Stack<LoweredFunction> Pending = new();
+        Pending.Push(lowered[0]);
+        while (Pending.Count > 0)
+        {
+            foreach (LoweredFunction Callee in CallGraph.GetCallees(Pending.Pop()))
+            {
+                if (Called.Add(Callee))
+                {
+                    Pending.Push(Callee);
+                }
+            }
+        }
+        return lowered.Where(function => Called.Contains(function)).ToList();
+    }
+
     /* Whether a field or property is static and starts with a value which is not a constant, which initializing
      * its type works out. */
     private static bool IsInitializedWithType(PackMember member, BoundExpression? initialValue)

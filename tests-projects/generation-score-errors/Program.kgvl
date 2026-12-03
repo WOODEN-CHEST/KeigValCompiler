@@ -1,14 +1,20 @@
 /* What the compiler does not turn into commands in code working out ints and bools, each reported at its line, and
  * nothing dropped: checked arithmetic, which throws OverflowException, written in "checked" as a value and as a
  * block; "/" and "%", which throw DivideByZeroException; values of the types a score does not hold, locals of them, a
- * conversion to a smaller type, which narrows, one from a type a score does not hold, and an operator between strings;
- * a call to the library's; a right side of "&&" or "||" which gives a variable a value; any other value: an int's
- * "&", "~" and "<<", "?:", and a field, read, given a value and incremented; and statements other than declarations
- * and those giving values, "if", "while" and a "return" before the end. The statement after that "return" is turned
- * into commands, and reports nothing, and so are the calls to the program's own function Helper, in a value and as
- * a statement, Helper being turned into a datapack function of its own, which returns 1; with the errors, no
- * datapack is written.
- * Expected output, 27 errors:
+ * conversion to a smaller type, which narrows, one from a type a score does not hold, and an operator between
+ * strings; a call to the library's; and any other value: an int's "&", "~" and "<<", and a field, read, given a
+ * value and incremented.
+ *
+ * The rest is turned into commands, and reports nothing: the calls to the program's own function Helper, in a value
+ * and as a statement, Helper being turned into a datapack function of its own, which returns 1; the right side of
+ * "&&" or "||" which gives a variable a value, which runs only when the left side does not decide the result, under
+ * an "if" testing the left side's value; "?:", an "if" putting the value it picks into the local; the statement
+ * "if", whose empty branch needs no command; the statement "while", a function of its own which tests its condition
+ * first and calls itself for the next round; and a "return" before the end of Main, which returns from Main's
+ * function at once, the statement after it never running, so that it is lowered only for what it would report.
+ *
+ * With the errors, no datapack is written.
+ * Expected output, 21 errors:
  *
  *   line 53 GN error 7     checked "+"
  *   line 54 GN error 7     checked "++", in a block
@@ -25,18 +31,12 @@
  *   line 65 GN error 9     a cast to int of a long
  *   line 66 GN error 9     strings compared
  *   line 69 GN error 2     a call to a function of the library's
- *   line 70 GN error 11    "&&" whose right side gives a variable a value
- *   line 71 GN error 11    "||" whose right side increments a variable
  *   line 72 GN error 10    an int's "&"
  *   line 73 GN error 10    "~"
  *   line 74 GN error 10    "<<"
- *   line 75 GN error 10    "?:"
  *   line 76 GN error 10    a static field read
  *   line 77 GN error 10    a static field given a value
  *   line 78 GN error 10    a static field incremented
- *   line 79 GN error 1     "if"
- *   line 80 GN error 1     "while"
- *   line 81 GN error 1     a "return" which is not the last statement
  */
 
 using KGVL.Server;

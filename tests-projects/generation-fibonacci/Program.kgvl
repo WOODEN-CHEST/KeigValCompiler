@@ -1,0 +1,61 @@
+/* M2's program: the Fibonacci numbers from 0 to 15, each worked out twice, by a recursive function and by a loop,
+ * the results kept in locals, and the two compared; a message known when compiling says whether they agree, as the
+ * messages holding values known only when the datapack runs are not written yet. Main's loop is a function its
+ * rounds run as, testing its condition first, the next round called at the end of its body, as nothing in it
+ * returns; the "if" in it, of one command, is that command run by "execute if". Fib's base case returns before any
+ * call, so it pushes no frame: "execute if score <n> matches ..1 run return run scoreboard players get <n>". Its two
+ * calls lead back into it: n is kept in the frame across the first, written as n - 1 in place, and the first value
+ * across the second. FibLoop's loop keeps its three values in its registers from round to round, and calls no
+ * function. The "if" and "else" at the end of Main are its last code, so the "if" runs its message by "return run"
+ * and the else's message follows it. */
+
+using KGVL.Server;
+
+namespace Fibonacci;
+
+public class Program
+{
+    public static void Main()
+    {
+        int mismatches = 0;
+        for (int n = 0; n <= 15; n++)
+        {
+            int recursive = Fib(n);
+            int looped = FibLoop(n);
+            if (recursive != looped)
+            {
+                mismatches++;
+            }
+        }
+        if (mismatches == 0)
+        {
+            MinecraftServer.SendMessage("Fib: the recursive and the loop versions agree from 0 to 15");
+        }
+        else
+        {
+            MinecraftServer.SendMessage("Fib: the recursive and the loop versions differ");
+        }
+    }
+
+    private static int Fib(int n)
+    {
+        if (n < 2)
+        {
+            return n;
+        }
+        return Fib(n - 1) + Fib(n - 2);
+    }
+
+    private static int FibLoop(int n)
+    {
+        int previous = 0;
+        int current = 1;
+        for (int i = 0; i < n; i++)
+        {
+            int next = previous + current;
+            previous = current;
+            current = next;
+        }
+        return previous;
+    }
+}

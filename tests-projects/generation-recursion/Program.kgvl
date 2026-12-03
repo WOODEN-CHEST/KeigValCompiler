@@ -2,9 +2,8 @@
  * call which can lead back into them: before the call, the registers still read after it are saved in the current
  * frame, before the arguments block gives the parameters of a function calling itself their new values, and after
  * it they are read back. The frame is pushed before the first such call and removed after the last; the start
- * function sets the stack to an empty list and the end function removes it. None of these functions ends, as
- * nothing stops the recursion, so the datapack is checked as text, and by a model of the commands cutting the calls
- * at a depth.
+ * function sets the stack to an empty list and the end function removes it. Each function has a base case, which
+ * returns before any call, so that it pushes no frame: "execute if score <n> matches ... run return ...".
  *
  * Fib keeps n across its first call, saved before "n - 1" is written into n in place, and its first value across the
  * second. Even and Odd call each other; Even's first call to Odd goes into a temporary, as the second can lead to
@@ -30,17 +29,29 @@ public class Program
 
     private static int Fib(int n)
     {
+        if (n < 2)
+        {
+            return n;
+        }
         return Fib(n - 1) + Fib(n - 2);
     }
 
     private static int Even(int n)
     {
+        if (n <= 0)
+        {
+            return 1;
+        }
         return Pair(Odd(n - 1), Odd(n - 2));
     }
 
     private static int Odd(int n)
     {
-        int m = Twice(n) + n;
+        if (n <= 0)
+        {
+            return 0;
+        }
+        int m = Twice(n) - n;
         return Even(m - 1) - m;
     }
 
@@ -56,23 +67,39 @@ public class Program
 
     private static int Swap(int a, int b)
     {
-        int r = Swap(b, a);
+        if (a <= 0)
+        {
+            return b;
+        }
+        int r = Swap(b, a - 1);
         return r - a;
     }
 
     private static int Sum(int n, int total)
     {
+        if (n <= 0)
+        {
+            return total;
+        }
         return Sum(n - 1, total + n);
     }
 
     private static void Count(int n)
     {
+        if (n <= 0)
+        {
+            return;
+        }
         Count(n - 1);
-        Count(n + 1);
+        Count(n - 2);
     }
 
     private static int Kept(int n)
     {
+        if (n < 2)
+        {
+            return n;
+        }
         int a = Kept(n - 1);
         int b = Kept(n - 2);
         return a + b + n;
@@ -80,9 +107,13 @@ public class Program
 
     private static int Share(int n)
     {
-        int a = n * 2;
+        if (n <= 0)
+        {
+            return 1;
+        }
+        int a = n - 1;
         int b = Share(a) + a;
-        int c = b * 3;
+        int c = (b > n) ? n - 2 : n - 3;
         return Share(c) + c;
     }
 }

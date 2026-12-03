@@ -44,7 +44,7 @@ internal static class DatapackSyntax
      * main storage's list of frames, the stack. */
     internal const string ADMIN_MODULE_SUFFIX = "_admin";
     internal const string MAIN_STORAGE_PATH = "main";
-    internal const string SCORE_HOLDER = "kgvl";
+    internal const string SCORE_HOLDER = "#kgvl";
     internal const string STACK_KEY = "Stack";
 
     /* The digits counters are written with in generated names, most significant first: base 36 for the main

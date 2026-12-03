@@ -32,6 +32,7 @@ internal class Program
             new BaseListDepthTester(Library),
             new ConstantDepthTester(Library),
             new NestingDepthTester(Library),
+            new GenerationDepthTester(Library),
             new NumberProviderTester(),
             new DatapackCommandTester(),
             new DecimalTableTester(),

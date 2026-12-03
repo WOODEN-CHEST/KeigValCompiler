@@ -86,7 +86,8 @@ The object names are also sometimes used outside of just objects.
 
 ## Other names.
 
-Fake player score holders will have the name "kgvl".
+Fake player score holders will have the name "#kgvl". It starts with `#`, so that it is never a real player's
+score.
 
 The NBT storage in use use "{project_namespace}:main".
 

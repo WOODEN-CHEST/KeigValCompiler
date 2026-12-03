@@ -9,19 +9,25 @@ using KeigValCompiler.Semantician.Types;
 namespace KeigValCompiler.Generation;
 
 /* The registers of a function being lowered, each its own: one for each of its parameters and locals of a type a
- * score holds, and its temporaries. A local's is made when it is first asked for. A temporary holds what a
- * statement works out on the way, and once the statement is lowered, the temporaries are free for the statements
- * after it. Each register is named for messages after the function and what it holds, a temporary by its number. */
+ * score holds, its temporaries, and the two through which the datapack functions its body is written as tell each
+ * other what happened, the returned value and the outcome. A local's is made when it is first asked for. A
+ * temporary holds what a statement works out on the way, and once the statement is lowered, the temporaries are free
+ * for the statements after it. Each register is named for messages after the function and what it holds, a
+ * temporary by its number. */
 internal sealed class FunctionRegisters
 {
     // Static fields.
     private const char NAME_SEPARATOR = '.';
+    private const string RETURNED_VALUE_NAME = "returned value";
+    private const string OUTCOME_NAME = "outcome";
 
 
     // Internal fields.
     internal IReadOnlyDictionary<FunctionParameter, Register> Parameters => _parameters;
     internal IReadOnlyDictionary<LocalSymbol, Register> Locals => _locals;
     internal IReadOnlyList<Register> Temporaries => _temporaries;
+    internal Register ReturnedValue { get; private init; }
+    internal Register Outcome { get; private init; }
 
 
     // Private fields.
@@ -38,6 +44,8 @@ internal sealed class FunctionRegisters
     internal FunctionRegisters(string functionName)
     {
         _functionName = functionName ?? throw new ArgumentNullException(nameof(functionName));
+        ReturnedValue = new(_functionName + NAME_SEPARATOR + RETURNED_VALUE_NAME);
+        Outcome = new(_functionName + NAME_SEPARATOR + OUTCOME_NAME);
     }
 
 

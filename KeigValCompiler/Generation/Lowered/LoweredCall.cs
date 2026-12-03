@@ -24,6 +24,7 @@ internal sealed class LoweredCall : LoweredStatement
     internal override IEnumerable<Register> Reads => Callee.Parameters.Values;
     internal override IEnumerable<Register> Writes =>
         (Result == null) ? Array.Empty<Register>() : new[] { Result };
+    internal override IEnumerable<LoweredBlock> Blocks => new[] { Arguments };
 
 
     // Constructors.

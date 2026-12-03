@@ -27,9 +27,11 @@ namespace KeigValCompiler.Generation;
  * any-of needed inside an all-of is put into a temporary first, so that writing a condition never makes it larger.
  * It is put into a register, as 1 or 0, only where a value is needed. A comparison with a constant is a test of a
  * range, and one whose answer the constant decides, as "x < int.MinValue", is that constant. "&&" and "||" run their
- * right side only when the left one does not decide: a left side whose value is known decides when lowering, and
- * otherwise the right side is lowered as one which always runs, which only a side giving no variable a value may
- * be, since a test changes nothing.
+ * right side only when the left one does not decide: a left side whose value is known decides when lowering, a right
+ * side giving no variable a value and calling nothing is lowered as one which always runs, since a test changes
+ * nothing, and any other is run by an "if" testing the left side's value, kept in a temporary which the right side's
+ * value then replaces. "?:" runs only the value its condition picks, by an "if" whose branches each work out one
+ * into the register the value goes to, or the one picked alone when the condition is known.
  *
  * A call to a function of the program's is a call statement, whose arguments are worked out as C# works them out,
  * in the order they are written, and given to the called function's parameters: an argument which calls a function
@@ -45,7 +47,8 @@ namespace KeigValCompiler.Generation;
  *
  * What the compiler does not turn into commands throws a NotLoweredException at the part it is about: a checked
  * operation, "/" and "%", a value of a type a score does not hold, a call other than to a function of the
- * program's, a right side of "&&" or "||" giving a variable a value or calling a function, and any other value. */
+ * program's, and any other value. A value which is never worked out, the one "?:" does not pick when its condition
+ * is known, is still lowered for what it reports, into statements nothing keeps. */
 internal sealed class ValueLowerer
 {
     // Private fields.
@@ -126,6 +129,17 @@ internal sealed class ValueLowerer
         _output = new();
         LowerCall(call, null);
         return _output;
+    }
+
+    /* The statements working out the condition of an "if" or a loop, and the condition they leave to be tested: a
+     * constant, or a test of registers. */
+    internal (List<LoweredStatement> Statements, ConditionOperand Condition) LowerTest(BoundExpression condition)
+    {
+        ArgumentNullException.ThrowIfNull(condition, nameof(condition));
+
+        _output = new();
+        ConditionOperand Test = LowerCondition(condition);
+        return (_output, Test);
     }
 
     /* The statements leaving the function with a value, worked out as an operand: a constant, or the register
@@ -256,6 +270,24 @@ internal sealed class ValueLowerer
     private void Emit(LoweredStatement statement)
     {
         _output.Add(statement);
+    }
+
+    /* The statements an action lowers, as a block of their own, which the statements around it do not hold. */
+    private LoweredBlock LowerBlock(Action lower)
+    {
+        List<LoweredStatement> Outer = _output;
+        _output = new();
+        try
+        {
+            lower();
+            LoweredBlock Block = new();
+            Block.Statements.AddRange(_output);
+            return Block;
+        }
+        finally
+        {
+            _output = Outer;
+        }
     }
 
     /* The error for a value of a type a score holds which the compiler does not work out. */
@@ -402,6 +434,10 @@ internal sealed class ValueLowerer
                 LowerCall(Call, destination);
                 return;
 
+            case BoundConditional Conditional:
+                LowerConditionalInto(Conditional, destination);
+                return;
+
             default:
                 throw NotLoweredValue(value);
         }
@@ -441,7 +477,7 @@ internal sealed class ValueLowerer
             case BoundUnaryOperator Unary when GetIntrinsic(Unary.Source, Unary.Method) == IntrinsicOperation.Plus:
                 return LowerOperand(Unary.Operand);
 
-            case BoundUnaryOperator or BoundBinaryOperator or BoundCall:
+            case BoundUnaryOperator or BoundBinaryOperator or BoundCall or BoundConditional:
                 Register Temporary = _registers.TakeTemporary();
                 LowerValueInto(value, Temporary);
                 return ScoreOperand.FromRegister(Temporary);
@@ -567,6 +603,33 @@ internal sealed class ValueLowerer
         (Register Target, int Amount) = GetIncrementTarget(increment);
         Emit(new LoweredCopy(destination, Target));
         Emit(new LoweredAdd(Target, Amount));
+    }
+
+    /* "condition ? whenTrue : whenFalse" worked out into a register, only the value the condition picks running: by
+     * an "if" whose branches each work out one of them into the register, or, when the condition is known, the one
+     * it picks alone, the other lowered for what it reports into statements nothing keeps. */
+    private void LowerConditionalInto(BoundConditional conditional, Register destination)
+    {
+        ConditionOperand Test = LowerCondition(conditional.Condition);
+        if (!Test.IsConstant)
+        {
+            LoweredBlock Then = LowerBlock(() => LowerValueInto(conditional.WhenTrue, destination));
+            LoweredBlock Else = LowerBlock(() => LowerValueInto(conditional.WhenFalse, destination));
+            Emit(new LoweredIf(Test.Test!, Then, Else));
+            return;
+        }
+
+        foreach (BoundExpression Value in new[] { conditional.WhenTrue, conditional.WhenFalse })
+        {
+            if (ReferenceEquals(Value, Test.Constant ? conditional.WhenTrue : conditional.WhenFalse))
+            {
+                LowerValueInto(Value, destination);
+            }
+            else
+            {
+                LowerBlock(() => LowerValueInto(Value, destination));
+            }
+        }
     }
 
     /* Unary "+" and "-" of an int worked out into a register: "-x" is 0 - x, or x times -1 in place. */
@@ -750,7 +813,10 @@ internal sealed class ValueLowerer
         }
     }
 
-    /* "&&" and "||", whose right side runs only when the left one does not decide the result. */
+    /* "&&" and "||", whose right side runs only when the left one does not decide the result: decided when lowering
+     * when the left side is known, tested along with it when it gives no variable a value and calls nothing, and
+     * otherwise run by an "if" testing the left side's value, which a temporary holds until the right side's value
+     * replaces it, the temporary already holding the left side when it is one. */
     private ConditionOperand LowerLogical(BoundBinaryOperator logical)
     {
         bool IsAnd = logical.Operator == StatementOperator.ConditionalAnd;
@@ -759,13 +825,27 @@ internal sealed class ValueLowerer
         {
             return (Left.Constant == IsAnd) ? LowerCondition(logical.Right) : Left;
         }
-        if (HasEffect(logical.Right))
+        if (!HasEffect(logical.Right))
         {
-            throw NotLowered(_errorCreator.ConditionalEffectNotGenerated.CreateOptions(IsAnd
-                ? KGVL.OPERATOR_CONDITIONAL_AND : KGVL.OPERATOR_CONDITIONAL_OR), logical);
+            ConditionOperand Right = LowerCondition(logical.Right);
+            return IsAnd ? And(Left, Right) : Or(Left, Right);
         }
-        ConditionOperand Right = LowerCondition(logical.Right);
-        return IsAnd ? And(Left, Right) : Or(Left, Right);
+
+        Register Result;
+        if ((Left.Holder != null)
+            && _registers.Temporaries.Contains(Left.Holder, ReferenceEqualityComparer.Instance))
+        {
+            Result = Left.Holder;
+        }
+        else
+        {
+            Result = _registers.TakeTemporary();
+            StoreCondition(Result, Left);
+        }
+        LoweredCondition IsUndecided = ConditionOperand.FromHolder(Result).Test!;
+        LoweredBlock RightSide = LowerBlock(() => StoreCondition(Result, LowerCondition(logical.Right)));
+        Emit(new LoweredIf(IsAnd ? IsUndecided : new LoweredNot(IsUndecided), RightSide, new()));
+        return ConditionOperand.FromHolder(Result);
     }
 
     /* A comparison of two ints, the left operand copied first when the right one changes the variable it reads. */

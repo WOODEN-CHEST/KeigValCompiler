@@ -104,6 +104,13 @@ values to sixty digits.
    The code should be written so that anyone can pick it up without having to sort through 
    "decision xyz done on date abc as step G7 of plan cfg".
    Keep open questions out of the code and documentation out as well, allow only in private git ignored files.
+9. **Cap memory and time when running anything on large or generated input.** Work in the compiler can grow
+   exponentially with how deeply code is nested, as generation's writing of nested branches and loops can, and a test
+   on deeply nested generated code can then use up the machine's memory and crash it. Run the compiler, the tests and
+   scripts on such input under a cap, as in
+   `systemd-run --user --scope -p MemoryMax=8G -p MemorySwapMax=0 timeout 600 <command>` (`ulimit -v` does not work
+   for dotnet, which reserves far more address space than it uses). Grow a stress input a step at a time, and stop
+   when the time or memory doubles from one step to the next: that is the growth to find, not to push further.
 
 ## Documents
 

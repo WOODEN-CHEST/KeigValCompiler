@@ -10,13 +10,19 @@ namespace KeigValCompiler.Generation;
  * call, each register of the function's own which is live after it is saved in the current frame, but for the one
  * the call's value goes into, and after the call each is read back; a call with nothing live after it saves
  * nothing. The saves come before the call's arguments block, which gives the parameters of a function calling
- * itself their new values. The frame is pushed before the first call which saves something and removed after the
- * last one's registers are read back, so that a part of the function making no such call pushes nothing.
+ * itself their new values.
+ *
+ * Every block has frames of its own: the frame is pushed before the first call of the block's own statements which
+ * saves something, and removed after the last one's registers are read back, so that a part of the function making
+ * no such call, as a base case returning before its calls, pushes nothing. A frame pushed in a loop's body is
+ * removed in the same round. A "return", "break" or "continue" between a block's push and its removal which leaves
+ * the block removes the frame first: every "return", and every "break" and "continue" of a loop around the block,
+ * however deep in the block's statements it is, so that each frame a path pushes is removed once on it.
  *
  * Each register saved keeps one key within the function, and registers which are never live at the same time may
  * share one. The keys are numbered, every function's first being the same, as two functions' frames never meet. A
- * register still holding the value kept under its key, as nothing has given it another since it was saved or read
- * back, is not saved again. */
+ * register still holding the value kept under its key in the block's frame, as nothing has given it another since it
+ * was saved or read back, is not saved again. */
 internal sealed class FrameInserter
 {
     // Static fields.
@@ -57,60 +63,136 @@ internal sealed class FrameInserter
                 Saves.Add(Call, Saved);
             }
         }
-        if (Saves.Count == 0)
+        if (Saves.Count > 0)
+        {
+            Dictionary<Register, StorageKey> Keys = AssignKeys(Saves.Values.SelectMany(saved => saved), Live);
+            InsertFrames(function, function.Body, Saves, Keys);
+        }
+    }
+
+
+    // Private static methods.
+    /* Whether a statement leaves a block: a "return", or a "break" or a "continue" of a loop which is not among the
+     * loops inside the block. */
+    private static bool IsLeaving(LoweredStatement statement, IReadOnlySet<LoweredLoopLabel> innerLoops)
+    {
+        return statement switch
+        {
+            LoweredReturn => true,
+            LoweredBreak Break => !innerLoops.Contains(Break.Loop),
+            LoweredContinue Continue => !innerLoops.Contains(Continue.Loop),
+            _ => false
+        };
+    }
+
+    /* Puts a removal of the current frame before every statement in a statement's blocks which leaves the block the
+     * statement is in, the loops the statement holds being inside that block. */
+    private static void InsertRemovals(LoweredStatement statement, IReadOnlySet<LoweredLoopLabel> innerLoops)
+    {
+        if (statement is LoweredLoop Loop)
+        {
+            HashSet<LoweredLoopLabel> WithLoop = new(innerLoops, ReferenceEqualityComparer.Instance);
+            WithLoop.Add(Loop.Label);
+            innerLoops = WithLoop;
+        }
+        foreach (LoweredBlock Block in statement.Blocks)
+        {
+            for (int Index = Block.Statements.Count - 1; Index >= 0; Index--)
+            {
+                LoweredStatement Inner = Block.Statements[Index];
+                if (IsLeaving(Inner, innerLoops))
+                {
+                    Block.Statements.Insert(Index, new LoweredPopFrame());
+                }
+                else
+                {
+                    InsertRemovals(Inner, innerLoops);
+                }
+            }
+        }
+    }
+
+    /* Every register a statement gives a value, the statements of its blocks included. */
+    private static IEnumerable<Register> GetAllWrites(LoweredStatement statement)
+    {
+        return statement.Writes.Concat(statement.Blocks.SelectMany(block => block.Statements)
+            .SelectMany(GetAllWrites));
+    }
+
+
+    // Private methods.
+    /* Puts the frame statements into a block and every block its statements hold. */
+    private void InsertFrames(LoweredFunction function,
+        LoweredBlock block,
+        Dictionary<LoweredCall, List<Register>> saves,
+        Dictionary<Register, StorageKey> keys)
+    {
+        foreach (LoweredBlock Inner in block.Statements.SelectMany(statement => statement.Blocks))
+        {
+            InsertFrames(function, Inner, saves, keys);
+        }
+
+        List<int> Saving = Enumerable.Range(0, block.Statements.Count).Where(index =>
+            (block.Statements[index] is LoweredCall Call) && saves.ContainsKey(Call)).ToList();
+        if (Saving.Count == 0)
         {
             return;
         }
 
-        /* The body again, with the frame statements; the registers holding what is kept under their keys. */
-        Dictionary<Register, StorageKey> Keys = AssignKeys(Saves.Values.SelectMany(saved => saved), Live);
+        /* The block again, with the frame statements; the registers holding what is kept under their keys. */
+        int First = Saving[0];
+        int Last = Saving[^1];
         List<LoweredStatement> Statements = new();
         HashSet<Register> Kept = new(ReferenceEqualityComparer.Instance);
-        int RemainingCount = Saves.Count;
-        foreach (LoweredStatement Statement in function.Body.Statements)
+        HashSet<LoweredLoopLabel> NoLoops = new(ReferenceEqualityComparer.Instance);
+        for (int Index = 0; Index < block.Statements.Count; Index++)
         {
-            if ((Statement is not LoweredCall Call) || !Saves.TryGetValue(Call, out List<Register>? Saved))
+            LoweredStatement Statement = block.Statements[Index];
+            if ((Statement is not LoweredCall Call) || !saves.TryGetValue(Call, out List<Register>? Saved))
             {
+                if ((Index > First) && (Index < Last))
+                {
+                    if (IsLeaving(Statement, NoLoops))
+                    {
+                        Statements.Add(new LoweredPopFrame());
+                    }
+                    InsertRemovals(Statement, NoLoops);
+                }
                 Statements.Add(Statement);
                 Forget(Kept, function, Statement);
                 continue;
             }
 
-            if (RemainingCount == Saves.Count)
+            if (Index == First)
             {
                 Statements.Add(new LoweredPushFrame());
             }
             Statements.AddRange(Saved.Where(register => !Kept.Contains(register))
-                .Select(register => new LoweredSave(register, Keys[register])));
+                .Select(register => new LoweredSave(register, keys[register])));
             Statements.Add(Call);
-            Statements.AddRange(Saved.Select(register => new LoweredRestore(register, Keys[register])));
+            Statements.AddRange(Saved.Select(register => new LoweredRestore(register, keys[register])));
             Kept.Clear();
             Kept.UnionWith(Saved);
-            RemainingCount--;
-            if (RemainingCount == 0)
+            if (Index == Last)
             {
                 Statements.Add(new LoweredPopFrame());
             }
         }
-        function.Body.Statements.Clear();
-        function.Body.Statements.AddRange(Statements);
+        block.Statements.Clear();
+        block.Statements.AddRange(Statements);
     }
 
-
-    // Private methods.
     /* Takes out of the registers holding what is kept under their keys those a statement can give another value:
-     * those it gives one, those its arguments block gives one when it is a call, and every one when it is a call
-     * which can lead back into the function. */
+     * those it or a statement of its blocks gives one, and every one when it holds a call which can lead back into
+     * the function. */
     private void Forget(HashSet<Register> kept, LoweredFunction function, LoweredStatement statement)
     {
-        kept.ExceptWith(statement.Writes);
-        if (statement is LoweredCall Call)
+        kept.ExceptWith(GetAllWrites(statement));
+        LoweredBlock Held = new();
+        Held.Statements.Add(statement);
+        if (CallGraph.GetCalls(Held).Any(call => _graph.CanLeadBack(function, call)))
         {
-            kept.ExceptWith(Call.Arguments.Statements.SelectMany(argument => argument.Writes));
-            if (_graph.CanLeadBack(function, Call))
-            {
-                kept.Clear();
-            }
+            kept.Clear();
         }
     }
 

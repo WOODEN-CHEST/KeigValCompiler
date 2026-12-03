@@ -37,11 +37,23 @@ internal sealed class CallGraph
 
 
     // Internal static methods.
-    /* The calls a block makes, in the order they run. A call's arguments block makes none. */
+    /* The calls a block makes, those of the blocks its statements hold included, in the order they are written.
+     * A call's arguments block makes none. */
     internal static IEnumerable<LoweredCall> GetCalls(LoweredBlock block)
     {
         ArgumentNullException.ThrowIfNull(block, nameof(block));
-        return block.Statements.OfType<LoweredCall>();
+        foreach (LoweredStatement Statement in block.Statements)
+        {
+            if (Statement is LoweredCall Call)
+            {
+                yield return Call;
+                continue;
+            }
+            foreach (LoweredCall Inner in Statement.Blocks.SelectMany(GetCalls))
+            {
+                yield return Inner;
+            }
+        }
     }
 
     /* The functions a function calls, each once, in the order first called. */
