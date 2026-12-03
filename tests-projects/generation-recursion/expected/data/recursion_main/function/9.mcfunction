@@ -1,0 +1,8 @@
+data modify storage recursion:main Stack append value {}
+execute store result storage recursion:main Stack[-1].0 int 1 run scoreboard players get kgvl kgvl.recursion_a
+scoreboard players remove kgvl kgvl.recursion_a 1
+function recursion_main:9
+execute store result score kgvl kgvl.recursion_a run data get storage recursion:main Stack[-1].0
+data remove storage recursion:main Stack[-1]
+scoreboard players add kgvl kgvl.recursion_a 1
+function recursion_main:9

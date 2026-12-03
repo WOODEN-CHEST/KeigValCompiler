@@ -10,6 +10,8 @@ internal sealed class LoweredAdd : LoweredStatement
     // Internal fields.
     internal Register Target { get; private init; }
     internal int Amount { get; private init; }
+    internal override IEnumerable<Register> Reads => new[] { Target };
+    internal override IEnumerable<Register> Writes => new[] { Target };
 
 
     // Constructors.

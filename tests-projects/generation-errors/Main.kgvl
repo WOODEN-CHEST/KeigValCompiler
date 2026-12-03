@@ -1,10 +1,10 @@
 /* What the compiler does not turn into commands, each reported at its line, and nothing dropped: a local of a
- * type no score holds, a call to a function which sends no message, a message read from a variable, and a "return"
- * before the end. A message known when compiling, before them or after the "return", is turned into a command, and
- * reports nothing. Expected output, 4 errors:
+ * type no score holds, a message read from a variable, and a "return" before the end. A message known when
+ * compiling, before them or after the "return", is turned into a command, and reports nothing, and so is the call
+ * to Helper, a function of the program's which sends no message, which is turned into a datapack function of its
+ * own. Expected output, 3 errors:
  *
  *   line 21 GN error 9     a local of the type TextComponent, which no score holds
- *   line 23 GN error 2     a call to a function which sends no message
  *   line 24 GN error 3     a message read from a local
  *   line 25 GN error 1     a "return" which is not the last statement
  */

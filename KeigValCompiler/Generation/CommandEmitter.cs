@@ -1,5 +1,8 @@
+using KeigValCompiler.Datapack;
 using KeigValCompiler.Datapack.Commands;
+using KeigValCompiler.Datapack.NumberProviders;
 using KeigValCompiler.Datapack.Pack;
+using KeigValCompiler.Datapack.Storage;
 using KeigValCompiler.Generation.Lowered;
 
 namespace KeigValCompiler.Generation;
@@ -13,24 +16,56 @@ namespace KeigValCompiler.Generation;
  * single tests, "unless" for a negated one. Putting a single test into a register is one command,
  * "execute store success score <register> if|unless ...", which stores 1 when the test passes and 0 when it fails.
  * Any other condition sets the register to 0, and then to 1 under each of its all-ofs, one "execute" each, as an
- * "execute" which stops at a test before its last stores nothing. */
+ * "execute" which stops at a test before its last stores nothing.
+ *
+ * A call is its arguments block, then "function <f>", or "execute store result score <register> run function <f>"
+ * for a value which goes into a register, as spec/control_flow.md gives it. A return of a constant is
+ * "return <value>", and of a register "return run scoreboard players get <register>", unless the command before it
+ * has the register's new value as its result, as the operations of "scoreboard players" have, and the call of a
+ * function returning a value has its value: that command is then run by "return run" in its place, so that the
+ * function's value is the command's result and a call there is a tail call. The frame statements are written as
+ * "data modify storage <main> Stack append value {}", "execute store result storage <main> Stack[-1].<key> int 1
+ * run scoreboard players get <register>", "execute store result score <register> run data get storage <main>
+ * Stack[-1].<key>", and "data remove storage <main> Stack[-1]". */
 internal static class CommandEmitter
 {
+    // Static fields.
+    /* The stack, a list of frames, and the current frame, its last. */
+    private static readonly StoragePlace STACK = new(StorageKey.CreateFixed(DatapackSyntax.STACK_KEY));
+    private static readonly StoragePlace FRAME = STACK.Element(-1);
+
+
     // Internal static methods.
-    internal static void Emit(LoweredFunction function, DatapackFunction target)
+    /* Writes a function's commands into the datapack function made for it, a call naming the function made for
+     * the function it calls. */
+    internal static void Emit(LoweredFunction function,
+        DatapackFunction target,
+        IReadOnlyDictionary<LoweredFunction, DatapackFunction> functions)
     {
         ArgumentNullException.ThrowIfNull(function, nameof(function));
         ArgumentNullException.ThrowIfNull(target, nameof(target));
+        ArgumentNullException.ThrowIfNull(functions, nameof(functions));
 
+        LoweredStatement? Previous = null;
         foreach (LoweredStatement Statement in function.Body.Statements)
         {
-            EmitStatement(Statement, target.Commands);
+            if (Statement is LoweredReturn Return)
+            {
+                EmitReturn(Return, Previous, target.Commands, functions);
+            }
+            else
+            {
+                EmitStatement(Statement, target.Commands, functions);
+            }
+            Previous = Statement;
         }
     }
 
 
     // Private static methods.
-    private static void EmitStatement(LoweredStatement statement, List<DatapackCommand> commands)
+    private static void EmitStatement(LoweredStatement statement,
+        List<DatapackCommand> commands,
+        IReadOnlyDictionary<LoweredFunction, DatapackFunction> functions)
     {
         switch (statement)
         {
@@ -62,10 +97,81 @@ internal static class CommandEmitter
                     : new TellrawCommand(CommandSyntax.SELECTOR_ALL_PLAYERS, Send.Message));
                 break;
 
+            case LoweredCall Call:
+                foreach (LoweredStatement Argument in Call.Arguments.Statements)
+                {
+                    EmitStatement(Argument, commands, functions);
+                }
+                DatapackCommand Run = new FunctionCommand(GetFunction(Call.Callee, functions));
+                commands.Add((Call.Result == null) ? Run
+                    : new ExecuteCommand(new StoreScoreClause(StoreKind.Result, Call.Result), Run));
+                break;
+
+            case LoweredPushFrame:
+                commands.Add(new DataModifyValueCommand(STACK, DataModification.Append, new NbtCompound()));
+                break;
+
+            case LoweredSave Save:
+                commands.Add(new ExecuteCommand(new StoreStorageClause(StoreKind.Result, FRAME.Key(Save.Key), 1),
+                    new ScoreGetCommand(Save.Register)));
+                break;
+
+            case LoweredRestore Restore:
+                commands.Add(new ExecuteCommand(new StoreScoreClause(StoreKind.Result, Restore.Register),
+                    new DataGetCommand(FRAME.Key(Restore.Key), null)));
+                break;
+
+            case LoweredPopFrame:
+                commands.Add(new DataRemoveCommand(FRAME));
+                break;
+
             default:
                 throw new InvalidOperationException($"{statement.GetType().Name} is no statement of the "
                     + "intermediate form which is written as commands.");
         }
+    }
+
+    /* A return: of a constant, of the register the command before it gives its result to, run by "return run" in
+     * its place, or of a register as "scoreboard players get" gives it. */
+    private static void EmitReturn(LoweredReturn statement,
+        LoweredStatement? previous,
+        List<DatapackCommand> commands,
+        IReadOnlyDictionary<LoweredFunction, DatapackFunction> functions)
+    {
+        if (statement.IsConstant)
+        {
+            commands.Add(new ReturnValueCommand(statement.Constant));
+            return;
+        }
+
+        Register Value = statement.Value!;
+        switch (previous)
+        {
+            case LoweredOperation Operation when ReferenceEquals(Operation.Target, Value):
+            case LoweredCopy Copy when ReferenceEquals(Copy.Target, Value):
+            case LoweredAdd Add when ReferenceEquals(Add.Target, Value):
+                commands[^1] = new ReturnRunCommand(commands[^1]);
+                return;
+
+            case LoweredCall Call when ReferenceEquals(Call.Result, Value):
+                commands[^1] = new ReturnRunCommand(new FunctionCommand(GetFunction(Call.Callee, functions)));
+                return;
+
+            default:
+                commands.Add(new ReturnRunCommand(new ScoreGetCommand(Value)));
+                return;
+        }
+    }
+
+    private static DatapackFunction GetFunction(LoweredFunction function,
+        IReadOnlyDictionary<LoweredFunction, DatapackFunction> functions)
+    {
+        if (!functions.TryGetValue(function, out DatapackFunction? Found))
+        {
+            throw new InvalidOperationException($"\"{function.Function}\" is called, but no function of the "
+                + "datapack is made for it.");
+        }
+        return Found;
     }
 
     private static void EmitSetCondition(LoweredSetCondition setCondition, List<DatapackCommand> commands)

@@ -1,6 +1,8 @@
+using KeigValCompiler.Datapack;
 using KeigValCompiler.Datapack.Commands;
 using KeigValCompiler.Datapack.NumberProviders;
 using KeigValCompiler.Datapack.Pack;
+using KeigValCompiler.Datapack.Storage;
 using KeigValCompiler.Error;
 using KeigValCompiler.Generation.Lowered;
 using KeigValCompiler.Semantician.Bound;
@@ -10,13 +12,15 @@ using KeigValCompiler.Semantician.Resolver;
 namespace KeigValCompiler.Generation;
 
 /* Builds the model of the datapack from the resolved code, as spec/runtime.md describes it, with only what the code
- * needs: Main, lowered into the intermediate form and written as a function of commands, which the load tag runs.
- * When its commands use registers, the load tag runs a start function before it and an end function after it, each
- * a top-level execution of its own: the start function makes the objective of every register, removing it first,
- * since one which a run left behind when it did not end keeps its scores, and sets the constants the functions
- * read; the end function removes every objective. What the compiler does not turn into commands is reported, and
- * then there is no model. That includes what runs before Main, as C# runs it: the initialization of the type
- * holding it. */
+ * needs: Main and every function of the program's it calls, directly or not, each lowered into the intermediate
+ * form, given the frames which keep its registers across the calls which can lead back into it, and written as a
+ * function of commands of its own; the load tag runs Main's. When the commands use registers or the stack, the
+ * load tag runs a start function before it and an end function after it, each a top-level execution of its own: the
+ * start function makes the objective of every register, removing it first, since one which a run left behind when
+ * it did not end keeps its scores, sets the constants the functions read, and empties the stack, which such a run
+ * can leave frames on; the end function removes every objective and the stack. What the compiler does not turn into
+ * commands is reported, and then there is no model. That includes what C# runs before a function the datapack runs:
+ * the initialization of the type holding it. */
 internal sealed class DatapackGenerator
 {
     // Static fields.
@@ -46,19 +50,34 @@ internal sealed class DatapackGenerator
         ArgumentNullException.ThrowIfNull(main, nameof(main));
 
         int ErrorCount = _messages.ErrorCount;
-        ReportTypeInitialization(main);
         ConstantPool Constants = new();
-        LoweredFunction Lowered = new FunctionLowerer(_context, _messages, Constants, main).Lower();
+        IReadOnlyList<LoweredFunction> Functions = new ProgramLowerer(_context, _messages, Constants).Lower(main);
+        IEnumerable<PackMember> Holders = Functions.Select(function => MemberRelations.GetHoldingMember(
+            function.Function)).OfType<PackMember>().Distinct<PackMember>(ReferenceEqualityComparer.Instance);
+        foreach (PackMember Holder in Holders)
+        {
+            ReportTypeInitialization(Holder);
+        }
         if (_messages.ErrorCount > ErrorCount)
         {
             return null;
         }
 
+        FrameInserter Frames = new(new CallGraph(Functions));
+        Dictionary<LoweredFunction, DatapackFunction> Written = new(ReferenceEqualityComparer.Instance);
+        foreach (LoweredFunction Function in Functions)
+        {
+            Frames.Insert(Function);
+            Written.Add(Function, new(MemberRelations.GetQualifiedDisplayName(Function.Function)));
+        }
+
         DatapackModel Model = new();
-        DatapackFunction Load = new(MemberRelations.GetQualifiedDisplayName(main));
-        CommandEmitter.Emit(Lowered, Load);
-        Model.Functions.Add(Load);
-        AddLoadFunctions(Model, Load, Constants);
+        foreach (LoweredFunction Function in Functions)
+        {
+            CommandEmitter.Emit(Function, Written[Function], Written);
+            Model.Functions.Add(Written[Function]);
+        }
+        AddLoadFunctions(Model, Written[Functions[0]], Constants);
         return Model;
     }
 
@@ -72,17 +91,18 @@ internal sealed class DatapackGenerator
             && (initialValue.ConstantValue == null);
     }
 
-    /* The functions the load tag runs, in order: Main's alone when no command uses a register, and otherwise the
-     * start function, Main's and the end function, which the model holds in that order too. */
+    /* The functions the load tag runs, in order: Main's alone when no command uses a register or the stack, and
+     * otherwise the start function, Main's and the end function, which the model holds first and last. */
     private static void AddLoadFunctions(DatapackModel model, DatapackFunction main, ConstantPool constants)
     {
         DatapackUses Uses = new(model);
-        if (Uses.StorageRoots.Count > 0)
+        StoragePlace Stack = new(StorageKey.CreateFixed(DatapackSyntax.STACK_KEY));
+        if (Uses.StorageRoots.Any(root => !root.Equals(Stack.Root)))
         {
-            throw new NotImplementedException("The datapack's commands keep data in its storage, which the end of "
-                + "the load operation does not remove.");
+            throw new NotImplementedException("The datapack's commands keep data in its storage outside the stack, "
+                + "which the load operation's start and end functions do not prepare and remove.");
         }
-        if (Uses.Registers.Count == 0)
+        if ((Uses.Registers.Count == 0) && (Uses.StorageRoots.Count == 0))
         {
             model.LoadFunctions.Add(main);
             return;
@@ -100,6 +120,11 @@ internal sealed class DatapackGenerator
         {
             Start.Commands.Add(new ScoreChangeCommand(ScoreChange.Set, Holder, Value));
         }
+        if (Uses.StorageRoots.Count > 0)
+        {
+            Start.Commands.Add(new DataModifyValueCommand(Stack, DataModification.Set, new NbtList()));
+            End.Commands.Add(new DataRemoveCommand(Stack));
+        }
         model.Functions.Insert(0, Start);
         model.Functions.Add(End);
         model.LoadFunctions.AddRange(new[] { Start, main, End });
@@ -107,23 +132,22 @@ internal sealed class DatapackGenerator
 
 
     // Private methods.
-    /* What initializes the type holding Main, which C# runs before Main: its static constructor, and the values its
-     * static fields and properties start with which are not constants. The compiler does not turn a type's
-     * initialization into commands, so each is reported rather than dropped, but for a static constructor with
-     * nothing in its body, which does nothing. */
-    private void ReportTypeInitialization(PackFunction main)
+    /* What initializes a type holding a function the datapack runs, which C# runs before the first of them: its
+     * static constructor, and the values its static fields and properties start with which are not constants. The
+     * compiler does not turn a type's initialization into commands, so each is reported rather than dropped, but
+     * for a static constructor with nothing in its body, which does nothing. */
+    private void ReportTypeInitialization(PackMember holder)
     {
-        PackMember Holder = MemberRelations.GetHoldingMember(main)!;
-        IPackFunctionHolder Functions = (IPackFunctionHolder)Holder;
+        IPackFunctionHolder Functions = (IPackFunctionHolder)holder;
         IEnumerable<PackMember> Constructors = Functions.Functions.Where(function => (function is PackConstructor)
             && MemberRelations.IsStaticMember(function)
             && ((function.BoundBody == null) || (function.BoundBody.Statements.Count > 0)));
-        IEnumerable<PackMember> Fields = ((IPackFieldHolder)Holder).Fields.Where(
+        IEnumerable<PackMember> Fields = ((IPackFieldHolder)holder).Fields.Where(
             field => IsInitializedWithType(field, field.BoundInitialValue));
         IEnumerable<PackMember> Properties = Functions.Properties.Where(
             property => IsInitializedWithType(property, property.BoundInitialValue));
 
-        string HolderName = MemberRelations.GetDisplayName(Holder);
+        string HolderName = MemberRelations.GetDisplayName(holder);
         foreach (PackMember Member in Constructors.Concat(Fields).Concat(Properties))
         {
             _messages.AddError(_context.ErrorCreator.TypeInitializationNotGenerated.CreateOptions(HolderName),

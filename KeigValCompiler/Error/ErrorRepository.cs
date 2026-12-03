@@ -2209,7 +2209,8 @@ internal class ErrorRepository
         "The compiler does not turn this statement into commands. In the datapack's code it handles blocks, the " +
         "declarations of locals, statements giving a local or a parameter a value, as " +
         $"\"x {KGVL.ASSIGN} 5{KGVL.SEMICOLON}\", \"x {KGVL.ASSIGN_ADD} 2{KGVL.SEMICOLON}\" and " +
-        $"\"x{KGVL.OPERATOR_INCREMENT}{KGVL.SEMICOLON}\" do, calls which send a message known when compiling, as " +
+        $"\"x{KGVL.OPERATOR_INCREMENT}{KGVL.SEMICOLON}\" do, calls to the static functions of the program's code, " +
+        "calls which send a message known when compiling, as " +
         $"\"MinecraftServer{KGVL.MEMBER_ACCESS}SendMessage{KGVL.OPEN_PARENTHESIS}{KGVL.DOUBLE_QUOTE}Hello" +
         $"{KGVL.DOUBLE_QUOTE}{KGVL.CLOSE_PARENTHESIS}\" does, and a \"{KGVL.KEYWORD_RETURN}\" at the end of a " +
         "function");
@@ -2217,7 +2218,8 @@ internal class ErrorRepository
     internal virtual ErrorDefinition CallNotGenerated { get; } = new(2,
         CompilerMessageCategory.Generation,
         "The compiler does not turn a call to \"{0}\" into commands. In the datapack's code it handles the calls " +
-        "which send a message to every player: MinecraftServer's SendMessage and SendActionBar");
+        "to the static functions of the program's code, and the calls which send a message to every player: " +
+        "MinecraftServer's SendMessage and SendActionBar");
 
     internal virtual ErrorDefinition MessageNotKnown { get; } = new(3,
         CompilerMessageCategory.Generation,
@@ -2228,7 +2230,7 @@ internal class ErrorRepository
 
     internal virtual ErrorDefinition TypeInitializationNotGenerated { get; } = new(4,
         CompilerMessageCategory.Generation,
-        $"This runs when \"{{0}}\" is initialized, before its function \"{KGVL.ENTRY_POINT_NAME}\" does, and " +
+        "This runs when \"{0}\" is initialized, before the first of its functions which the datapack runs, and " +
         "the compiler does not turn a type's initialization into commands: a static constructor, and the value " +
         "a static field or property starts with which is not a constant. Do what it does in " +
         $"\"{KGVL.ENTRY_POINT_NAME}\" instead");
@@ -2266,9 +2268,10 @@ internal class ErrorRepository
     internal virtual ErrorDefinition ValueNotGenerated { get; } = new(10,
         CompilerMessageCategory.Generation,
         "The compiler does not turn this value into commands. In the datapack's code it works out constants, the " +
-        $"locals and parameters of the types \"{KGVL.KEYWORD_INT}\" and \"{KGVL.KEYWORD_BOOL}\", the operators " +
-        $"\"{KGVL.OPERATOR_ADD}\" and \"{KGVL.OPERATOR_SUBTRACT}\", unary and binary, and " +
-        $"\"{KGVL.OPERATOR_MULTIPLY}\" of ints and their comparisons, the operators \"{KGVL.OPERATOR_NOT}\", " +
+        $"locals and parameters of the types \"{KGVL.KEYWORD_INT}\" and \"{KGVL.KEYWORD_BOOL}\", calls to the " +
+        $"static functions of the program's code, the operators \"{KGVL.OPERATOR_ADD}\" and " +
+        $"\"{KGVL.OPERATOR_SUBTRACT}\", unary and binary, and \"{KGVL.OPERATOR_MULTIPLY}\" of ints and their " +
+        $"comparisons, the operators \"{KGVL.OPERATOR_NOT}\", " +
         $"\"{KGVL.OPERATOR_CONDITIONAL_AND}\", \"{KGVL.OPERATOR_CONDITIONAL_OR}\", \"{KGVL.OPERATOR_BITWISE_AND}\", " +
         $"\"{KGVL.OPERATOR_BITWISE_OR}\", \"{KGVL.OPERATOR_BITWISE_XOR}\", \"{KGVL.OPERATOR_EQUALS}\" and " +
         $"\"{KGVL.OPERATOR_NOT_EQUALS}\" of bools, and giving a local or a parameter a value with " +
@@ -2277,9 +2280,35 @@ internal class ErrorRepository
 
     internal virtual ErrorDefinition ConditionalEffectNotGenerated { get; } = new(11,
         CompilerMessageCategory.Generation,
-        "The right side of \"{0}\" gives a variable a value, and it runs only when the left side does not decide " +
-        "the result. The compiler does not turn code which runs only under a condition into commands, so it does " +
-        "not turn this \"{0}\" into commands");
+        "The right side of \"{0}\" gives a variable a value or calls a function, and it runs only when the left " +
+        "side does not decide the result. The compiler does not turn code which runs only under a condition into " +
+        "commands, so it does not turn this \"{0}\" into commands");
+
+    internal virtual ErrorDefinition ParameterPassingNotGenerated { get; } = new(12,
+        CompilerMessageCategory.Generation,
+        "The compiler does not turn a call to \"{0}\" into commands, as its parameter \"{1}\" is written with " +
+        "\"{2}\". It turns into commands the calls to functions whose parameters are all passed by value, each " +
+        $"holding a value of its own in a score, with no variable passed by \"{KGVL.KEYWORD_REF}\", " +
+        $"\"{KGVL.KEYWORD_OUT}\" or \"{KGVL.KEYWORD_IN}\" and no array made for \"{KGVL.KEYWORD_PARAMS}\"");
+
+    internal virtual ErrorDefinition ParameterTypeNotGenerated { get; } = new(13,
+        CompilerMessageCategory.Generation,
+        "The compiler does not turn a call to \"{0}\" into commands, as its parameter \"{1}\" is of the type " +
+        "\"{2}\", which no score holds. It turns into commands the calls to functions whose parameters are of " +
+        $"the types \"{KGVL.KEYWORD_INT}\" and \"{KGVL.KEYWORD_BOOL}\", which it keeps in scores");
+
+    internal virtual ErrorDefinition ReturnTypeNotGenerated { get; } = new(14,
+        CompilerMessageCategory.Generation,
+        "The compiler does not turn a call to \"{0}\" into commands, as it returns a value of the type \"{1}\", " +
+        "which no score holds. It turns into commands the calls to functions which return nothing, or a value of " +
+        $"the type \"{KGVL.KEYWORD_INT}\" or \"{KGVL.KEYWORD_BOOL}\", which it keeps in a score");
+
+    internal virtual ErrorDefinition ReturnMissingAtEnd { get; } = new(15,
+        CompilerMessageCategory.Generation,
+        "The function \"{0}\" returns a value, and its last statement is not a " +
+        $"\"{KGVL.KEYWORD_RETURN}\" giving one. The compiler turns a function returning a value into commands " +
+        $"only when its last statement is a \"{KGVL.KEYWORD_RETURN}\" with a value, as it does not work out " +
+        "whether every way through the function ends in one");
 
 
     /* Standard library. */

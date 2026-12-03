@@ -182,6 +182,13 @@ internal class DatapackCommandTester : ICodeTester
         yield return ("a frame pushed", new DataModifyValueCommand(new StoragePlace(STACK),
             DataModification.Append, new NbtCompound()),
             "data modify storage test:main Stack append value {}");
+        yield return ("the stack emptied", new DataModifyValueCommand(new StoragePlace(STACK),
+            DataModification.Set, new NbtList()),
+            "data modify storage test:main Stack set value []");
+        yield return ("a list of compounds set", new DataModifyValueCommand(
+            new StoragePlace(REGISTERS).Key(KEY_A), DataModification.Set,
+            new NbtList(new NbtCompound((KEY_B, new NbtInt(-1))), new NbtCompound())),
+            "data modify storage test:main Registers.a set value [{b:-1},{}]");
         yield return ("a compound set", new DataModifyValueCommand(FRAME, DataModification.Set,
             new NbtCompound((KEY_A, new NbtInt(1)), (VALUE, new NbtInt(-5)),
                 (KEY_B, new NbtCompound((KEY_A, new NbtInt(int.MaxValue)))))),
@@ -527,6 +534,8 @@ internal class DatapackCommandTester : ICodeTester
             () => DatapackFunction.CreateAdmin("Resume", "resume"));
         yield return CheckRefused<ArgumentException>("an admin function in a directory",
             () => DatapackFunction.CreateAdmin("a/resume", "resume"));
+        yield return CheckRefused<ArgumentException>("a list of two kinds of tag",
+            () => new NbtList(new NbtInt(1), new NbtCompound()));
         yield return CheckRefused<ArgumentException>("a compound holding a key twice",
             () => new NbtCompound((StorageKey.CreateFixed("Value"), new NbtInt(1)),
                 (StorageKey.CreateFixed("Value"), new NbtInt(2))));

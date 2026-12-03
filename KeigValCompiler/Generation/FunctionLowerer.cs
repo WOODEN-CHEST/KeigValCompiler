@@ -15,15 +15,23 @@ namespace KeigValCompiler.Generation;
  * temporaries, which each statement takes as it needs them and frees when it is lowered. A block written inside the
  * body is lowered with the rest, as its locals have registers of their own. A local's declaration gives it its
  * starting value, and a constant's needs nothing, as each use of a constant is its value; an assignment, a
- * compound assignment, "++" and "--" standing as statements are lowered by the ValueLowerer. A call sending a
- * message known when compiling to the server, the audience of every player online, is a message sent, as spec/
- * audiences.md gives it, and a "return" with no value as the function's last statement needs nothing.
+ * compound assignment, "++" and "--" standing as statements, and a call to a function of the program's are lowered
+ * by the ValueLowerer. A call sending a message known when compiling to the server, the audience of every player
+ * online, is a message sent, as spec/audiences.md gives it. A "return" as the function's last statement, or the
+ * last of a block which is, leaves the function: with no value it needs nothing, and a value is worked out and
+ * given to the caller. A function returning a value has to end with a "return" giving one.
  *
  * Every other statement, call and value is reported as one the compiler does not turn into commands, at the line of
  * what it is about, and none is dropped: the first such part of a statement gives up the statement. A message made
  * of values known when compiling which no command can hold is reported as what is wrong with it. */
 internal sealed class FunctionLowerer
 {
+    // Internal fields.
+    /* The function in the intermediate form, its parameters' registers there from the start, and its body filled in
+     * by Lower. */
+    internal LoweredFunction Lowered { get; private init; }
+
+
     // Private fields.
     private readonly PackResolutionContext _context;
     private readonly CompilerMessageCollection _messages;
@@ -31,18 +39,20 @@ internal sealed class FunctionLowerer
     private readonly FunctionRegisters _registers;
     private readonly ValueLowerer _valueLowerer;
     private readonly ValueEvaluator _values;
-    private readonly LoweredBlock _body = new();
 
 
     // Constructors.
+    /* A function's lowering, which lowers the functions its calls call through the program's lowering. */
     internal FunctionLowerer(PackResolutionContext context,
         CompilerMessageCollection messages,
         ConstantPool constants,
+        ProgramLowerer program,
         PackFunction function)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _messages = messages ?? throw new ArgumentNullException(nameof(messages));
         ArgumentNullException.ThrowIfNull(constants, nameof(constants));
+        ArgumentNullException.ThrowIfNull(program, nameof(program));
         _function = function ?? throw new ArgumentNullException(nameof(function));
 
         _registers = new(function.SelfIdentifier.SourceCodeName);
@@ -54,21 +64,25 @@ internal sealed class FunctionLowerer
                 _registers.AddParameter(Parameter);
             }
         }
-        _valueLowerer = new(context.ErrorCreator, _registers, constants);
+        Lowered = new(function, _registers.Parameters, _registers.Locals, _registers.Temporaries, new(),
+            IsReturningValue(function));
+        _valueLowerer = new(context.ErrorCreator, _registers, constants, program, Lowered);
         _values = new(context.ErrorCreator);
     }
 
 
     // Internal methods.
-    /* The function in the intermediate form, every part of it which the compiler does not turn into commands
-     * reported. */
-    internal LoweredFunction Lower()
+    /* Lowers the function's body, every part of it which the compiler does not turn into commands reported. */
+    internal void Lower()
     {
         BoundBlock Body = _function.BoundBody ?? throw new InvalidOperationException(
             $"\"{_function}\" has no bound body to lower.");
         LowerBlock(Body, true);
-        return new(_function, _registers.Parameters, _registers.Locals, _registers.Temporaries, _body,
-            IsReturningValue(_function));
+        if (Lowered.IsReturningValue && (GetLastStatement(Body) is not BoundReturn { Value: not null }))
+        {
+            _messages.AddError(_context.ErrorCreator.ReturnMissingAtEnd.CreateOptions(
+                MemberRelations.GetQualifiedDisplayName(_function)), _context.GetLocation(_function), null);
+        }
     }
 
 
@@ -85,29 +99,37 @@ internal sealed class FunctionLowerer
         return (function is not PackConstructor) && (function.ReturnType != null);
     }
 
+    /* The statement a block ends with, the last one of a block it ends with included, or null for an empty
+     * block. */
+    private static BoundStatement? GetLastStatement(BoundBlock block)
+    {
+        BoundStatement? Last = (block.Statements.Count == 0) ? null : block.Statements[^1];
+        return (Last is BoundBlock Inner) ? GetLastStatement(Inner) : Last;
+    }
+
 
     // Private methods.
-    /* A block's statements in order. A "return" with no value needs nothing as the last statement of the function's
-     * own block. */
-    private void LowerBlock(BoundBlock block, bool isFunctionBody)
+    /* A block's statements in order, its last one the function's last when the block ends the function. A
+     * "return" with no value needs nothing as the function's last statement. */
+    private void LowerBlock(BoundBlock block, bool isAtEnd)
     {
         for (int Index = 0; Index < block.Statements.Count; Index++)
         {
             BoundStatement Statement = block.Statements[Index];
-            bool IsLast = isFunctionBody && (Index == block.Statements.Count - 1);
+            bool IsLast = isAtEnd && (Index == block.Statements.Count - 1);
             if ((Statement is BoundReturn { Value: null }) && IsLast)
             {
                 continue;
             }
             if (Statement is BoundBlock Inner)
             {
-                LowerBlock(Inner, false);
+                LowerBlock(Inner, IsLast);
                 continue;
             }
 
             try
             {
-                _body.Statements.AddRange(LowerStatement(Statement));
+                Lowered.Body.Statements.AddRange(LowerStatement(Statement, IsLast));
             }
             catch (NotLoweredException Problem)
             {
@@ -120,12 +142,15 @@ internal sealed class FunctionLowerer
         }
     }
 
-    private List<LoweredStatement> LowerStatement(BoundStatement statement)
+    private List<LoweredStatement> LowerStatement(BoundStatement statement, bool isLast)
     {
         switch (statement)
         {
             case BoundExpressionStatement { Expression: BoundCall Call }:
-                return new() { LowerCall(Call) };
+                return LowerCall(Call);
+
+            case BoundReturn { Value: not null } Return when isLast:
+                return _valueLowerer.LowerReturn(Return.Value);
 
             case BoundExpressionStatement { Expression: BoundAssignment or BoundCompoundAssignment
                 or BoundIncrementOperator } Effect:
@@ -166,14 +191,14 @@ internal sealed class FunctionLowerer
         return Statements;
     }
 
-    /* A call standing as a statement: one sending a message to every player online. */
-    private LoweredStatement LowerCall(BoundCall call)
+    /* A call standing as a statement: one sending a message to every player online, or one to a function of the
+     * program's, whose value, when it returns one, nobody uses. */
+    private List<LoweredStatement> LowerCall(BoundCall call)
     {
         IntrinsicOperation? Operation = call.Function.Intrinsic;
         if (Operation is not (IntrinsicOperation.SendMessage or IntrinsicOperation.SendActionBar))
         {
-            throw new NotLoweredException(_context.ErrorCreator.CallNotGenerated.CreateOptions(
-                MemberRelations.GetQualifiedDisplayName(call.Function)), call.Syntax);
+            return _valueLowerer.LowerCallStatement(call);
         }
         if (!_values.TryGetMessage(call.Arguments[0], out TextComponentValue? Message,
             out ErrorCreateOptions? Problem))
@@ -181,7 +206,7 @@ internal sealed class FunctionLowerer
             throw new NotLoweredException(Problem ?? _context.ErrorCreator.MessageNotKnown.CreateOptions(),
                 call.Syntax);
         }
-        return new LoweredSendMessage(Message!, Operation == IntrinsicOperation.SendActionBar);
+        return new() { new LoweredSendMessage(Message!, Operation == IntrinsicOperation.SendActionBar) };
     }
 
     /* What the compiler does not turn into commands, at the line of what it is about, in the function's file. */

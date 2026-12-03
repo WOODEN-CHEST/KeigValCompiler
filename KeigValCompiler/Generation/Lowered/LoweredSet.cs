@@ -8,6 +8,8 @@ internal sealed class LoweredSet : LoweredStatement
     // Internal fields.
     internal Register Target { get; private init; }
     internal int Value { get; private init; }
+    internal override IEnumerable<Register> Reads => Array.Empty<Register>();
+    internal override IEnumerable<Register> Writes => new[] { Target };
 
 
     // Constructors.

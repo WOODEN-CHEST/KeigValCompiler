@@ -10,6 +10,8 @@ internal sealed class LoweredSetCondition : LoweredStatement
     // Internal fields.
     internal Register Target { get; private init; }
     internal LoweredCondition Condition { get; private init; }
+    internal override IEnumerable<Register> Reads => Condition.Reads;
+    internal override IEnumerable<Register> Writes => new[] { Target };
 
 
     // Constructors.

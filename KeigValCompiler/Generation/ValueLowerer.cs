@@ -6,7 +6,6 @@ using KeigValCompiler.Semantician.Bound;
 using KeigValCompiler.Semantician.Library;
 using KeigValCompiler.Semantician.Member;
 using KeigValCompiler.Semantician.Member.Code;
-using KeigValCompiler.Semantician.Resolver;
 
 namespace KeigValCompiler.Generation;
 
@@ -32,26 +31,48 @@ namespace KeigValCompiler.Generation;
  * otherwise the right side is lowered as one which always runs, which only a side giving no variable a value may
  * be, since a test changes nothing.
  *
+ * A call to a function of the program's is a call statement, whose arguments are worked out as C# works them out,
+ * in the order they are written, and given to the called function's parameters: an argument which calls a function
+ * or gives a variable a value is worked out where it is written, into its parameter, or into a temporary when the
+ * parameter could be given another value before the call, as what is worked out after it can call a function
+ * leading to the one called, or the function calls itself, whose parameters are its own variables. Any other
+ * argument is worked out by the call's arguments block, right before the call, into its parameter, in place when it
+ * reads the parameter itself, as "n - 1" given to n is, unless what is worked out after it gives a variable it
+ * reads a value: then it is worked out where it is written, as such an operand is. A function calling itself gives
+ * its parameters their values in an order in which none is read after it is given its new one, and an argument
+ * which no order allows is worked out into a temporary where it is written. The function's value goes straight into
+ * the register it is needed in.
+ *
  * What the compiler does not turn into commands throws a NotLoweredException at the part it is about: a checked
- * operation, "/" and "%", a value of a type a score does not hold, a call, a right side of "&&" or "||" giving a
- * variable a value, and any other value. */
+ * operation, "/" and "%", a value of a type a score does not hold, a call other than to a function of the
+ * program's, a right side of "&&" or "||" giving a variable a value or calling a function, and any other value. */
 internal sealed class ValueLowerer
 {
     // Private fields.
     private readonly ErrorRepository _errorCreator;
     private readonly FunctionRegisters _registers;
     private readonly ConstantPool _constants;
+    private readonly ProgramLowerer _program;
+
+    /* The function whose values are being lowered. */
+    private readonly LoweredFunction _function;
 
     /* The statements of what is being lowered, in the order they run. */
     private List<LoweredStatement> _output = new();
 
 
     // Constructors.
-    internal ValueLowerer(ErrorRepository errorCreator, FunctionRegisters registers, ConstantPool constants)
+    internal ValueLowerer(ErrorRepository errorCreator,
+        FunctionRegisters registers,
+        ConstantPool constants,
+        ProgramLowerer program,
+        LoweredFunction function)
     {
         _errorCreator = errorCreator ?? throw new ArgumentNullException(nameof(errorCreator));
         _registers = registers ?? throw new ArgumentNullException(nameof(registers));
         _constants = constants ?? throw new ArgumentNullException(nameof(constants));
+        _program = program ?? throw new ArgumentNullException(nameof(program));
+        _function = function ?? throw new ArgumentNullException(nameof(function));
     }
 
 
@@ -93,6 +114,29 @@ internal sealed class ValueLowerer
 
         _output = new();
         LowerValueInto(value, destination);
+        return _output;
+    }
+
+    /* The statements of a call to a function of the program's standing as a statement, whose value, when it
+     * returns one, nobody uses. */
+    internal List<LoweredStatement> LowerCallStatement(BoundCall call)
+    {
+        ArgumentNullException.ThrowIfNull(call, nameof(call));
+
+        _output = new();
+        LowerCall(call, null);
+        return _output;
+    }
+
+    /* The statements leaving the function with a value, worked out as an operand: a constant, or the register
+     * holding it. */
+    internal List<LoweredStatement> LowerReturn(BoundExpression value)
+    {
+        ArgumentNullException.ThrowIfNull(value, nameof(value));
+
+        _output = new();
+        ScoreOperand Operand = LowerOperand(value);
+        Emit(Operand.IsConstant ? new LoweredReturn(Operand.Constant) : new LoweredReturn(Operand.Register!));
         return _output;
     }
 
@@ -143,12 +187,12 @@ internal sealed class ValueLowerer
                 || (From == LibraryTypes.UInt16) || (From == LibraryTypes.Char));
     }
 
-    /* Whether working out a value gives anything a value: an assignment, a compound assignment, "++" or "--" in
-     * it. */
+    /* Whether working out a value can do more than give it: an assignment, a compound assignment, "++" or "--" in
+     * it, or a call, which can do anything. */
     private static bool HasEffect(BoundNode node)
     {
         return (node is BoundAssignment or BoundCompoundAssignment or BoundIncrementOperator
-            or BoundNullCoalescingAssignment) || node.Children.Any(HasEffect);
+            or BoundNullCoalescingAssignment or BoundCall) || node.Children.Any(HasEffect);
     }
 
     private static LoweredOperator GetOperator(IntrinsicOperation operation)
@@ -214,12 +258,10 @@ internal sealed class ValueLowerer
         _output.Add(statement);
     }
 
-    /* The error for a value of a type a score holds which the compiler does not work out: a call, or any other. */
+    /* The error for a value of a type a score holds which the compiler does not work out. */
     private NotLoweredException NotLoweredValue(BoundExpression value)
     {
-        return NotLowered((value is BoundCall Call)
-            ? _errorCreator.CallNotGenerated.CreateOptions(MemberRelations.GetQualifiedDisplayName(Call.Function))
-            : _errorCreator.ValueNotGenerated.CreateOptions(), value);
+        return NotLowered(_errorCreator.ValueNotGenerated.CreateOptions(), value);
     }
 
     /* Checks that a score holds values of a value's type. */
@@ -356,6 +398,10 @@ internal sealed class ValueLowerer
                 LowerBinaryInto(Binary, destination);
                 return;
 
+            case BoundCall Call:
+                LowerCall(Call, destination);
+                return;
+
             default:
                 throw NotLoweredValue(value);
         }
@@ -395,7 +441,7 @@ internal sealed class ValueLowerer
             case BoundUnaryOperator Unary when GetIntrinsic(Unary.Source, Unary.Method) == IntrinsicOperation.Plus:
                 return LowerOperand(Unary.Operand);
 
-            case BoundUnaryOperator or BoundBinaryOperator:
+            case BoundUnaryOperator or BoundBinaryOperator or BoundCall:
                 Register Temporary = _registers.TakeTemporary();
                 LowerValueInto(value, Temporary);
                 return ScoreOperand.FromRegister(Temporary);
@@ -923,5 +969,134 @@ internal sealed class ValueLowerer
         Register Temporary = _registers.TakeTemporary();
         Emit(new LoweredSetCondition(Temporary, Test));
         Emit(new LoweredCopy(destination, Temporary));
+    }
+
+    /* Calls. */
+    /* A call to a function of the program's, its value going into a register, or nowhere for a function returning
+     * nothing or a value nobody uses. The arguments worked out where they are written are worked out first, in the
+     * order they are written, then the call statement's arguments block gives every parameter its value. */
+    private void LowerCall(BoundCall call, Register? result)
+    {
+        LoweredFunction Callee = _program.GetCallee(call);
+        bool IsCallToSelf = ReferenceEquals(Callee, _function);
+        Register[] Parameters = Callee.Function.Parameters.Select(parameter => Callee.Parameters[parameter])
+            .ToArray();
+
+        /* Where each argument worked out where it is written goes, by the argument's position; null for one the
+         * arguments block works out. */
+        Register?[] WrittenFirst = new Register?[Parameters.Length];
+        for (int Turn = 0; Turn < call.RunOrder.Count; Turn++)
+        {
+            int Position = call.RunOrder[Turn];
+            BoundExpression[] Later = call.RunOrder.Skip(Turn + 1).Select(later => call.Arguments[later]).ToArray();
+            if (IsWorkedOutLast(call.Arguments[Position], Later))
+            {
+                continue;
+            }
+            WrittenFirst[Position] = (IsCallToSelf || Later.Any(later => CanLeadTo(later, Callee)))
+                ? _registers.TakeTemporary() : Parameters[Position];
+        }
+        List<int> Order = IsCallToSelf ? OrderOwnParameters(call, Parameters, WrittenFirst)
+            : Enumerable.Range(0, Parameters.Length).ToList();
+
+        foreach (int Position in call.RunOrder)
+        {
+            if (WrittenFirst[Position] is Register Destination)
+            {
+                LowerValueInto(call.Arguments[Position], Destination);
+            }
+        }
+
+        List<LoweredStatement> Before = _output;
+        _output = new();
+        foreach (int Position in Order)
+        {
+            if (WrittenFirst[Position] is Register Holder)
+            {
+                MoveInto(Parameters[Position], ScoreOperand.FromRegister(Holder));
+            }
+            else
+            {
+                LowerValueInto(call.Arguments[Position], Parameters[Position]);
+            }
+        }
+        LoweredBlock Arguments = new();
+        Arguments.Statements.AddRange(_output);
+        _output = Before;
+        Emit(new LoweredCall(Callee, Arguments, result));
+    }
+
+    /* Whether an argument can be worked out by the call's arguments block, after the arguments written after it:
+     * one which does nothing but give its value, and reads no variable which those give a value. */
+    private bool IsWorkedOutLast(BoundExpression argument, IEnumerable<BoundExpression> later)
+    {
+        if (HasEffect(argument))
+        {
+            return false;
+        }
+        List<Register> Read = GetVariablesRead(argument).ToList();
+        return !later.Any(other => Read.Any(register => IsWrittenIn(other, register)));
+    }
+
+    /* The registers of the variables a value reads. */
+    private IEnumerable<Register> GetVariablesRead(BoundNode node)
+    {
+        Register? Variable = (node is BoundExpression Value) ? _registers.FindVariable(Value) : null;
+        IEnumerable<Register> Below = node.Children.SelectMany(GetVariablesRead);
+        return (Variable == null) ? Below : Below.Prepend(Variable);
+    }
+
+    /* Whether working out a value can lead to a call of a function: whether it calls a function which can, or one
+     * the compiler does not turn into commands, which is reported when it is reached. */
+    private bool CanLeadTo(BoundNode node, LoweredFunction callee)
+    {
+        if (node is BoundCall Call)
+        {
+            LoweredFunction? Called = _program.FindCallee(Call);
+            if ((Called == null) || _program.CanLeadTo(Called, callee))
+            {
+                return true;
+            }
+        }
+        return node.Children.Any(child => CanLeadTo(child, callee));
+    }
+
+    /* The order in which the arguments block of a function's call to itself gives the parameters, which are its
+     * own variables, their values: one in which no argument the block works out reads a parameter after it has
+     * been given its new value. Where no order is, an argument the block would work out is worked out where it is
+     * written instead, into a temporary, which reads no parameter in the block. */
+    private List<int> OrderOwnParameters(BoundCall call, Register[] parameters, Register?[] writtenFirst)
+    {
+        List<int> Remaining = Enumerable.Range(0, parameters.Length).ToList();
+        List<int> Order = new();
+        while (Remaining.Count > 0)
+        {
+            int Next = Remaining.FindIndex(position => !Remaining.Any(other => (other != position)
+                && IsReadBeforeWrite(call, parameters, writtenFirst, other, position)));
+            if (Next >= 0)
+            {
+                Order.Add(Remaining[Next]);
+                Remaining.RemoveAt(Next);
+                continue;
+            }
+            int Reader = Remaining.First(other => Remaining.Any(position => (other != position)
+                && IsReadBeforeWrite(call, parameters, writtenFirst, other, position)));
+            writtenFirst[Reader] = _registers.TakeTemporary();
+        }
+        return Order;
+    }
+
+    /* Whether the arguments block's work for one argument reads the parameter which its work for another gives a
+     * new value, so that it has to come first: an argument the block works out reads what it mentions, and one
+     * worked out where it is written reads only the register holding it. */
+    private bool IsReadBeforeWrite(BoundCall call,
+        Register[] parameters,
+        Register?[] writtenFirst,
+        int reader,
+        int writer)
+    {
+        bool IsWritten = (writtenFirst[writer] != null) || !IsReadOf(call.Arguments[writer], parameters[writer]);
+        return IsWritten && (writtenFirst[reader] == null)
+            && IsMentionedIn(call.Arguments[reader], parameters[writer]);
     }
 }

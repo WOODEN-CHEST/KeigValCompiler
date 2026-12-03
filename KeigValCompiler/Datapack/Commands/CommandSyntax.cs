@@ -118,4 +118,7 @@ internal static class CommandSyntax
     internal const char COMPOUND_END = '}';
     internal const char COMPOUND_KEY_SEPARATOR = ':';
     internal const char COMPOUND_ENTRY_SEPARATOR = ',';
+    internal const char LIST_START = '[';
+    internal const char LIST_END = ']';
+    internal const char LIST_ELEMENT_SEPARATOR = ',';
 }

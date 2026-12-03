@@ -10,6 +10,8 @@ internal sealed class LoweredOperation : LoweredStatement
     internal Register Target { get; private init; }
     internal LoweredOperator Operator { get; private init; }
     internal Register Source { get; private init; }
+    internal override IEnumerable<Register> Reads => new[] { Target, Source };
+    internal override IEnumerable<Register> Writes => new[] { Target };
 
 
     // Constructors.

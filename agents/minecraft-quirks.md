@@ -83,7 +83,8 @@ In 26.3, what a function gives its caller is what its `return` gives:
   without a `return`, the function fails, which a store takes as 0.
 - `execute if function f` passes when `f` returns a value other than 0. A function ending without a `return` fails,
   so `unless function f` passes then, as it does for `return 0` and `return fail`.
-- `scoreboard players remove` and `scoreboard players operation` give the target's new value as their result.
+- `scoreboard players add`, `scoreboard players remove` and `scoreboard players operation` give the target's new
+  value as their result.
 - `execute store result|success ... if <test> if <test>` stores only when the command reaches its last test: when a
   test before it fails, nothing is stored and the target keeps its old value, while a failing last test stores 0. A
   score meant to hold whether several tests pass is therefore set to 0 first, then to 1 under the tests, unless one
@@ -101,6 +102,12 @@ A macro function keeps the commands made from its last 8 sets of arguments. A ca
 macro line of the function again, about 5.3 µs a line, while a call with a kept set costs about 0.23 µs more than a
 plain call. Names made by macros per recursion depth therefore stay cheap only while the depth stays within 8: at
 depth 100, an objective per depth cost 36 µs a call, while saving the values on an NBT list in storage cost 2.7 µs.
+
+
+## Lists in storage.
+
+`data modify storage ... append`, `prepend` and `insert` make the list at their path when there is none, so
+`append` to a missing `Stack` starts it.
 
 
 ## Numbers as text.

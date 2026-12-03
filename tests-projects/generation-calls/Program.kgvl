@@ -1,0 +1,137 @@
+/* Calls to the program's own static functions, none of which can lead back to its caller, in every form the
+ * compiler turns into commands, each called function written as a datapack function of its own, once however often
+ * it is called. Arguments are constants, locals and parameters, values worked out, and calls, each written straight
+ * into the called function's parameter, as in "Add(Twice(x), Twice(y))"; a value which calls nothing is worked out
+ * last, right before the call, unless an argument after it changes a variable it reads, as in "Add(y, y = 7)";
+ * "Add(x++, x)" gives the second parameter the new x. Named arguments are worked out in the order written, a
+ * default value is filled in, and an overload is a function of its own. Values are used in expressions, assigned,
+ * one to the variable its argument reads, and with "+="; a value nobody uses is dropped, and a function returning
+ * nothing is called alone. A function calls another, a class's static function and one held by the namespace are
+ * called, and "true && IsPositive(x)" calls since its left side is known. A function ends with "return", as
+ * "return run" of the command working out its value where one does, so that "return Add(doubled, value)" is a tail
+ * call. Run's and Test's values, worked out from x and y, are compared with C#'s by a model of the commands. */
+
+using KGVL.Server;
+
+namespace Calls;
+
+public class Program
+{
+    public static void Main()
+    {
+        int total = Run(3, -4);
+        bool flags = Test(3, -4);
+        Report();
+    }
+
+    /* Values worked out from x and y through calls, folded into one. */
+    private static int Run(int x, int y)
+    {
+        int a = Add(1, 2);
+        int b = Add(x, y);
+        int c = Add(x * 2, y - 1);
+        int d = Add(Twice(x), Twice(y));
+        int e = Add(Twice(x), 5) * Add(a, b) - Twice(c);
+        d = Twice(d);
+        d += Add(d, 1);
+        int f = Outer(x);
+        int g = Mix(last: y, first: Twice(x));
+        int h = Mix(x);
+        int i = Square(x) + Helper.Triple(y);
+        int j = Add(x++, x);
+        int k = Add(y, y = 7);
+        int l = Add(Add(1, x), Add(y, Add(x, y)));
+        int m = Add(x, Seven(), y);
+        Ignore(x, y);
+        Twice(y);
+        int result = a;
+        result = result * 31 + b;
+        result = result * 31 + c;
+        result = result * 31 + d;
+        result = result * 31 + e;
+        result = result * 31 + f;
+        result = result * 31 + g;
+        result = result * 31 + h;
+        result = result * 31 + i;
+        result = result * 31 + j;
+        result = result * 31 + k;
+        result = result * 31 + l;
+        result = result * 31 + m;
+        result = result * 31 + x;
+        return result * 31 + y;
+    }
+
+    /* Bools worked out through calls. */
+    private static bool Test(int x, int y)
+    {
+        bool p = IsPositive(y);
+        bool q = IsPositive(x) & !IsPositive(y);
+        bool r = Both(p, x < y);
+        bool s = true && IsPositive(x - y);
+        return ((p ^ q) == r) != s;
+    }
+
+    private static int Add(int left, int right)
+    {
+        return left + right;
+    }
+
+    private static int Add(int first, int second, int third)
+    {
+        return first + second + third;
+    }
+
+    private static int Twice(int value)
+    {
+        return value * 2;
+    }
+
+    private static int Seven()
+    {
+        return 7;
+    }
+
+    private static int Outer(int value)
+    {
+        int doubled = Twice(value);
+        return Add(doubled, value);
+    }
+
+    private static int Mix(int first, int last = 10)
+    {
+        return first * 3 - last;
+    }
+
+    private static bool IsPositive(int value)
+    {
+        return value > 0;
+    }
+
+    private static bool Both(bool left, bool right)
+    {
+        return left & right;
+    }
+
+    private static void Ignore(int left, int right)
+    {
+        int sum = left + right;
+    }
+
+    private static void Report()
+    {
+        MinecraftServer.SendMessage("Calls done");
+    }
+}
+
+public static class Helper
+{
+    public static int Triple(int value)
+    {
+        return value * 3;
+    }
+}
+
+public static int Square(int value)
+{
+    return value * value;
+}

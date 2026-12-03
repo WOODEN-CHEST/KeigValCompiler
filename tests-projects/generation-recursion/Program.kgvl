@@ -1,0 +1,88 @@
+/* Functions which call themselves or each other, keeping their registers on the main storage's stack across each
+ * call which can lead back into them: before the call, the registers still read after it are saved in the current
+ * frame, before the arguments block gives the parameters of a function calling itself their new values, and after
+ * it they are read back. The frame is pushed before the first such call and removed after the last; the start
+ * function sets the stack to an empty list and the end function removes it. None of these functions ends, as
+ * nothing stops the recursion, so the datapack is checked as text, and by a model of the commands cutting the calls
+ * at a depth.
+ *
+ * Fib keeps n across its first call, saved before "n - 1" is written into n in place, and its first value across the
+ * second. Even and Odd call each other; Even's first call to Odd goes into a temporary, as the second can lead to
+ * Pair, whose parameter it is, and Odd keeps nothing across its call to Twice, which cannot lead back. Swap gives its
+ * parameters each other's values, one through a temporary. Sum's call is a tail call needing no frame, its arguments
+ * block giving total its value before n. Count returns nothing. Kept's n is kept across both calls but saved once,
+ * and Share's a and c, never live together, share one key. */
+
+namespace Recursion;
+
+public class Program
+{
+    public static void Main()
+    {
+        int fib = Fib(10);
+        int even = Even(4);
+        int swapped = Swap(1, 2);
+        int sum = Sum(5, 0);
+        Count(3);
+        int kept = Kept(6);
+        int shared = Share(7);
+    }
+
+    private static int Fib(int n)
+    {
+        return Fib(n - 1) + Fib(n - 2);
+    }
+
+    private static int Even(int n)
+    {
+        return Pair(Odd(n - 1), Odd(n - 2));
+    }
+
+    private static int Odd(int n)
+    {
+        int m = Twice(n) + n;
+        return Even(m - 1) - m;
+    }
+
+    private static int Pair(int first, int second)
+    {
+        return first * 2 - second;
+    }
+
+    private static int Twice(int value)
+    {
+        return value * 2;
+    }
+
+    private static int Swap(int a, int b)
+    {
+        int r = Swap(b, a);
+        return r - a;
+    }
+
+    private static int Sum(int n, int total)
+    {
+        return Sum(n - 1, total + n);
+    }
+
+    private static void Count(int n)
+    {
+        Count(n - 1);
+        Count(n + 1);
+    }
+
+    private static int Kept(int n)
+    {
+        int a = Kept(n - 1);
+        int b = Kept(n - 2);
+        return a + b + n;
+    }
+
+    private static int Share(int n)
+    {
+        int a = n * 2;
+        int b = Share(a) + a;
+        int c = b * 3;
+        return Share(c) + c;
+    }
+}

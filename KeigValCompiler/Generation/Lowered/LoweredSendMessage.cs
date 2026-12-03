@@ -1,3 +1,4 @@
+using KeigValCompiler.Datapack.NumberProviders;
 using KeigValCompiler.Datapack.Text;
 
 namespace KeigValCompiler.Generation.Lowered;
@@ -11,6 +12,9 @@ internal sealed class LoweredSendMessage : LoweredStatement
 
     /* Whether the message is shown above the hotbar, rather than in the chat. */
     internal bool IsActionBar { get; private init; }
+
+    internal override IEnumerable<Register> Reads => Array.Empty<Register>();
+    internal override IEnumerable<Register> Writes => Array.Empty<Register>();
 
 
     // Constructors.

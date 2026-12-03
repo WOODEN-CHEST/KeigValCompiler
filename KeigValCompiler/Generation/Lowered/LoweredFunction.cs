@@ -7,7 +7,9 @@ namespace KeigValCompiler.Generation.Lowered;
 /* A KGVL function lowered into the intermediate form, from which the datapack's functions are written: its body,
  * over registers of its own, one for each of its parameters and locals of a type a score holds, int or bool, and
  * its temporaries, each of which holds what one statement works out on the way and is used again by later
- * statements. Only a call which can lead back into the function can change them. */
+ * statements. Only a call which can lead back into the function can change them. Its parameters' registers exist
+ * from the start, so that a call can give them values while the function's body is still being lowered, as a
+ * call to itself does; its body is filled in as it is lowered. */
 internal sealed class LoweredFunction
 {
     // Internal fields.
@@ -19,6 +21,10 @@ internal sealed class LoweredFunction
 
     /* Whether the function gives its caller a value. */
     internal bool IsReturningValue { get; private init; }
+
+    /* Every register of the function's own: its parameters' in their order, then its locals', then its
+     * temporaries. */
+    internal IEnumerable<Register> Registers => Parameters.Values.Concat(Locals.Values).Concat(Temporaries);
 
 
     // Constructors.
