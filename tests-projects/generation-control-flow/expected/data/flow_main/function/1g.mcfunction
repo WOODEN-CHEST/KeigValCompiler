@@ -1,10 +1,3 @@
-function flow_main:1h
-function flow_main:1i
-function flow_main:1j
-function flow_main:1k
-function flow_main:1m
-scoreboard players operation #kgvl kgvl.flow_1e *= #kgvl kgvl.flow_R
-scoreboard players operation #kgvl kgvl.flow_1f = #kgvl kgvl.flow_1g
-scoreboard players operation #kgvl kgvl.flow_1f *= #kgvl kgvl.flow_C
-scoreboard players operation #kgvl kgvl.flow_1e += #kgvl kgvl.flow_1f
-return run scoreboard players operation #kgvl kgvl.flow_1e += #kgvl kgvl.flow_1h
+execute if score #kgvl kgvl.flow_j matches 1.. run return run scoreboard players set #kgvl kgvl.flow_1k 1
+execute if score #kgvl kgvl.flow_j matches ..-1 run return run scoreboard players set #kgvl kgvl.flow_1k -1
+scoreboard players set #kgvl kgvl.flow_1k 0

@@ -1881,11 +1881,8 @@ internal class ErrorRepository
 
     internal virtual ErrorDefinition ExpectedCatchClause { get; } = new(8,
         CompilerMessageCategory.Statement,
-        $"A \"{KGVL.KEYWORD_TRY}\" statement needs at least one \"{KGVL.KEYWORD_CATCH}\" clause");
-
-    internal virtual ErrorDefinition ExpectedCatchClauseStart { get; } = new(9,
-        CompilerMessageCategory.Statement,
-        $"Expected '{KGVL.OPEN_PARENTHESIS}' and the type of exception to catch");
+        $"A \"{KGVL.KEYWORD_TRY}\" statement needs a \"{KGVL.KEYWORD_CATCH}\" clause, a " +
+        $"\"{KGVL.KEYWORD_FINALLY}\" clause, or both");
 
     internal virtual ErrorDefinition ExpectedCaughtExceptionType { get; } = new(10,
         CompilerMessageCategory.Statement,
@@ -2025,6 +2022,11 @@ internal class ErrorRepository
         CompilerMessageCategory.Statement,
         "A declaration cannot be the body of \"{0}\" written without braces: the locals it declares would belong " +
         "to that body alone, where nothing could use them. Write the body in braces");
+
+    internal virtual ErrorDefinition CatchClauseAfterGeneralCatch { get; } = new(40,
+        CompilerMessageCategory.Statement,
+        $"This \"{KGVL.KEYWORD_CATCH}\" clause follows one with no exception type, which catches every exception, " +
+        $"so it could never catch anything. The \"{KGVL.KEYWORD_CATCH}\" clause with no type comes last");
 
 
     /* Command line. */
@@ -2210,7 +2212,7 @@ internal class ErrorRepository
         "declarations of locals, statements giving a local or a parameter a value, as " +
         $"\"x {KGVL.ASSIGN} 5{KGVL.SEMICOLON}\", \"x {KGVL.ASSIGN_ADD} 2{KGVL.SEMICOLON}\" and " +
         $"\"x{KGVL.OPERATOR_INCREMENT}{KGVL.SEMICOLON}\" do, calls to the static functions of the program's code, " +
-        "calls which send a message known when compiling, as " +
+        "calls which send a message to every player, as " +
         $"\"MinecraftServer{KGVL.MEMBER_ACCESS}SendMessage{KGVL.OPEN_PARENTHESIS}{KGVL.DOUBLE_QUOTE}Hello" +
         $"{KGVL.DOUBLE_QUOTE}{KGVL.CLOSE_PARENTHESIS}\" does, \"{KGVL.KEYWORD_IF}\" and \"{KGVL.KEYWORD_ELSE}\", " +
         $"the loops \"{KGVL.KEYWORD_WHILE}\", \"{KGVL.KEYWORD_DO}\" and \"{KGVL.KEYWORD_FOR}\", " +
@@ -2222,12 +2224,18 @@ internal class ErrorRepository
         "to the static functions of the program's code, and the calls which send a message to every player: " +
         "MinecraftServer's SendMessage and SendActionBar");
 
-    internal virtual ErrorDefinition MessageNotKnown { get; } = new(3,
+    internal virtual ErrorDefinition MessageNotGenerated { get; } = new(3,
         CompilerMessageCategory.Generation,
-        "The message sent here is not known when compiling, and the compiler writes only messages it knows into " +
-        "commands: ones made of literals, constants and the library's text functions on them, as " +
+        "The compiler does not turn the message sent here into a command. It writes the messages made where they " +
+        "are sent, out of literals, constants, the library's text functions and " +
+        $"\"{KGVL.OPERATOR_ADD}\" on them, as " +
         $"\"TextComponent{KGVL.MEMBER_ACCESS}Create{KGVL.OPEN_PARENTHESIS}{KGVL.DOUBLE_QUOTE}Hello" +
-        $"{KGVL.DOUBLE_QUOTE}{KGVL.COMMA} TextColor{KGVL.MEMBER_ACCESS}Gold{KGVL.CLOSE_PARENTHESIS}\" is");
+        $"{KGVL.DOUBLE_QUOTE}{KGVL.COMMA} TextColor{KGVL.MEMBER_ACCESS}Gold{KGVL.CLOSE_PARENTHESIS}\" is, and " +
+        "interpolated strings, whose values may be ints and bools worked out when the datapack runs, which the " +
+        "command reads as it sends the message; anything else in a message, such as its colour, its style or a " +
+        "translation's key, has to be known when compiling. A message chosen by a condition is not one of them, " +
+        "and neither is one kept in a variable or given by a function of the program's, as its values would have " +
+        "to be kept in NBT until it is sent, which the compiler does not do");
 
     internal virtual ErrorDefinition TypeInitializationNotGenerated { get; } = new(4,
         CompilerMessageCategory.Generation,
@@ -2264,7 +2272,7 @@ internal class ErrorRepository
         CompilerMessageCategory.Generation,
         "The compiler does not turn a value of the type \"{0}\" into commands here. In the datapack's code it " +
         $"works out values of the types \"{KGVL.KEYWORD_INT}\" and \"{KGVL.KEYWORD_BOOL}\", which it keeps in " +
-        "scores, and the messages it sends, which it knows when compiling");
+        "scores, and the messages it sends, made where they are sent");
 
     internal virtual ErrorDefinition ValueNotGenerated { get; } = new(10,
         CompilerMessageCategory.Generation,
@@ -2307,6 +2315,14 @@ internal class ErrorRepository
         $"\"{KGVL.KEYWORD_WHILE} {KGVL.OPEN_PARENTHESIS}{KGVL.KEYWORD_TRUE}{KGVL.CLOSE_PARENTHESIS}\": every way " +
         $"through a function returning a value has to end in a \"{KGVL.KEYWORD_RETURN}\" with a value, or in a " +
         "loop which is never left");
+
+    internal virtual ErrorDefinition MessageValueNotGenerated { get; } = new(16,
+        CompilerMessageCategory.Generation,
+        "The compiler does not put this value into the message sent here as its text. It puts a value of the " +
+        "type TextComponent into an interpolated string's message as the component it is, and any other as the " +
+        "text its ToString gives: a constant, but for an enum's value, an int or a bool worked out when the " +
+        "datapack runs, which the command reads as it sends the message, and a value known when compiling, a " +
+        "null being nothing");
 
 
     /* Standard library. */

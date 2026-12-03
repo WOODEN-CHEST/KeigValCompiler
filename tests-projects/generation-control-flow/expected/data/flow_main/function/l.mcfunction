@@ -1,3 +1,5 @@
-scoreboard players add #kgvl kgvl.flow_P 10000
-execute if score #kgvl kgvl.flow_7 matches 2 run return 0
-scoreboard players add #kgvl kgvl.flow_P 1
+scoreboard players set #kgvl kgvl.flow_U 0
+scoreboard players set #kgvl kgvl.flow_V 0
+scoreboard players set #kgvl kgvl.flow_W 12
+function flow_main:m
+return run scoreboard players get #kgvl kgvl.flow_U

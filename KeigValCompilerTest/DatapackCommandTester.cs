@@ -2,16 +2,18 @@ using KeigValCompiler.Datapack.Commands;
 using KeigValCompiler.Datapack.NumberProviders;
 using KeigValCompiler.Datapack.Pack;
 using KeigValCompiler.Datapack.Storage;
+using KeigValCompiler.Datapack.Text;
 using KeigValCompiler.Error;
 
 namespace KeigValCompilerTest;
 
 /* Checks the datapack model's commands and how they are named: the exact text of every kind of command, written
- * with TestDatapackNames' fixed names, nested commands, places in the storage, SNBT and macro lines included; that
- * the model refuses what the game would not read as meant; the files DatapackWriter writes for a model made here,
- * with the names it gives registers, keys of the storage and functions, an admin function's included; and what
- * DatapackUses lists of that model. Every text expected here was read by Java 26.3's own command dispatcher, as
- * the game reads a function's file, with sample values put into each macro line first. */
+ * with TestDatapackNames' fixed names, nested commands, places in the storage, SNBT, messages reading scores and the
+ * storage, and macro lines included; that the model refuses what the game would not read as meant; the files
+ * DatapackWriter writes for a model made here, with the names it gives registers, keys of the storage and
+ * functions, an admin function's included; and what DatapackUses lists of that model, and of a message's parts.
+ * Every text expected here was read by Java 26.3's own command dispatcher, as the game reads a function's file, with
+ * sample values put into each macro line first. */
 internal class DatapackCommandTester : ICodeTester
 {
     // Static fields.
@@ -220,6 +222,39 @@ internal class DatapackCommandTester : ICodeTester
         yield return ("a place below a generated root",
             new DataGetCommand(new StoragePlace(KEY_A).Key(KEY_B).Element(2).Key(VALUE), null),
             "data get storage test:main a.b[2].Value");
+
+        yield return ("a string set", new DataModifyValueCommand(new StoragePlace(KEY_A), DataModification.Set,
+            new NbtString("True")),
+            "data modify storage test:main a set value \"True\"");
+        yield return ("a string holding a double quote set", new DataModifyValueCommand(new StoragePlace(KEY_A),
+            DataModification.Set, new NbtString("say \"hi\" \\ there")),
+            "data modify storage test:main a set value 'say \"hi\" \\\\ there'");
+
+        /* Messages, their scores and storage read when the command runs. */
+        yield return ("a message of plain text", new TellrawCommand(CommandSyntax.SELECTOR_ALL_PLAYERS,
+            TextComponentValue.PlainText("Hello")),
+            "tellraw @a \"Hello\"");
+        yield return ("a message reading a score", new TellrawCommand(CommandSyntax.SELECTOR_ALL_PLAYERS,
+            TextComponentValue.Join(TextComponentValue.PlainText("n = "), TextComponentValue.ScoreOf(FIB_N))),
+            "tellraw @a [\"\",\"n = \",{score:{name:\"#kgvl\",objective:\"n\"}}]");
+        yield return ("a score of a colour above the hotbar", new TitleActionBarCommand(
+            CommandSyntax.SELECTOR_ALL_PLAYERS, TextComponentValue.ScoreOf(FIB_R) with
+            {
+                Style = TextStyle.None with { Color = new TextColorValue(0xFFAA00) }
+            }),
+            "title @a actionbar {score:{name:\"#kgvl\",objective:\"r\"},color:\"gold\"}");
+        yield return ("a message reading the storage", new TellrawCommand(CommandSyntax.SELECTOR_ALL_PLAYERS,
+            TextComponentValue.Join(TextComponentValue.PlainText("is "),
+                TextComponentValue.StoredAt(new StoragePlace(KEY_A)))),
+            "tellraw @a [\"\",\"is \",{storage:\"test:main\",nbt:\"a\",interpret:true}]");
+        yield return ("a translation of a score and a place below a root", new TellrawCommand(
+            CommandSyntax.SELECTOR_ALL_PLAYERS, TextComponentValue.Translatable("chat.type.text", new[]
+            {
+                TextComponentValue.ScoreOf(FIB_N),
+                TextComponentValue.StoredAt(new StoragePlace(REGISTERS).Key(KEY_B))
+            })),
+            "tellraw @a {translate:\"chat.type.text\",with:[{score:{name:\"#kgvl\",objective:\"n\"}},"
+            + "{storage:\"test:main\",nbt:\"Registers.b\",interpret:true}]}");
 
         /* gamerule, say and schedule. */
         yield return ("the command limit set",
@@ -596,6 +631,22 @@ internal class DatapackCommandTester : ICodeTester
         }
     }
 
+    /* What DatapackUses lists of a message's parts: the register of each score part, and the root of each storage
+     * part's place, as the commands holding them are written. */
+    private static IEnumerable<FailedTestResult?> CheckMessageUses()
+    {
+        Register Shown = new("shown");
+        StorageKey Text = StorageKey.CreateGenerated("text");
+        DatapackModel Model = new();
+        DatapackFunction Sender = new("sender");
+        Sender.Commands.Add(new TellrawCommand(CommandSyntax.SELECTOR_ALL_PLAYERS, TextComponentValue.Join(
+            TextComponentValue.ScoreOf(Shown), TextComponentValue.StoredAt(new StoragePlace(Text)))));
+        Model.Functions.Add(Sender);
+        DatapackUses Uses = new(Model);
+        yield return CheckText("the registers a message reads", string.Join(", ", Uses.Registers), "shown");
+        yield return CheckText("the storage roots a message reads", string.Join(", ", Uses.StorageRoots), "text");
+    }
+
     /* What DatapackUses lists of the writer's model: each register and root once, in the order first named, the
      * roots of fixed keys by their names, and a macro function's arguments, read from the storage itself, no
      * root. */
@@ -616,6 +667,7 @@ internal class DatapackCommandTester : ICodeTester
             .Concat(CheckRefusals())
             .Concat(CheckWriter())
             .Concat(CheckUses())
+            .Concat(CheckMessageUses())
             .ToArray();
         return new(Results.Length, Results.OfType<FailedTestResult>().ToArray());
     }

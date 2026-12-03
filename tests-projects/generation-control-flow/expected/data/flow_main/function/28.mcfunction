@@ -1,4 +1,2 @@
-scoreboard players set #kgvl kgvl.flow_1I 0
-execute if function flow_main:29 run return 0
-execute if score #kgvl kgvl.flow_w matches 3 run return 0
-scoreboard players set #kgvl kgvl.flow_1I 5
+execute if score #kgvl kgvl.flow_x matches 3.. if score #kgvl kgvl.flow_x matches ..8 run return 0
+scoreboard players add #kgvl kgvl.flow_1L 10

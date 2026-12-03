@@ -302,11 +302,12 @@ internal class StatementParser : AbstractParserBase
     }
 
 
-    /* Exception handling. */
+    /* Exception handling. As in C#, a "try" has "catch" clauses, a "finally" clause, or both. */
     private TryStatement ParseTryStatement()
     {
         Parser.SkipUntilNonWhitespace(null);
         StatementCollection TryBody = ParseStatementBody();
+        int TryBodyEnd = Parser.DataIndex;
 
         Parser.SkipUntilNonWhitespace(null);
         List<CatchClause> CatchClauses = ParseCatchClauses();
@@ -326,6 +327,12 @@ internal class StatementParser : AbstractParserBase
         {
             Parser.DataIndex = SavedIndex;
         }
+        if ((CatchClauses.Count == 0) && (FinallyBody == null))
+        {
+            /* Reported where the "try" block ends, where a clause was expected. */
+            Parser.DataIndex = TryBodyEnd;
+            throw new SourceFileReadException(Parser, ErrorCreator.ExpectedCatchClause.CreateOptions());
+        }
 
         TryStatement TargetStatement = new()
         {
@@ -336,6 +343,8 @@ internal class StatementParser : AbstractParserBase
         return TargetStatement;
     }
 
+    /* The "catch" clauses of a "try", none or more. As in C#, nothing may follow the one with no exception type,
+     * which catches every exception. */
     private List<CatchClause> ParseCatchClauses()
     {
         List<CatchClause> Clauses = new();
@@ -346,6 +355,10 @@ internal class StatementParser : AbstractParserBase
 
         while (Keyword == KGVL.KEYWORD_CATCH)
         {
+            if (Clauses.Any(clause => clause.IsGeneral))
+            {
+                throw new SourceFileReadException(Parser, ErrorCreator.CatchClauseAfterGeneralCatch.CreateOptions());
+            }
             Clauses.Add(ParseSingleCatchClause());
 
             Parser.SkipUntilNonWhitespace(null);
@@ -354,21 +367,21 @@ internal class StatementParser : AbstractParserBase
                 ? Parser.ReadIdentifier(null) : string.Empty;
         }
         Parser.DataIndex = SavedIndex;
-
-        if (Clauses.Count <= 0)
-        {
-            throw new SourceFileReadException(Parser, ErrorCreator.ExpectedCatchClause.CreateOptions());
-        }
-
         return Clauses;
     }
 
+    /* One "catch" clause, after its keyword: the exception type and name in brackets, which may be left out to catch
+     * every exception, then an optional "when" condition, and the body. */
     private CatchClause ParseSingleCatchClause()
     {
         Parser.SkipUntilNonWhitespace(null);
         if (Parser.GetCharAtDataIndex() != KGVL.OPEN_PARENTHESIS)
         {
-            throw new SourceFileReadException(Parser, ErrorCreator.ExpectedCatchClauseStart.CreateOptions());
+            CatchClause General = new(null);
+            General.WhenCondition = TryParseCatchWhenCondition();
+            Parser.SkipUntilNonWhitespace(null);
+            General.Body.SetFrom(ParseStatementBody());
+            return General;
         }
         Parser.IncrementDataIndex();
         Parser.SkipUntilNonWhitespace(null);

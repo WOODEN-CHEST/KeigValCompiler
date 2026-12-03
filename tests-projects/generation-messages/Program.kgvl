@@ -1,0 +1,71 @@
+/* Messages holding values worked out when the datapack runs, each sent at once: its values worked out first, left
+ * to right, then one "tellraw @a", or "title @a actionbar", reading them as it runs. An int is a score part; a bool
+ * is put into a place of the storage as True or False right before the message, which a storage part reads with
+ * interpret:true. They are put into interpolated strings made into components, components joined by "+", built by
+ * a builder, given as a translation's arguments, styled, and the text of TextComponent.Create; and into an
+ * interpolated string inside another. A constant of each type is its text as its ToString gives it, a null is
+ * nothing, and a value known when compiling of a type which does not declare ToString, as a component given as an
+ * object and a colour, is the full name of its type. A variable read by a value which a later value changes is
+ * copied first; calls are worked out where they are, and a call leading back into the function keeps the values
+ * worked out before it in the frame. Messages are sent in a loop, in a branch, and from a recursive function whose
+ * messages hold a call of itself. */
+
+using KGVL.Server;
+using KGVL.Text;
+
+namespace Messages;
+
+public class Program
+{
+    public static void Main()
+    {
+        int n = 7;
+        int a = 3;
+        int b = -12;
+        bool flag = a < n;
+        MinecraftServer.SendMessage($"n = {n}");
+        MinecraftServer.SendMessage($"{n} + {a} = {n + a}, {a} * {b} = {a * b}");
+        MinecraftServer.SendMessage(TextComponent.Create("Sum: ", TextColor.Gold) + $"{a + b}");
+        MinecraftServer.SendMessage($"a = {a}" + $", b = {b}");
+        MinecraftServer.SendMessage(TextComponent.CreateBuilder("built ").Append($"{n}").SetBold(true).Build());
+        MinecraftServer.SendMessage(((TextComponent)$"italic {b}").WithItalic(true));
+        MinecraftServer.SendMessage(TextComponent.CreateTranslatable("chat.type.text", $"{n}", $"says {b}"));
+        MinecraftServer.SendMessage(TextComponent.Create($"Twice({n}) = {Twice(n)}", TextColor.Aqua));
+        MinecraftServer.SendMessage($"{5} {-7L} {'c'} {true} {false} {2.5m} {"text"} {(byte)3} {uint.MaxValue}");
+        MinecraftServer.SendMessage($"[{(string)null}] [{null}] [{(TextComponent)null}]");
+        MinecraftServer.SendMessage($"{(object)TextComponent.Create("c")} {TextColor.Gold} {(object)n} "
+            + $"{TextColor.Gold.RedAmount}");
+        MinecraftServer.SendMessage($"{flag} {n > 9} {!flag} {(object)flag} {a == 3}");
+        int x = 5;
+        MinecraftServer.SendMessage($"{x} {x++} {x} {++x} {x += 10} {x}");
+        MinecraftServer.SendMessage($"{Twice(n)} and {Twice(n + 1)}");
+        MinecraftServer.SendMessage($"{$"inner {n}"} and {$"constant {5}"}");
+        MinecraftServer.SendActionBar($"action bar {n}, {flag}");
+        for (int i = 0; i < 3; i++)
+        {
+            MinecraftServer.SendMessage($"round {i} of 3, {i * i}");
+        }
+        if (a > 0)
+        {
+            MinecraftServer.SendMessage($"a is positive: {a}");
+        }
+        int counted = Count(3);
+        MinecraftServer.SendMessage($"Count(3) = {counted}");
+    }
+
+    private static int Twice(int value)
+    {
+        return value * 2;
+    }
+
+    private static int Count(int n)
+    {
+        if (n <= 0)
+        {
+            return 0;
+        }
+        int below = Count(n - 1);
+        MinecraftServer.SendMessage($"Count({n}): {below} below, {Count(n - 1) + 1} again, {n > 1}");
+        return below + 1;
+    }
+}

@@ -1,3 +1,4 @@
-scoreboard players operation #kgvl kgvl.flow_10 = #kgvl kgvl.flow_11
-execute store result score #kgvl kgvl.flow_13 run function flow_main:10
-return 1
+scoreboard players set #kgvl kgvl.flow_17 0
+scoreboard players set #kgvl kgvl.flow_18 0
+execute if function flow_main:15 run return run scoreboard players get #kgvl kgvl.flow_19
+return run scoreboard players get #kgvl kgvl.flow_17

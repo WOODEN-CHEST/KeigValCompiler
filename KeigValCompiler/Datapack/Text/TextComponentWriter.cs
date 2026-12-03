@@ -1,14 +1,17 @@
 using System.Globalization;
 using System.Text;
+using KeigValCompiler.Datapack.Commands;
 
 namespace KeigValCompiler.Datapack.Text;
 
 /* Writes a text component as SNBT, as Java 26.3's text component codec reads it: a component of plain text with no
  * style and no parts as its text alone, a string; one which only joins its parts, as "+" makes one, as a list of an
  * empty string and its parts, which the game reads as the first component with the others as its parts; and any
- * other as a compound of its content's keys, its style's, and its parts under "extra". A colour is its name when it
- * is one of the game's named ones, and '#' with six hexadecimal digits otherwise. Strings are quoted and escaped as
- * the game's own StringTag.quoteAndEscape does it, so that the game reads back the same text. */
+ * other as a compound of its content's keys, its style's, and its parts under "extra". A score part is its score
+ * holder and objective, and a storage part the main storage and the NBT path of its place, read as a component, each
+ * named by the resolver the command is written with. A colour is its name when it is one of the game's named ones,
+ * and '#' with six hexadecimal digits otherwise. Strings are quoted and escaped as the game's own
+ * StringTag.quoteAndEscape does it, so that the game reads back the same text. */
 internal sealed class TextComponentWriter
 {
     // Static fields.
@@ -18,16 +21,83 @@ internal sealed class TextComponentWriter
 
     // Private fields.
     private readonly StringBuilder _text = new();
+    private readonly IDatapackNameResolver _names;
+
+
+    // Constructors.
+    private TextComponentWriter(IDatapackNameResolver names)
+    {
+        _names = names;
+    }
 
 
     // Internal static methods.
-    internal static string Write(TextComponentValue component)
+    internal static string Write(TextComponentValue component, IDatapackNameResolver names)
     {
         ArgumentNullException.ThrowIfNull(component, nameof(component));
+        ArgumentNullException.ThrowIfNull(names, nameof(names));
 
-        TextComponentWriter Writer = new();
+        TextComponentWriter Writer = new(names);
         Writer.AppendComponent(component);
         return Writer._text.ToString();
+    }
+
+    /* A string as SNBT, quoted and escaped as the game quotes one. */
+    internal static string Quote(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text, nameof(text));
+
+        StringBuilder Quoted = new();
+        AppendQuoted(Quoted, text);
+        return Quoted.ToString();
+    }
+
+
+    // Private static methods.
+    /* A string quoted as the game quotes one: with double quotes, unless the first quote in the text is a double
+     * one, then single quotes, the quote used and backslashes escaped with a backslash, and control characters by
+     * SnbtGrammar's escapes. */
+    private static void AppendQuoted(StringBuilder output, string text)
+    {
+        int QuotePosition = output.Length;
+        output.Append(TextSyntax.DOUBLE_QUOTE);
+        char Quote = NO_QUOTE;
+        foreach (char Character in text)
+        {
+            if (Character == TextSyntax.ESCAPE)
+            {
+                output.Append(TextSyntax.ESCAPE).Append(TextSyntax.ESCAPE);
+            }
+            else if ((Character == TextSyntax.DOUBLE_QUOTE) || (Character == TextSyntax.SINGLE_QUOTE))
+            {
+                if (Quote == NO_QUOTE)
+                {
+                    Quote = (Character == TextSyntax.DOUBLE_QUOTE) ? TextSyntax.SINGLE_QUOTE
+                        : TextSyntax.DOUBLE_QUOTE;
+                }
+                if (Character == Quote)
+                {
+                    output.Append(TextSyntax.ESCAPE);
+                }
+                output.Append(Character);
+            }
+            else if (TextSyntax.ControlEscapes.TryGetValue(Character, out string? Escape))
+            {
+                output.Append(TextSyntax.ESCAPE).Append(Escape);
+            }
+            else if (Character < TextSyntax.FIRST_PRINTABLE)
+            {
+                output.Append(TextSyntax.ESCAPE).Append(TextSyntax.HEX_ESCAPE_PREFIX)
+                    .Append(((int)Character).ToString(TextSyntax.HEX_ESCAPE_FORMAT, CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                output.Append(Character);
+            }
+        }
+        Quote = (Quote == NO_QUOTE) ? TextSyntax.DOUBLE_QUOTE : Quote;
+        output[QuotePosition] = Quote;
+        output.Append(Quote);
     }
 
 
@@ -80,6 +150,26 @@ internal sealed class TextComponentWriter
             case TextContentKind.Keybind:
                 AppendKey(TextSyntax.KEY_KEYBIND, ref IsFirst);
                 AppendQuoted(component.Content);
+                break;
+
+            case TextContentKind.Score:
+                AppendKey(TextSyntax.KEY_SCORE, ref IsFirst);
+                _text.Append(TextSyntax.COMPOUND_START);
+                bool IsFirstOfScore = true;
+                AppendKey(TextSyntax.KEY_NAME, ref IsFirstOfScore);
+                AppendQuoted(_names.GetScoreHolder(component.Score!));
+                AppendKey(TextSyntax.KEY_OBJECTIVE, ref IsFirstOfScore);
+                AppendQuoted(_names.GetObjective(component.Score!));
+                _text.Append(TextSyntax.COMPOUND_END);
+                break;
+
+            case TextContentKind.Storage:
+                AppendKey(TextSyntax.KEY_STORAGE, ref IsFirst);
+                AppendQuoted(_names.GetMainStorage());
+                AppendKey(TextSyntax.KEY_NBT, ref IsFirst);
+                AppendQuoted(component.Place!.WritePath(_names));
+                AppendKey(TextSyntax.KEY_INTERPRET, ref IsFirst);
+                _text.Append(TextSyntax.TRUE_TEXT);
                 break;
         }
         AppendStyle(component.Style, ref IsFirst);
@@ -146,49 +236,9 @@ internal sealed class TextComponentWriter
         _text.Append(key).Append(TextSyntax.KEY_SEPARATOR);
     }
 
-    /* A string quoted as the game quotes one: with double quotes, unless the first quote in the text is a double
-     * one, then single quotes, the quote used and backslashes escaped with a backslash, and control characters by
-     * SnbtGrammar's escapes. */
+    /* A string quoted as the game quotes one. */
     private void AppendQuoted(string text)
     {
-        int QuotePosition = _text.Length;
-        _text.Append(TextSyntax.DOUBLE_QUOTE);
-        char Quote = NO_QUOTE;
-        foreach (char Character in text)
-        {
-            if (Character == TextSyntax.ESCAPE)
-            {
-                _text.Append(TextSyntax.ESCAPE).Append(TextSyntax.ESCAPE);
-            }
-            else if ((Character == TextSyntax.DOUBLE_QUOTE) || (Character == TextSyntax.SINGLE_QUOTE))
-            {
-                if (Quote == NO_QUOTE)
-                {
-                    Quote = (Character == TextSyntax.DOUBLE_QUOTE) ? TextSyntax.SINGLE_QUOTE
-                        : TextSyntax.DOUBLE_QUOTE;
-                }
-                if (Character == Quote)
-                {
-                    _text.Append(TextSyntax.ESCAPE);
-                }
-                _text.Append(Character);
-            }
-            else if (TextSyntax.ControlEscapes.TryGetValue(Character, out string? Escape))
-            {
-                _text.Append(TextSyntax.ESCAPE).Append(Escape);
-            }
-            else if (Character < TextSyntax.FIRST_PRINTABLE)
-            {
-                _text.Append(TextSyntax.ESCAPE).Append(TextSyntax.HEX_ESCAPE_PREFIX)
-                    .Append(((int)Character).ToString(TextSyntax.HEX_ESCAPE_FORMAT, CultureInfo.InvariantCulture));
-            }
-            else
-            {
-                _text.Append(Character);
-            }
-        }
-        Quote = (Quote == NO_QUOTE) ? TextSyntax.DOUBLE_QUOTE : Quote;
-        _text[QuotePosition] = Quote;
-        _text.Append(Quote);
+        AppendQuoted(_text, text);
     }
 }

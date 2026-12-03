@@ -1,4 +1,5 @@
-scoreboard players add #kgvl kgvl.flow_T 1
-scoreboard players remove #kgvl kgvl.flow_U 1
-function flow_main:n
-return 1
+scoreboard players set #kgvl kgvl.flow_Y 0
+scoreboard players set #kgvl kgvl.flow_Z 1
+scoreboard players set #kgvl kgvl.flow_10 0
+function flow_main:s
+return run scoreboard players get #kgvl kgvl.flow_Y

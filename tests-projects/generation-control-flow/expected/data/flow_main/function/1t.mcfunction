@@ -1,5 +1,5 @@
-execute store success score #kgvl kgvl.flow_1n if score #kgvl kgvl.flow_1m matches ..39
-execute if score #kgvl kgvl.flow_1n matches 1 run function flow_main:1u
-execute unless score #kgvl kgvl.flow_1n matches 1 run return 0
-scoreboard players add #kgvl kgvl.flow_1m 3
-function flow_main:1t
+execute if score #kgvl kgvl.flow_o matches 0 run return 1
+execute if score #kgvl kgvl.flow_o matches ..-1 run return run function flow_main:1u
+scoreboard players operation #kgvl kgvl.flow_1v = #kgvl kgvl.flow_o
+scoreboard players remove #kgvl kgvl.flow_1v 1
+return run function flow_main:1v

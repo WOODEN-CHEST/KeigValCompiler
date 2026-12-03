@@ -26,6 +26,7 @@ internal sealed class ProgramLowerer
     private readonly PackResolutionContext _context;
     private readonly CompilerMessageCollection _messages;
     private readonly ConstantPool _constants;
+    private readonly MessageTextPlaces _textPlaces;
 
     /* Each function lowered or being lowered, by the function it is made from, and all of them in the order they
      * were first met. */
@@ -39,11 +40,13 @@ internal sealed class ProgramLowerer
     // Constructors.
     internal ProgramLowerer(PackResolutionContext context,
         CompilerMessageCollection messages,
-        ConstantPool constants)
+        ConstantPool constants,
+        MessageTextPlaces textPlaces)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _messages = messages ?? throw new ArgumentNullException(nameof(messages));
         _constants = constants ?? throw new ArgumentNullException(nameof(constants));
+        _textPlaces = textPlaces ?? throw new ArgumentNullException(nameof(textPlaces));
     }
 
 
@@ -132,7 +135,7 @@ internal sealed class ProgramLowerer
             return Found;
         }
 
-        FunctionLowerer Lowerer = new(_context, _messages, _constants, this, function);
+        FunctionLowerer Lowerer = new(_context, _messages, _constants, _textPlaces, this, function);
         _lowered.Add(function, Lowerer.Lowered);
         _functions.Add(Lowerer.Lowered);
         _beingLowered.Add(Lowerer.Lowered);

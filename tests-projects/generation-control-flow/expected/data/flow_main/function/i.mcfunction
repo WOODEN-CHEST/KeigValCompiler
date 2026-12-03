@@ -1,8 +1,5 @@
-scoreboard players set #kgvl kgvl.flow_O 0
-scoreboard players set #kgvl kgvl.flow_P 0
-function flow_main:j
-scoreboard players add #kgvl kgvl.flow_P 1000
-function flow_main:l
-scoreboard players operation #kgvl kgvl.flow_Q = #kgvl kgvl.flow_P
-scoreboard players operation #kgvl kgvl.flow_Q *= #kgvl kgvl.flow_R
-return run scoreboard players operation #kgvl kgvl.flow_Q += #kgvl kgvl.flow_O
+scoreboard players add #kgvl kgvl.flow_Q 1
+execute if score #kgvl kgvl.flow_Q matches 3 run return run function flow_main:j
+execute if score #kgvl kgvl.flow_Q > #kgvl kgvl.flow_7 run return 0
+scoreboard players operation #kgvl kgvl.flow_R += #kgvl kgvl.flow_Q
+execute if score #kgvl kgvl.flow_Q matches ..11 run function flow_main:i

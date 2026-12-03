@@ -45,6 +45,9 @@ namespace KeigValCompiler.Generation;
  * which no order allows is worked out into a temporary where it is written. The function's value goes straight into
  * the register it is needed in.
  *
+ * Values read together once all of them are worked out, as a message sent at once reads its values, are worked out
+ * as operands in the order given, one reading a variable which a value after it gives a value copied first.
+ *
  * What the compiler does not turn into commands throws a NotLoweredException at the part it is about: a checked
  * operation, "/" and "%", a value of a type a score does not hold, a call other than to a function of the
  * program's, and any other value. A value which is never worked out, the one "?:" does not pick when its condition
@@ -140,6 +143,29 @@ internal sealed class ValueLowerer
         _output = new();
         ConditionOperand Test = LowerCondition(condition);
         return (_output, Test);
+    }
+
+    /* The statements working out values which are read together once all of them are, as a message sent at once
+     * reads its values, in the order given, which is C#'s, and each value as an operand: a constant, or the register
+     * holding it until the last value is worked out. An operand reading a variable which a value worked out after
+     * it gives a value is copied into a temporary first, so that it keeps the value it had. */
+    internal (List<LoweredStatement> Statements, List<ScoreOperand> Operands) LowerValues(
+        IReadOnlyList<BoundExpression> values)
+    {
+        ArgumentNullException.ThrowIfNull(values, nameof(values));
+
+        _output = new();
+        List<ScoreOperand> Operands = new();
+        for (int Index = 0; Index < values.Count; Index++)
+        {
+            ScoreOperand Operand = LowerOperand(values[Index]);
+            if (!Operand.IsConstant && values.Skip(Index + 1).Any(later => IsWrittenIn(later, Operand.Register!)))
+            {
+                Operand = Capture(Operand);
+            }
+            Operands.Add(Operand);
+        }
+        return (_output, Operands);
     }
 
     /* The statements leaving the function with a value, worked out as an operand: a constant, or the register

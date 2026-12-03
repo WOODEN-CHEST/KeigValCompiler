@@ -1,2 +1,3 @@
-execute store success score #kgvl kgvl.flow_1v if score #kgvl kgvl.flow_1q matches 1..
-return run scoreboard players get #kgvl kgvl.flow_1v
+execute if score #kgvl kgvl.flow_s matches 13.. run scoreboard players set #kgvl kgvl.flow_s 12
+execute if score #kgvl kgvl.flow_s matches 1.. run return run function flow_main:20
+return 1

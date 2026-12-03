@@ -20,6 +20,4 @@ scoreboard objectives remove kgvl.fibonacci_9
 scoreboard objectives add kgvl.fibonacci_9 dummy
 scoreboard objectives remove kgvl.fibonacci_a
 scoreboard objectives add kgvl.fibonacci_a dummy
-scoreboard objectives remove kgvl.fibonacci_b
-scoreboard objectives add kgvl.fibonacci_b dummy
 data modify storage fibonacci:main Stack set value []

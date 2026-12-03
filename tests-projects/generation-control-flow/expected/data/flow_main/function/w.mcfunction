@@ -1,2 +1,2 @@
-scoreboard players remove #kgvl kgvl.flow_W 1
-return 1
+scoreboard players add #kgvl kgvl.flow_Y 100
+return run function flow_main:x

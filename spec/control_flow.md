@@ -61,6 +61,13 @@ the branch then returns too, which the branch tells it by its own return value:
   code calling it is itself in a branch, which passes the return on in the same way.
 
 
+### One command each.
+An `if` and `else` whose branches are one command each, both giving the same variable a value, as a `?:` does, may
+instead run the `else` branch's command first and then the `if` branch's under the condition, as in
+`scoreboard players set <m> 2` followed by `execute if ... run scoreboard players set <m> 1`, which needs no function.
+This is only done where the `else` branch's command changes nothing the condition reads.
+
+
 
 ## Switch statements.
 Switch statements on non-numeric types are simply handled as chained `if, else if, else` statements.
@@ -89,6 +96,15 @@ loop's condition holds. When the loop holds a `return` of the KGVL function, tha
 so that what the last iteration returns reaches the code that started the loop directly, which tests it as it tests
 a branch. `break` ends the loop with `return 0`, and `continue` goes on to the next iteration as the end of the body
 does.
+
+A branch of the loop's body placed into a function of its own may hold a `break` or a `continue` of the loop. Such a
+branch returns 1 whichever way it leaves, and the iteration calling it stops there. A `continue` in it first goes on
+with the loop itself, running a `for` loop's operations and calling the loop's function for the next iteration, so
+that `break` and `continue` give the iteration the same signal. Where the loop can also return from the KGVL function,
+an outcome score tells the code that started the loop what happened: a branch sets it to 1 where it returns, after
+putting the value into the result score, and to 0 where `break` ends the loop, and a `continue` sets it to what the
+next iteration gives; the iteration then returns the outcome score's value. None of this runs on a path which leaves
+no branch.
 
 
 

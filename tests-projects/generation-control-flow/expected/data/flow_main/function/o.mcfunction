@@ -1,3 +1,4 @@
-scoreboard players add #kgvl kgvl.flow_T 1
-scoreboard players remove #kgvl kgvl.flow_U 1
-return run function flow_main:n
+scoreboard players add #kgvl kgvl.flow_U 7
+execute if score #kgvl kgvl.flow_9 matches ..-1 run return 1
+execute if score #kgvl kgvl.flow_9 matches 9.. run return run function flow_main:p
+scoreboard players remove #kgvl kgvl.flow_U 2

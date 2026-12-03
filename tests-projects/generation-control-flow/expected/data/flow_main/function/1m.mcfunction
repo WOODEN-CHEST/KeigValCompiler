@@ -1,3 +1,2 @@
-execute if score #kgvl kgvl.flow_1j matches 1 run return run scoreboard players operation #kgvl kgvl.flow_1e = #kgvl kgvl.flow_1i
-scoreboard players set #kgvl kgvl.flow_1e 0
-scoreboard players operation #kgvl kgvl.flow_1e -= #kgvl kgvl.flow_1i
+scoreboard players add #kgvl kgvl.flow_1o 1
+execute store success score #kgvl kgvl.flow_1p if score #kgvl kgvl.flow_1o matches 1..

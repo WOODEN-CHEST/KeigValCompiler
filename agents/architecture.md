@@ -218,26 +218,27 @@ After resolution, `Compiler.GenerateDataPack` makes the datapack:
   top-level execution of its own, and the model holds the start function first and the end function last: the start
   function removes and adds the objective of every register the commands use, since one a run left behind keeps its
   scores, sets the registers of the `ConstantPool`, and sets the stack, `Stack`, to an empty list when the commands
-  use it; the end function removes the objectives and the stack. What C# runs before a function the datapack runs,
-  initializing the type holding it, is a GN message: its static constructor, and the starting values of its static
-  fields and properties which are not constants.
+  use it; the end function removes the objectives, the stack and the places of `MessageTextPlaces` the commands use.
+  What C# runs before a function the datapack runs, initializing the type holding it, is a GN message: its static
+  constructor, and the starting values of its static fields and properties which are not constants.
 - The intermediate form, `Generation/Lowered/`, is a tree over registers which keeps the code's control flow, every
-  read and write of a register named in it: each `LoweredStatement` names the registers it reads and those it gives
-  a value, and a statement holding blocks names only what it does itself. A `LoweredFunction` holds its
-  `PackFunction`, a `Register` of its own for each parameter passed by value and each local of a type a score holds,
-  `int`, or `bool` as 1 or 0, its temporaries, the returned value and outcome registers its datapack functions tell
-  each other with, whether it returns a value, a bool among them, and its body, a `LoweredBlock` of
-  `LoweredStatement`s: `LoweredSet` a register to a constant, `LoweredCopy` one into another, `LoweredAdd` a constant
-  (a negative one removes), `LoweredOperation` (`+=`, `-=` or `*=` of two registers), `LoweredSetCondition` a register
-  to a condition's truth, `LoweredSendMessage`, `LoweredCall` of a `LoweredFunction`, with its arguments block, which
-  gives the parameters their values right before the call and holds no call, and the register its value goes into, if
-  any; `LoweredIf` with a then and an else block, `LoweredLoop` with a block working out its condition, its condition
-  (none for one known when compiling, always true or, for a `do`, always false), its body and a `for`'s iterators, and
-  a `LoweredLoopLabel` which its `LoweredBreak` and `LoweredContinue` name; `LoweredReturn` of a register, a constant
-  or nothing; and the frame statements: `LoweredPushFrame`, `LoweredSave` and `LoweredRestore` of a register under a
-  key of the current frame, and `LoweredPopFrame`. A `LoweredCondition` tests registers: `LoweredComparison` of two,
-  `LoweredRangeTest` of one against constants, and `LoweredNot`, `LoweredAllOf` and `LoweredAnyOf`. A constant an
-  operation needs as a score is a register of the program's one `ConstantPool`.
+  read and write of a register named in it: each `LoweredStatement` names the registers it reads and those it gives a
+  value, and a statement holding blocks names only what it does itself. A `LoweredFunction` holds its `PackFunction`,
+  a `Register` of its own for each parameter passed by value and each local of a type a score holds, `int`, or `bool`
+  as 1 or 0, its temporaries, the returned value and outcome registers its datapack functions tell each other with,
+  whether it returns a value, a bool among them, and its body, a `LoweredBlock` of `LoweredStatement`s: `LoweredSet` a
+  register to a constant, `LoweredCopy` one into another, `LoweredAdd` a constant (a negative one removes),
+  `LoweredOperation` (`+=`, `-=` or `*=` of two registers), `LoweredSetCondition` a register to a condition's truth,
+  `LoweredSendMessage`, which reads the registers its message's score parts show and the bools it shows as their text,
+  `LoweredCall` of a `LoweredFunction`, with its arguments block, which gives the parameters their values right before
+  the call and holds no call, and the register its value goes into, if any; `LoweredIf` with a then and an else block,
+  `LoweredLoop` with a block working out its condition, its condition (none for one known when compiling, always true
+  or, for a `do`, always false), its body and a `for`'s iterators, and a `LoweredLoopLabel` which its `LoweredBreak`
+  and `LoweredContinue` name; `LoweredReturn` of a register, a constant or nothing; and the frame statements:
+  `LoweredPushFrame`, `LoweredSave` and `LoweredRestore` of a register under a key of the current frame, and
+  `LoweredPopFrame`. A `LoweredCondition` tests registers: `LoweredComparison` of two, `LoweredRangeTest` of one
+  against constants, and `LoweredNot`, `LoweredAllOf` and `LoweredAnyOf`. A constant an operation needs as a score is
+  a register of the program's one `ConstantPool`.
 - `ProgramLowerer` lowers `Main`, and each function a call the compiler turns into commands calls, when that call is
   first met, before going on with the function calling it, so that every function a call's arguments call is lowered,
   or being lowered, when the call is. A call is turned into commands when it calls a static function of the
@@ -245,24 +246,24 @@ After resolution, `Compiler.GenerateDataPack` makes the datapack:
   nothing or a value of such a type; any other, but for the library's message sends, is a GN message at its line.
 - `FunctionLowerer` lowers a bound body statement by statement, over its `FunctionRegisters`, keeping its shape:
   blocks, local declarations, statements giving a local or a parameter a value, calls, of the program's functions and
-  those sending a message known when compiling to the server, `if` and `else`, `while`, `do` and `for`, a `for`'s
-  first part before the loop, `break`, `continue`, and `return` anywhere, a `return` with no value as the function's
-  last statement needing nothing. A condition known when compiling picks its code: a branch never taken, a `while` or
-  a `for` whose condition is always false, and code after a statement which never reaches its end are lowered for
-  what they report and dropped, and a `do` whose condition is always false and which neither breaks nor continues is
-  its body. `PathAnalysis` gives how the paths through a lowered block or statement end (`PathEnds`): by reaching its
-  end, by returning, or by `break` or `continue` of the loop around it. `EndReachability` works out on the bound body,
-  as C# does, with only C#'s constants ruling a way out, whether a function returning a value can reach its body's
-  end, which is a GN message at the function's declaration, as the parse tree keeps no place for a body's end. A
-  temporary serves one statement, and is free for the statements after it. `ValueLowerer` lowers `int` and `bool`
-  values as `spec/integers.md` compiles short unchecked code, every operation a scoreboard operation: from left to
-  right, as C# works them out, a variable an operand reads copied first when an operand after it gives the variable
-  a value; straight into the register a value goes to, in place for `x = x + 1`, and through a temporary when what is
-  worked out later reads that register's variable. A bool an operator works out is a condition, kept as any-of of
-  all-ofs of single tests, and put into a register only where a value is needed. `&&` and `||` decide when compiling
-  when the left side's value is known, test their right side with the left when it gives no variable a value and
-  calls nothing, and otherwise run it by a `LoweredIf` testing the left side's value, kept in a temporary which the
-  right side's then replaces; `?:` is a `LoweredIf` putting the value it picks into its register. A call's
+  those sending a message to the server, which the `MessageLowerer` lowers, `if` and `else`, `while`, `do` and `for`,
+  a `for`'s first part before the loop, `break`, `continue`, and `return` anywhere, a `return` with no value as the
+  function's last statement needing nothing. A condition known when compiling picks its code: a branch never taken, a
+  `while` or a `for` whose condition is always false, and code after a statement which never reaches its end are
+  lowered for what they report and dropped, and a `do` whose condition is always false and which neither breaks nor
+  continues is its body. `PathAnalysis` gives how the paths through a lowered block or statement end (`PathEnds`): by
+  reaching its end, by returning, or by `break` or `continue` of the loop around it. `EndReachability` works out on
+  the bound body, as C# does, with only C#'s constants ruling a way out, whether a function returning a value can
+  reach its body's end, which is a GN message at the function's declaration, as the parse tree keeps no place for a
+  body's end. A temporary serves one statement, and is free for the statements after it. `ValueLowerer` lowers `int`
+  and `bool` values as `spec/integers.md` compiles short unchecked code, every operation a scoreboard operation: from
+  left to right, as C# works them out, a variable an operand reads copied first when an operand after it gives the
+  variable a value; straight into the register a value goes to, in place for `x = x + 1`, and through a temporary when
+  what is worked out later reads that register's variable. A bool an operator works out is a condition, kept as any-of
+  of all-ofs of single tests, and put into a register only where a value is needed. `&&` and `||` decide when
+  compiling when the left side's value is known, test their right side with the left when it gives no variable a value
+  and calls nothing, and otherwise run it by a `LoweredIf` testing the left side's value, kept in a temporary which
+  the right side's then replaces; `?:` is a `LoweredIf` putting the value it picks into its register. A call's
   arguments are worked out in the order written: one which calls a function or gives a variable a value where it is
   written, into its parameter, unless what is worked out after it can call a function leading to the one called, or
   the function calls itself, when it goes into a temporary; any other in the call's arguments block, into its
@@ -273,6 +274,16 @@ After resolution, `Compiler.GenerateDataPack` makes the datapack:
   message at the line of what it is about: the first in a statement gives up the statement (`NotLoweredException`),
   the blocks of an `if` or a loop whose condition is given up still lowered for what they report, and nothing is
   dropped.
+- `MessageLowerer` lowers a message given straight to `SendMessage` or `SendActionBar`, which is sent at once, as
+  `spec/text.md` writes a component sent right away: the `ValueEvaluator` works the message out and finds, in the
+  order C# works them out, the `int`s and `bool`s in it worked out when the datapack runs; the `ValueLowerer` works
+  those out left to right (`LowerValues`) into registers holding them until the message is sent, an operand reading a
+  variable which a later value changes copied first; and the evaluator works the message out again with a part reading
+  each: a score part for an `int`, and for a `bool` a storage part reading its text, `True` or `False`, which the send
+  puts into a place of `MessageTextPlaces` right before the message, every message's n-th bool sharing the n-th place,
+  a key of its own at the storage's root. The send names every register it reads, so that liveness keeps them and a
+  call leading back between their working out and the send saves them in the frame. A value worked out into a constant
+  after all is put in as its text.
 - `CallGraph` holds the calls the lowered functions make, those in their blocks included, and the cycles among them,
   the strongly connected components Tarjan's algorithm finds: a call can lead back into its caller exactly when the
   function it calls is in the caller's component, and only such a call can change the caller's registers.
@@ -296,37 +307,48 @@ After resolution, `Compiler.GenerateDataPack` makes the datapack:
   its register, and is run by `execute if ... if function`, its caller returning `scoreboard players get` of the
   returned value, 1 when it is itself such a branch, or as a loop's round does. An `if` and `else` which is the last
   code, or after which nothing runs, is `execute if ... run return run <then>` and the else branch, and otherwise a
-  function of its own in that form; an any-of condition is a line for each of its all-ofs. A condition testing a bool
-  function's value right after the call, which nothing reads later, is `execute if|unless function`. A loop is a
-  function its rounds run as: `while` and `for` test first with `execute unless ... run return 0`, `do` after the
-  body, a `do` which cannot return and whose condition is one all-of calling its next round by `execute if ... run
-  function`; the next round is called at the end of the body, by `return run function` when the body can return, a
-  round's value then telling whether it returned, 1, or ended, 0, and the loop is started by `execute if function
-  ... run` returning, and otherwise by `function`. `break` is `return 0` in the round and `continue` the step the
-  end of the body runs, through a function of its own when that is more than one command. In a branch's function
-  which leaves on some paths, `break` and `continue` return 1, a `continue` first starting the next round, and in a
-  loop which can also return, each such branch's function puts into the outcome register whether it returned, which
-  the round returns. The writer keeps what each block was written as, by how it was written, and writes each loop
-  once, so that its work grows with the code nested rather than doubling with each level, and orders the functions
-  it made by when they are first called.
+  function of its own in that form; an any-of condition is a line for each of its all-ofs. An `if` and `else` whose
+  branches are one command each, both doing nothing but give one register a value, as `?:` into a register does, is
+  instead the else branch's command, then the then branch's under each all-of, with no function, where neither the
+  condition nor the then branch reads that register and no call is tested in the condition; it is written so where the
+  statement would otherwise need a function: one of its own when code follows it, or one for its then branch as the
+  last code of a function whose value is read. A condition testing a bool function's value right after the call, which
+  nothing reads later, is `execute if|unless function`. A loop is a function its rounds run as: `while` and `for` test
+  first with `execute unless ... run return 0`, `do` after the body, a `do` which cannot return and whose condition is
+  one all-of calling its next round by `execute if ... run function`; the next round is called at the end of the body,
+  by `return run function` when the body can return, a round's value then telling whether it returned, 1, or ended, 0,
+  and the loop is started by `execute if function ... run` returning, and otherwise by `function`. `break` is `return
+  0` in the round and `continue` the step the end of the body runs, through a function of its own when that is more
+  than one command. In a branch's function which leaves on some paths, `break` and `continue` return 1, a `continue`
+  first starting the next round, and in a loop which can also return, each such branch's function puts into the
+  outcome register whether it returned, which the round returns. The writer keeps what each block was written as, by
+  how it was written, and writes each loop once, so that its work grows with the code nested rather than doubling with
+  each level, and orders the functions it made by when they are first called.
 - `CommandEmitter` writes the statements which run no code under a condition as commands: `scoreboard players
-  set|add|remove|operation`, `tellraw` and `title` for messages, and a condition as `execute` clauses. `execute store
-  success` puts a single test into a register; any other condition sets the register to 0, then to 1 under each of
-  its all-ofs, as an `execute` stopped by a test before its last stores nothing. A call is its arguments block, then
-  `function`, under `execute store result score` when its value goes into a register. A return giving the function's
-  value is `return <value>` for a constant, and otherwise `return run` of the command before it when that command's
-  result is the register's new value, a `scoreboard players` change or the call of a function returning a value,
-  which makes a tail call, or else of `scoreboard players get`. The frame statements are `data modify storage <main>
-  Stack append value {}`, `execute store result storage <main> Stack[-1].<key> int 1 run scoreboard players get`,
-  `execute store result score ... run data get storage <main> Stack[-1].<key>`, and `data remove storage <main>
-  Stack[-1]`.
-- `ValueEvaluator` works out the values known when compiling which constants are not: text components, builders and
-  colours the library's builtin text functions make from known values (`PackFunction.Intrinsic`), and the component
-  an interpolated string is made into when each of its parts is a run of text, a known string or a known value of
-  the type `TextComponent`, which holds them as its parts, with no text and no style of its own. Any other value in
-  one, put in as its text, is not worked out. A message made of known values which no command can hold, a colour's
-  amount out of range or a null where text is needed, an interpolated string's included, has a GN message saying so,
-  rather than the one for a message not known.
+  set|add|remove|operation`, `tellraw` and `title` for messages, a message showing bools as their text first putting
+  each into its place, `data modify storage <main> <place> set value "False"`, then `"True"` under `execute if score
+  <bool> matches 1`, and a condition as `execute` clauses. `execute store success` puts a single test into a register;
+  any other condition sets the register to 0, then to 1 under each of its all-ofs, as an `execute` stopped by a test
+  before its last stores nothing. A call is its arguments block, then `function`, under `execute store result score`
+  when its value goes into a register. A return giving the function's value is `return <value>` for a constant, and
+  otherwise `return run` of the command before it when that command's result is the register's new value, a
+  `scoreboard players` change or the call of a function returning a value, which makes a tail call, or else of
+  `scoreboard players get`. The frame statements are `data modify storage <main> Stack append value {}`, `execute
+  store result storage <main> Stack[-1].<key> int 1 run scoreboard players get`, `execute store result score ... run
+  data get storage <main> Stack[-1].<key>`, and `data remove storage <main> Stack[-1]`.
+- `ValueEvaluator` works out messages, and the values known when compiling which constants are not: text components,
+  builders and colours the library's builtin text functions make (`PackFunction.Intrinsic`), and the component an
+  interpolated string is made into, which holds each run of its text and each of its values as a part, with no text
+  and no style of its own: a value of the type `TextComponent` as the component it is, and any other as the text its
+  `ToString` gives, a conversion keeping the value, as one to `object`, looked through: a constant's, but for an
+  enum's, as an integer's digits, `True` or `False`, a char itself and a decimal as `TwoIntDecimal` writes it; an
+  interpolated string's, its parts' texts in turn; the full name of the type of a component, a builder or a colour
+  known when compiling, as `Object.ToString` gives it; and nothing for a null. While a message is worked out, an `int`
+  or a `bool` not known when compiling is put in by the part the `MessageLowerer` gives, and a string holding one is a
+  `RunTimeTextValue`, the parts showing it, which is plain text where it is a component's text or is made one. A call
+  is worked out receiver first, then its arguments in the order written. A message made of known values which no
+  command can hold, a colour's amount out of range or a null where text is needed, has a GN message saying so, and so
+  has a value it does not put in as its text, rather than the one for a message the compiler does not write.
 - `DatapackWriter` names the functions through `DatapackNames`, the name providers of `spec/naming.md`, an admin
   function by its plain name in the `<namespace>_admin` module, and writes the files of `spec/runtime.md`, emptying a
   directory it wrote before, `kgvl-build.json` last, and refusing one it did not, and one which is or holds the
@@ -352,12 +374,16 @@ writing them through a resolver of its own which records what it is asked to nam
   model of its own, `return`, `function`, `data`, `gamerule`, `say`, `schedule`, macro lines, `tellraw` and `title`.
   Each refuses what the game would not read as meant, such as adding a negative number, an `execute` ending with a
   store, or text which a function's file would not keep as written.
-- `Storage/`: places in the main storage (`StoragePlace`, an NBT path from a key at its root), its keys
-  (`StorageKey`, fixed, such as `Stack`, or generated), and NBT values known when compiling, written as SNBT.
-- `Text/`: text components and colours known when compiling, and `TextComponentWriter`, which writes a component as
-  the SNBT the game's codec reads, quoting and escaping strings as the game's own `StringTag.quoteAndEscape` does.
-  `TextSyntax` holds the game's side of it, its colours' names included. Which of the library's `TextColor`
-  properties is which colour is for `TextBindings` to say, so nothing here knows the library's members.
+- `Storage/`: places in the main storage (`StoragePlace`, an NBT path from a key at its root), its keys (`StorageKey`,
+  fixed, such as `Stack`, or generated), and NBT values known when compiling, compounds, lists, ints and strings,
+  written as SNBT.
+- `Text/`: text components known when compiling but for their parts read when the command sending them runs, a score
+  part showing a register's score as its digits and a storage part showing the tag at a place of the main storage read
+  as a component (`interpret:true`); colours; and `TextComponentWriter`, which writes a component as the SNBT the
+  game's codec reads, naming what its run-time parts read through the command's `IDatapackNameResolver`, quoting and
+  escaping strings as the game's own `StringTag.quoteAndEscape` does. `TextSyntax` holds the game's side of it, its
+  colours' names included. Which of the library's `TextColor` properties is which colour is for `TextBindings` to say,
+  so nothing here knows the library's members.
 - `NumberProviders/`: a model of 26.3's number providers and predicates. It evaluates them with the game's exact
   semantics, and writes them as SNBT, or as JSON for a file, naming every datapack item through an
   `IProviderNameResolver`. Programs of `/compute` assignments and loops, and tables of constants, are made of them.

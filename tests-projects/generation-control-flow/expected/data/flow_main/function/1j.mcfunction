@@ -1,3 +1,3 @@
-execute if score #kgvl kgvl.flow_j matches 1.. run return run scoreboard players set #kgvl kgvl.flow_1g 1
-execute if score #kgvl kgvl.flow_j matches ..-1 run return run scoreboard players set #kgvl kgvl.flow_1g -1
-scoreboard players set #kgvl kgvl.flow_1g 0
+execute if score #kgvl kgvl.flow_1h matches 1 run return run scoreboard players operation #kgvl kgvl.flow_1i = #kgvl kgvl.flow_1g
+scoreboard players set #kgvl kgvl.flow_1i 0
+scoreboard players operation #kgvl kgvl.flow_1i -= #kgvl kgvl.flow_1g

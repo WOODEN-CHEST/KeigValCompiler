@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using KeigValCompiler.Datapack.Text;
 using KeigValCompiler.Error;
 using KeigValCompiler.Semantician.Bound;
@@ -9,26 +11,43 @@ using KeigValCompiler.Semantician.Types;
 
 namespace KeigValCompiler.Generation;
 
-/* Works out the values known when compiling which constants are not: the text components, builders and colours the
- * standard library's builtin text functions make from values known when compiling, and the components interpolated
- * strings are made into from runs of text, strings and such components, as spec/text.md says a component made only
- * of such values is worked out by the compiler and written into the command itself. Constants are as the constant
- * folder worked them out. A value which cannot be worked out, as one read from a variable, gives nothing, for the
- * caller to report.
+/* Works out the messages the compiler writes into commands, and the values known when compiling which constants
+ * are not: the text components, builders and colours the standard library's builtin text functions make, and the
+ * components interpolated strings are made into, as spec/text.md says a component is worked out by the compiler
+ * and written into the command itself. Constants are as the constant folder worked them out. A value which cannot
+ * be worked out, as one read from a variable, gives nothing, for the caller to report.
  *
- * What a value works out to is a string, an integer, a bool, a TextColorValue, a TextComponentValue, a
- * TextBuilderValue, a list for an array, or null for a value known to be null. A builder made and changed in one
- * expression is worked out as the component it holds, nothing else seeing it change.
+ * An interpolated string made into a component holds each run of its text, and each of its values, as a part: a
+ * value of the type TextComponent as the component it is, with its own style, and any other as the text its
+ * ToString gives, as spec/text.md says: a constant's, but for an enum's, as an int's digits, a bool's True or False
+ * and a char itself; an interpolated string's, as its parts' texts one after another; and that of a value known
+ * when compiling whose type does not declare ToString, the full name of the type, as Object's ToString gives it, a
+ * conversion which keeps the value, as one to object, looked through. A null is nothing. While a message is worked
+ * out, an int or a bool worked out when the datapack runs, which is not known when compiling, is put in by a part
+ * reading it when the command sending the message runs, which the message's lowering gives; a string holding such
+ * values, as an interpolated string does, is known as the parts showing it (RunTimeTextValue), and is plain text
+ * where it is a component's text or is made one. Values are worked out in the order C# works them out: a call's
+ * receiver, then its arguments in the order they are written, so that the values worked out when the datapack runs
+ * are met in that order too.
  *
- * A value made only of values known when compiling may still be one no command can hold: a colour of an amount out
- * of range, which making throws, or a component made with a null where text or a component is needed. Its problem
- * is kept, as the message saying what is wrong, for the caller to report in place of the value being unknown. Such
- * a problem ends the evaluation at once, so it is the only one found. */
+ * What a value works out to is a string, a RunTimeTextValue, an integer, a bool, a TextColorValue, a
+ * TextComponentValue, a TextBuilderValue, a list for an array, or null for a value known to be null. A builder made
+ * and changed in one expression is worked out as the component it holds, nothing else seeing it change.
+ *
+ * A message made only of values known when compiling may still be one no command can hold: a colour of an amount
+ * out of range, which making throws, or a component made with a null where text or a component is needed; and a
+ * value put into a message as its text may be one the compiler does not put in. Its problem is kept, as the message
+ * saying what is wrong, for the caller to report in place of the message not being one the compiler writes. Such a
+ * problem ends the evaluation at once, so it is the only one found. */
 internal sealed class ValueEvaluator
 {
     // Private fields.
     private readonly ErrorRepository _errorCreator;
     private ErrorCreateOptions? _problem;
+
+    /* The part a message shows an int or a bool worked out when the datapack runs with, while a message is worked
+     * out, and null otherwise. */
+    private Func<BoundExpression, TextComponentValue>? _runTimePart;
 
 
     // Constructors.
@@ -39,17 +58,31 @@ internal sealed class ValueEvaluator
 
 
     // Internal methods.
-    /* The message a call sends, as a text component known when compiling, or false when it is not one. The problem
-     * is what is wrong with it when it is made of values known when compiling, and null when it is not known. */
-    internal bool TryGetMessage(BoundExpression expression, out TextComponentValue? message,
+    /* The message a call sends, as a text component known when compiling but for the values its parts read when
+     * the command sending it runs, or false when it is not one the compiler writes. The function given gives the
+     * part of each int or bool worked out when the datapack runs which the message puts in as its text, each asked
+     * for once, in the order C# works them out. The problem is what is wrong with the message when the compiler can
+     * tell, and null otherwise. */
+    internal bool TryGetMessage(BoundExpression expression,
+        Func<BoundExpression, TextComponentValue> runTimePart,
+        out TextComponentValue? message,
         out ErrorCreateOptions? problem)
     {
         ArgumentNullException.ThrowIfNull(expression, nameof(expression));
+        ArgumentNullException.ThrowIfNull(runTimePart, nameof(runTimePart));
 
         _problem = null;
-        bool IsKnown = TryGetComponent(expression, out message);
-        problem = IsKnown ? null : _problem;
-        return IsKnown;
+        _runTimePart = runTimePart;
+        try
+        {
+            bool IsKnown = TryGetComponent(expression, out message);
+            problem = IsKnown ? null : _problem;
+            return IsKnown;
+        }
+        finally
+        {
+            _runTimePart = null;
+        }
     }
 
     internal bool TryEvaluate(BoundExpression expression, out object? value)
@@ -83,6 +116,9 @@ internal sealed class ValueEvaluator
 
             case BoundInterpolatedComponent Interpolated:
                 return TryEvaluateInterpolated(Interpolated, out value);
+
+            case BoundInterpolatedString Interpolation:
+                return TryGetInterpolatedText(Interpolation, out value);
 
             case BoundArrayCreation Array:
                 List<object?> Elements = new();
@@ -148,6 +184,43 @@ internal sealed class ValueEvaluator
             TextBuilderValue Builder => Builder.Component,
             _ => null
         };
+    }
+
+    /* Plain text of a string, or of one known but for values worked out when the datapack runs: a component with
+     * no text of its own holding the parts showing it, which the game shows after its own text, each as it is in
+     * every style it does not set. */
+    private static TextComponentValue AsPlainText(object text)
+    {
+        return (text is RunTimeTextValue RunTime)
+            ? TextComponentValue.PlainText(string.Empty) with { Parts = RunTime.Parts }
+            : TextComponentValue.PlainText((string)text);
+    }
+
+    private static bool IsEnum(SemanticType? type)
+    {
+        return type is DeclaredType { Declaration: PackEnumeration };
+    }
+
+    /* The full name of a known value's type, as Object's ToString gives it, when the value is of one of the
+     * library's text types, which its kind tells, the type is that one, and it does not declare ToString; null
+     * otherwise. */
+    private static string? GetObjectText(object known, SemanticType? type)
+    {
+        LibraryType? KnownType = known switch
+        {
+            TextComponentValue => LibraryTypes.TextComponent,
+            TextBuilderValue => LibraryTypes.TextComponentBuilder,
+            TextColorValue => LibraryTypes.TextColor,
+            _ => null
+        };
+        if ((KnownType == null) || (type is not DeclaredType Declared) || (Declared.LibraryType != KnownType)
+            || (Declared.Declaration is not IPackFunctionHolder Holder))
+        {
+            return null;
+        }
+        bool IsToStringDeclared = Holder.Functions.Any(function => (function.Parameters.Count == 0)
+            && (function.SelfIdentifier.SourceCodeName == LibraryMemberNames.TO_STRING));
+        return IsToStringDeclared ? null : KnownType.FullName;
     }
 
     /* The same kind of value as another, holding a component: a builder for a builder. */
@@ -225,7 +298,7 @@ internal sealed class ValueEvaluator
         {
             case ConversionKind.ImplicitUserDefined when conversion.Conversion.Method?.Intrinsic
                 == IntrinsicOperation.TextFromString:
-                if (Operand is not string Text)
+                if (Operand is not (string or RunTimeTextValue))
                 {
                     if (Operand == null)
                     {
@@ -233,7 +306,7 @@ internal sealed class ValueEvaluator
                     }
                     return false;
                 }
-                value = TextComponentValue.PlainText(Text);
+                value = AsPlainText(Operand);
                 return true;
 
             case ConversionKind.Identity or ConversionKind.ImplicitReference or ConversionKind.ImplicitNullable
@@ -247,34 +320,37 @@ internal sealed class ValueEvaluator
     }
 
     /* An interpolated string made a component part by part: a component with no text and no style of its own,
-     * holding its parts in order, each run of text and each string as plain text, and each value of the type
-     * TextComponent as it is, with its own style. Any other value is put in as its text, which is not worked out
-     * here, and a null, which no command can hold, is a problem. */
+     * holding its parts in order, each run of text as plain text, each value of the type TextComponent as it is,
+     * with its own style, and each other value as its text, a null being nothing. */
     private bool TryEvaluateInterpolated(BoundInterpolatedComponent interpolated, out object? value)
     {
         value = null;
         List<TextComponentValue> Parts = new();
         foreach (BoundExpression Part in interpolated.Parts)
         {
-            if (!TryEvaluate(Part, out object? PartValue))
+            bool IsComponent = (Part.Type is DeclaredType PartType)
+                && (PartType.LibraryType == LibraryTypes.TextComponent);
+            object? PartValue;
+            if (!(IsComponent ? TryEvaluate(Part, out PartValue) : TryGetText(Part, out PartValue)))
             {
                 return false;
             }
-            bool IsComponent = (Part.Type is DeclaredType PartType)
-                && (PartType.LibraryType == LibraryTypes.TextComponent);
             switch (PartValue)
             {
+                case TextComponentValue Component:
+                    Parts.Add(Component);
+                    break;
+
                 case string Text:
                     Parts.Add(TextComponentValue.PlainText(Text));
                     break;
 
-                case TextComponentValue Component when IsComponent:
-                    Parts.Add(Component);
+                case RunTimeTextValue RunTime:
+                    Parts.AddRange(RunTime.Parts);
                     break;
 
                 case null:
-                    _problem = _errorCreator.MessageHasNull.CreateOptions();
-                    return false;
+                    break;
 
                 default:
                     return false;
@@ -284,24 +360,175 @@ internal sealed class ValueEvaluator
         return true;
     }
 
-    /* A call to one of the library's builtin text functions, every argument and the receiver worked out. */
-    private bool TryEvaluateCall(BoundCall call, IntrinsicOperation operation, out object? value)
+    /* Values put into a message as their text. */
+    /* The text a value is put in as, as its ToString gives it: a string; a RunTimeTextValue, for a value worked out
+     * when the datapack runs; or null for nothing, as a null is put in. A conversion which keeps the value, as one
+     * to object, is looked through, the value's own type deciding its text. An int or a bool which is not known
+     * when compiling is worked out when the datapack runs, shown by the part the message's lowering gives, and is
+     * not known while no message is being worked out. Any other value is a problem. */
+    private bool TryGetText(BoundExpression value, out object? text)
     {
-        value = null;
-        List<object?> Arguments = new();
-        foreach (BoundExpression Argument in call.Arguments)
+        text = null;
+        BoundExpression Value = value;
+        while ((Value.ConstantValue == null) && (Value is BoundConversion { Conversion.Kind: ConversionKind.Identity
+            or ConversionKind.ImplicitReference or ConversionKind.Boxing or ConversionKind.ImplicitNullable } Kept))
         {
-            if (!TryEvaluate(Argument, out object? ArgumentValue))
+            Value = Kept.Operand;
+        }
+        if (Value.ConstantValue is ConstantValue Constant)
+        {
+            return TryGetConstantText(Constant, Value.Type, out text);
+        }
+        if (Value is BoundInterpolatedString Interpolation)
+        {
+            return TryGetInterpolatedText(Interpolation, out text);
+        }
+        if (TryEvaluateKnown(Value, out object? Known))
+        {
+            return TryGetKnownText(Known, Value.Type, out text);
+        }
+        if (_problem != null)
+        {
+            return false;
+        }
+        if (FunctionRegisters.IsKeptInScore(Value.Type))
+        {
+            if (_runTimePart == null)
             {
                 return false;
             }
-            Arguments.Add(ArgumentValue);
+            text = new RunTimeTextValue(new[] { _runTimePart(Value) });
+            return true;
         }
+        _problem = _errorCreator.MessageValueNotGenerated.CreateOptions();
+        return false;
+    }
+
+    /* A constant's text, as its type's ToString gives it: a string itself, an integer's digits, a char itself, a
+     * bool's True or False, and a decimal's digits, as TwoIntDecimal writes them; null for a null, which is
+     * nothing. The text of an enum's value is a problem. */
+    private bool TryGetConstantText(ConstantValue constant, SemanticType? type, out object? text)
+    {
+        text = constant.Kind switch
+        {
+            ConstantValueKind.String => constant.Text,
+            ConstantValueKind.Char => ((char)constant.Integer).ToString(),
+            ConstantValueKind.Boolean => constant.Boolean ? KGVL.BOOLEAN_TRUE_TEXT : KGVL.BOOLEAN_FALSE_TEXT,
+            ConstantValueKind.Decimal => constant.Decimal.ToString(),
+            ConstantValueKind.Integer when !IsEnum(type) => constant.Integer.ToString(CultureInfo.InvariantCulture),
+            _ => null
+        };
+        if ((text == null) && (constant.Kind != ConstantValueKind.Null))
+        {
+            _problem = _errorCreator.MessageValueNotGenerated.CreateOptions();
+            return false;
+        }
+        return true;
+    }
+
+    /* The text of a value known when compiling which is no constant, as its ToString gives it: a string itself, an
+     * integer's digits, and a component, a builder or a colour the full name of its type; null for a null, which
+     * is nothing. Any other value is a problem. */
+    private bool TryGetKnownText(object? known, SemanticType? type, out object? text)
+    {
+        text = known switch
+        {
+            null => null,
+            string Text => Text,
+            Int128 Integer when !IsEnum(type) => Integer.ToString(CultureInfo.InvariantCulture),
+            _ => GetObjectText(known, type)
+        };
+        if ((text == null) && (known != null))
+        {
+            _problem = _errorCreator.MessageValueNotGenerated.CreateOptions();
+            return false;
+        }
+        return true;
+    }
+
+    /* An interpolated string's text, its parts' texts one after another: a string when each is known when
+     * compiling, and otherwise the parts showing it, each run of text known when compiling one part. */
+    private bool TryGetInterpolatedText(BoundInterpolatedString interpolation, out object? text)
+    {
+        text = null;
+        List<TextComponentValue> Parts = new();
+        StringBuilder Known = new();
+        foreach (BoundExpression Part in interpolation.Parts)
+        {
+            if (!TryGetText(Part, out object? PartText))
+            {
+                return false;
+            }
+            IEnumerable<TextComponentValue> Pieces = PartText switch
+            {
+                string Text => new[] { TextComponentValue.PlainText(Text) },
+                RunTimeTextValue RunTime => RunTime.Parts,
+                _ => Array.Empty<TextComponentValue>()
+            };
+            foreach (TextComponentValue Piece in Pieces)
+            {
+                if (Piece.Kind == TextContentKind.Text)
+                {
+                    Known.Append(Piece.Content);
+                    continue;
+                }
+                if (Known.Length > 0)
+                {
+                    Parts.Add(TextComponentValue.PlainText(Known.ToString()));
+                    Known.Clear();
+                }
+                Parts.Add(Piece);
+            }
+        }
+        if (Parts.Count == 0)
+        {
+            text = Known.ToString();
+            return true;
+        }
+        if (Known.Length > 0)
+        {
+            Parts.Add(TextComponentValue.PlainText(Known.ToString()));
+        }
+        text = new RunTimeTextValue(Parts);
+        return true;
+    }
+
+    /* A value worked out only from what is known when compiling, as it is when nothing in it is worked out when the
+     * datapack runs, or false when something is. */
+    private bool TryEvaluateKnown(BoundExpression expression, out object? value)
+    {
+        Func<BoundExpression, TextComponentValue>? RunTimePart = _runTimePart;
+        _runTimePart = null;
+        try
+        {
+            return TryEvaluate(expression, out value);
+        }
+        finally
+        {
+            _runTimePart = RunTimePart;
+        }
+    }
+
+    /* Functions and properties. */
+    /* A call to one of the library's builtin text functions, the receiver and every argument worked out, in the
+     * order C# works them out. */
+    private bool TryEvaluateCall(BoundCall call, IntrinsicOperation operation, out object? value)
+    {
+        value = null;
         object? Receiver = null;
         if ((call.Receiver != null) && !TryEvaluate(call.Receiver, out Receiver))
         {
             return false;
         }
+        object?[] ArgumentValues = new object?[call.Arguments.Count];
+        foreach (int Position in call.RunOrder)
+        {
+            if (!TryEvaluate(call.Arguments[Position], out ArgumentValues[Position]))
+            {
+                return false;
+            }
+        }
+        List<object?> Arguments = ArgumentValues.ToList();
 
         if (IsMadeWithNull(call, operation, Receiver, Arguments))
         {
@@ -318,8 +545,8 @@ internal sealed class ValueEvaluator
                 value = IsBuilderMade ? new TextBuilderValue(Empty) : Empty;
                 return true;
 
-            case IntrinsicOperation.TextCreate when Arguments[0] is string Text:
-                TextComponentValue Created = TextComponentValue.PlainText(Text);
+            case IntrinsicOperation.TextCreate when Arguments[0] is string or RunTimeTextValue:
+                TextComponentValue Created = AsPlainText(Arguments[0]!);
                 if (Arguments.Count > 1)
                 {
                     if (Arguments[1] is not TextColorValue Color)

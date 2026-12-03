@@ -1,2 +1,3 @@
-execute unless score #kgvl kgvl.flow_O matches ..11 run return 0
-return run function flow_main:j
+scoreboard players add #kgvl kgvl.flow_R 10000
+execute if score #kgvl kgvl.flow_7 matches 2 run return 0
+scoreboard players add #kgvl kgvl.flow_R 1

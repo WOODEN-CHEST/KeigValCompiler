@@ -15,13 +15,14 @@ namespace KeigValCompiler.Generation;
  * needs: Main and every function of the program's it calls, directly or not, from code which can run, each lowered
  * into the intermediate form, given the frames which keep its registers across the calls which can lead back into
  * it, and written as a function of commands of its own, followed by the functions made for its branches and loops;
- * the load tag runs Main's. When the commands use registers or the stack, the
+ * the load tag runs Main's. When the commands use registers or the main storage, the
  * load tag runs a start function before it and an end function after it, each a top-level execution of its own: the
  * start function makes the objective of every register, removing it first, since one which a run left behind when
  * it did not end keeps its scores, sets the constants the functions read, and empties the stack, which such a run
- * can leave frames on; the end function removes every objective and the stack. What the compiler does not turn into
- * commands is reported, and then there is no model. That includes what C# runs before a function the datapack runs:
- * the initialization of the type holding it. */
+ * can leave frames on; the end function removes every objective, the stack, and the places messages put bools into
+ * as their text, which a message always sets before it reads them. What the compiler does not turn into commands is
+ * reported, and then there is no model. That includes what C# runs before a function the datapack runs: the
+ * initialization of the type holding it. */
 internal sealed class DatapackGenerator
 {
     // Static fields.
@@ -52,7 +53,9 @@ internal sealed class DatapackGenerator
 
         int ErrorCount = _messages.ErrorCount;
         ConstantPool Constants = new();
-        List<LoweredFunction> Functions = GetCalled(new ProgramLowerer(_context, _messages, Constants).Lower(main));
+        MessageTextPlaces TextPlaces = new();
+        List<LoweredFunction> Functions = GetCalled(new ProgramLowerer(_context, _messages, Constants, TextPlaces)
+            .Lower(main));
         IEnumerable<PackMember> Holders = Functions.Select(function => MemberRelations.GetHoldingMember(
             function.Function)).OfType<PackMember>().Distinct<PackMember>(ReferenceEqualityComparer.Instance);
         foreach (PackMember Holder in Holders)
@@ -79,7 +82,7 @@ internal sealed class DatapackGenerator
             Model.Functions.AddRange(new FunctionWriter(Function, Written,
                 MemberRelations.GetQualifiedDisplayName(Function.Function)).Write());
         }
-        AddLoadFunctions(Model, Written[Functions[0]], Constants);
+        AddLoadFunctions(Model, Written[Functions[0]], Constants, TextPlaces);
         return Model;
     }
 
@@ -113,16 +116,20 @@ internal sealed class DatapackGenerator
             && (initialValue.ConstantValue == null);
     }
 
-    /* The functions the load tag runs, in order: Main's alone when no command uses a register or the stack, and
-     * otherwise the start function, Main's and the end function, which the model holds first and last. */
-    private static void AddLoadFunctions(DatapackModel model, DatapackFunction main, ConstantPool constants)
+    /* The functions the load tag runs, in order: Main's alone when no command uses a register or the main storage,
+     * and otherwise the start function, Main's and the end function, which the model holds first and last. */
+    private static void AddLoadFunctions(DatapackModel model,
+        DatapackFunction main,
+        ConstantPool constants,
+        MessageTextPlaces textPlaces)
     {
         DatapackUses Uses = new(model);
         StoragePlace Stack = new(StorageKey.CreateFixed(DatapackSyntax.STACK_KEY));
-        if (Uses.StorageRoots.Any(root => !root.Equals(Stack.Root)))
+        if (Uses.StorageRoots.Any(root => !root.Equals(Stack.Root) && !textPlaces.IsPlaceRoot(root)))
         {
-            throw new NotImplementedException("The datapack's commands keep data in its storage outside the stack, "
-                + "which the load operation's start and end functions do not prepare and remove.");
+            throw new NotImplementedException("The datapack's commands keep data in its storage outside the stack "
+                + "and the places of messages' texts, which the load operation's start and end functions do not "
+                + "prepare and remove.");
         }
         if ((Uses.Registers.Count == 0) && (Uses.StorageRoots.Count == 0))
         {
@@ -142,10 +149,14 @@ internal sealed class DatapackGenerator
         {
             Start.Commands.Add(new ScoreChangeCommand(ScoreChange.Set, Holder, Value));
         }
-        if (Uses.StorageRoots.Count > 0)
+        foreach (StorageKey Root in Uses.StorageRoots)
         {
-            Start.Commands.Add(new DataModifyValueCommand(Stack, DataModification.Set, new NbtList()));
-            End.Commands.Add(new DataRemoveCommand(Stack));
+            StoragePlace Place = new(Root);
+            if (Root.Equals(Stack.Root))
+            {
+                Start.Commands.Add(new DataModifyValueCommand(Stack, DataModification.Set, new NbtList()));
+            }
+            End.Commands.Add(new DataRemoveCommand(Place));
         }
         model.Functions.Insert(0, Start);
         model.Functions.Add(End);

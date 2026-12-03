@@ -1,2 +1,2 @@
-execute if score #kgvl kgvl.flow_1L matches 1 run return run scoreboard players set #kgvl kgvl.flow_1O 1
-scoreboard players set #kgvl kgvl.flow_1O 0
+execute if function flow_main:1w run return run scoreboard players set #kgvl kgvl.flow_21 100
+scoreboard players set #kgvl kgvl.flow_21 200

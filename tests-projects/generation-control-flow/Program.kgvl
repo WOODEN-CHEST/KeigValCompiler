@@ -16,7 +16,10 @@
  * value it picks into its register. "&&" and "||" whose right side gives a variable a value or calls a function run
  * it under an "if" testing the left side's value. A call of a bool function tested right away is "execute if|unless
  * function". Recursion inside a branch pushes the branch's own frame, inside a loop's body one frame each round, and
- * a "return" or "continue" between a frame's push and its removal removes it first. */
+ * a "return" or "continue" between a frame's push and its removal removes it first. An "if" and "else" of one
+ * command each, both giving one variable a value, as "?:" into a variable is, is its else branch's command and then
+ * its then branch's under the condition, a line for each all-of, with no function, when neither the condition nor
+ * the then branch reads that variable, and when no call is tested in the condition. */
 
 namespace ControlFlow;
 
@@ -42,6 +45,7 @@ public class Program
         Act(4);
         int empty = Empty(-3);
         int tested = CallTests(5);
+        int each = Each(2);
     }
 
     /* "if" and "else" with code after them, an "else if" chain with code after it, and a chain ending the function. */
@@ -551,5 +555,68 @@ public class Program
             r += 1000;
         }
         return r + (kept ? 1 : 0);
+    }
+
+    /* "if" and "else" of one command each: with a condition of two all-ofs, and as the last code of a branch's
+     * function which leaves on some paths; and with an else branch changing what the condition reads, a then branch
+     * reading what the else branch changes, and a call tested in the condition, which are written as before. */
+    private static int Each(int x)
+    {
+        int r;
+        if ((x < -3) || (x > 3))
+        {
+            r = 1;
+        }
+        else
+        {
+            r = 2;
+        }
+        int s = r + x;
+        if (s > 1)
+        {
+            s = 10;
+        }
+        else
+        {
+            s = 20;
+        }
+        int t = x;
+        if (x > 0)
+        {
+            t = t + 5;
+        }
+        else
+        {
+            t = 7;
+        }
+        int u;
+        if (Positive(x))
+        {
+            u = 100;
+        }
+        else
+        {
+            u = 200;
+        }
+        for (int i = 0; i < 3; i++)
+        {
+            if (i == x)
+            {
+                if (x > 1)
+                {
+                    return 1000 + r + s + t + u;
+                }
+                if (x == 1)
+                {
+                    r = 3;
+                }
+                else
+                {
+                    r = 4;
+                }
+            }
+            r += i;
+        }
+        return (r * 100000) + (s * 1000) + (t * 10) + u;
     }
 }

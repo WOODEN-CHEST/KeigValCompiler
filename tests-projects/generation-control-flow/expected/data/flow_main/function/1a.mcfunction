@@ -1,4 +1,3 @@
-scoreboard players operation #kgvl kgvl.flow_1a = #kgvl kgvl.flow_15
-scoreboard players operation #kgvl kgvl.flow_1a *= #kgvl kgvl.flow_C
-scoreboard players operation #kgvl kgvl.flow_17 = #kgvl kgvl.flow_1a
-return 1
+scoreboard players set #kgvl kgvl.flow_1d 0
+function flow_main:1b
+execute if function flow_main:1c run return run scoreboard players get #kgvl kgvl.flow_1e

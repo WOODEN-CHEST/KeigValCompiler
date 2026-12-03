@@ -224,10 +224,38 @@ scoreboard objectives remove kgvl.flow_1N
 scoreboard objectives add kgvl.flow_1N dummy
 scoreboard objectives remove kgvl.flow_1O
 scoreboard objectives add kgvl.flow_1O dummy
-scoreboard players set #kgvl kgvl.flow_C 10
-scoreboard players set #kgvl kgvl.flow_D 2
-scoreboard players set #kgvl kgvl.flow_J 7
-scoreboard players set #kgvl kgvl.flow_N 3
-scoreboard players set #kgvl kgvl.flow_R 100
-scoreboard players set #kgvl kgvl.flow_1u -1
+scoreboard objectives remove kgvl.flow_1P
+scoreboard objectives add kgvl.flow_1P dummy
+scoreboard objectives remove kgvl.flow_1Q
+scoreboard objectives add kgvl.flow_1Q dummy
+scoreboard objectives remove kgvl.flow_1R
+scoreboard objectives add kgvl.flow_1R dummy
+scoreboard objectives remove kgvl.flow_1S
+scoreboard objectives add kgvl.flow_1S dummy
+scoreboard objectives remove kgvl.flow_1T
+scoreboard objectives add kgvl.flow_1T dummy
+scoreboard objectives remove kgvl.flow_1U
+scoreboard objectives add kgvl.flow_1U dummy
+scoreboard objectives remove kgvl.flow_1V
+scoreboard objectives add kgvl.flow_1V dummy
+scoreboard objectives remove kgvl.flow_1W
+scoreboard objectives add kgvl.flow_1W dummy
+scoreboard objectives remove kgvl.flow_1X
+scoreboard objectives add kgvl.flow_1X dummy
+scoreboard objectives remove kgvl.flow_1Y
+scoreboard objectives add kgvl.flow_1Y dummy
+scoreboard objectives remove kgvl.flow_1Z
+scoreboard objectives add kgvl.flow_1Z dummy
+scoreboard objectives remove kgvl.flow_20
+scoreboard objectives add kgvl.flow_20 dummy
+scoreboard objectives remove kgvl.flow_21
+scoreboard objectives add kgvl.flow_21 dummy
+scoreboard players set #kgvl kgvl.flow_E 10
+scoreboard players set #kgvl kgvl.flow_F 2
+scoreboard players set #kgvl kgvl.flow_L 7
+scoreboard players set #kgvl kgvl.flow_P 3
+scoreboard players set #kgvl kgvl.flow_T 100
+scoreboard players set #kgvl kgvl.flow_1w -1
+scoreboard players set #kgvl kgvl.flow_1X 100000
+scoreboard players set #kgvl kgvl.flow_1Z 1000
 data modify storage flow:main Stack set value []

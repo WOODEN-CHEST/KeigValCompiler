@@ -14,6 +14,16 @@ internal static class TextSyntax
     internal const string KEY_FALLBACK = "fallback";
     internal const string KEY_KEYBIND = "keybind";
 
+    /* What is read when the command sending a component runs: a score, by the score holder's name and the
+     * objective, under KEY_SCORE; and the tag at an NBT path of a storage, by the storage's identifier, which
+     * KEY_INTERPRET set reads as a component rather than showing it as SNBT. */
+    internal const string KEY_SCORE = "score";
+    internal const string KEY_NAME = "name";
+    internal const string KEY_OBJECTIVE = "objective";
+    internal const string KEY_STORAGE = "storage";
+    internal const string KEY_NBT = "nbt";
+    internal const string KEY_INTERPRET = "interpret";
+
     /* Style. */
     internal const string KEY_COLOR = "color";
     internal const string KEY_BOLD = "bold";

@@ -1,2 +1,4 @@
-scoreboard players add #kgvl kgvl.flow_19 1
-return run function flow_main:18
+scoreboard players operation #kgvl kgvl.flow_1c = #kgvl kgvl.flow_17
+scoreboard players operation #kgvl kgvl.flow_1c *= #kgvl kgvl.flow_E
+scoreboard players operation #kgvl kgvl.flow_19 = #kgvl kgvl.flow_1c
+return 1

@@ -1,2 +1,2 @@
-execute if score #kgvl kgvl.flow_j matches 0 run return run execute store success score #kgvl kgvl.flow_1j if score #kgvl kgvl.flow_k matches 1..
-execute store success score #kgvl kgvl.flow_1j if score #kgvl kgvl.flow_k matches ..-1
+scoreboard players operation #kgvl kgvl.flow_1m = #kgvl kgvl.flow_1g
+execute store result score #kgvl kgvl.flow_1l run function flow_main:1k

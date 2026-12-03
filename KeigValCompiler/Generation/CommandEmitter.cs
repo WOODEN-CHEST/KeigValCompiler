@@ -10,7 +10,10 @@ namespace KeigValCompiler.Generation;
 /* Writes the statements of the intermediate form which run no code under a condition as commands, for the
  * FunctionWriter, which writes the rest: a constant set, added or removed by "scoreboard players set|add|remove", a
  * copy and an operation by "scoreboard players operation", and a message sent by "tellraw @a", or "title @a
- * actionbar" above the hotbar, as spec/audiences.md gives them for the audience of every player online.
+ * actionbar" above the hotbar, as spec/audiences.md gives them for the audience of every player online. A message
+ * showing bools as their text first puts each into its place of the main storage, "data modify storage <main>
+ * <place> set value "False"", then "execute if score <bool> matches 1 run data modify storage <main> <place> set
+ * value "True"", and its storage parts read them there.
  *
  * A condition is written as clauses of "execute", any-of of all-ofs of single tests, a negation taken down to its
  * single tests, "unless" for a negated one. Putting a single test into a register is one command,
@@ -70,6 +73,14 @@ internal static class CommandEmitter
                 break;
 
             case LoweredSendMessage Send:
+                foreach ((StoragePlace Place, Register Value) in Send.BoolTexts)
+                {
+                    commands.Add(new DataModifyValueCommand(Place, DataModification.Set,
+                        new NbtString(KGVL.BOOLEAN_FALSE_TEXT)));
+                    commands.Add(new ExecuteCommand(new ScoreMatchesClause(ExecuteTest.If, Value,
+                        ScoreRange.Exactly(1)), new DataModifyValueCommand(Place, DataModification.Set,
+                        new NbtString(KGVL.BOOLEAN_TRUE_TEXT))));
+                }
                 commands.Add(Send.IsActionBar
                     ? new TitleActionBarCommand(CommandSyntax.SELECTOR_ALL_PLAYERS, Send.Message)
                     : new TellrawCommand(CommandSyntax.SELECTOR_ALL_PLAYERS, Send.Message));

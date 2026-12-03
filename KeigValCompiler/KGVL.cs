@@ -234,6 +234,10 @@ internal static class KGVL
     /* The name of the function a datapack runs when it is loaded. */
     public const string ENTRY_POINT_NAME = "Main";
 
+    /* The text the standard library's Boolean.ToString gives true and false, its TrueString and FalseString. */
+    public const string BOOLEAN_TRUE_TEXT = "True";
+    public const string BOOLEAN_FALSE_TEXT = "False";
+
     public const char IDENTIFIER_SEPARATOR_FUNCTION = '!';
     public const char IDENTIFIER_ACCESSOR = '&';
     public const char IDENTIFIER_OPERATOR = '%';

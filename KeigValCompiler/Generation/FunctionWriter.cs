@@ -23,12 +23,16 @@ namespace KeigValCompiler.Generation;
  * <condition> run return run <then branch>" and the else branch after it, so that the else branch runs only when
  * the then branch does not; otherwise the whole statement is put into a function of its own in that form, called as
  * a branch is. An "else if" is an else branch holding the next "if", which is so the last code of the statement's
- * function. A condition which is any-of of several all-ofs is one line for each of them in that form, the first one
- * passing running the branch and returning; an "if" with one branch which can reach its end with such a condition
- * is put into a function of its own for it. A condition testing whether a bool function called right before it
- * returned true is "if function" itself, when nothing reads the call's value later. A branch which reaches its end
- * is never run by "return run" where the datapack function's value is read, as its command's own value would be
- * taken for one.
+ * function. An "if" and "else" whose branches are one command each, both only giving the same register a value, as
+ * a "?:" into a register does, is instead the else branch's command, then the then branch's under the condition,
+ * which needs no function, where the condition and the then branch read nothing the else branch's command changes;
+ * it is written so where it would otherwise need a function, as one of its own or for its then branch, and not where
+ * a call tested in its condition would run after the else branch's command. A condition which is any-of of several
+ * all-ofs is one line for each of them in that form, the first one passing running the branch and returning; an
+ * "if" with one branch which can reach its end with such a condition is put into a function of its own for it. A
+ * condition testing whether a bool function called right before it returned true is "if function" itself, when
+ * nothing reads the call's value later. A branch which reaches its end is never run by "return run" where the
+ * datapack function's value is read, as its command's own value would be taken for one.
  *
  * A loop is a function its rounds run as, each calling it again for the next round at the end of the body: "while"
  * and "for" test their condition first, with "execute unless <condition> run return 0", and "do" after the body;
@@ -127,6 +131,13 @@ internal sealed class FunctionWriter
     private static bool IsReturning(DatapackCommand command)
     {
         return command is ReturnRunCommand or ReturnValueCommand or ReturnFailCommand;
+    }
+
+    /* Whether a statement is one command which does nothing but give one register a value. */
+    private static bool IsOnlyGivingValue(LoweredStatement statement)
+    {
+        return (statement is LoweredSet or LoweredCopy or LoweredAdd or LoweredOperation)
+            || ((statement is LoweredSetCondition SetCondition) && SetCondition.Condition.IsSingleTest);
     }
 
     /* Checks that a "break" or a "continue" in a branch's function is written as its loop is: one whose body can
@@ -516,6 +527,10 @@ internal sealed class FunctionWriter
         }
 
         PathEnds Ends = ThenEnds | ElseEnds;
+        if ((testedCall == null) && (!isTail || IsValueRead(context)) && TryWriteEach(statement, AllOfs, commands))
+        {
+            return;
+        }
         if (isTail || !Ends.HasFlag(PathEnds.End))
         {
             WriteChoice(AllOfs, statement, commands, context);
@@ -579,6 +594,38 @@ internal sealed class FunctionWriter
         DatapackFunction Branch = MakeWith(branch, context.ForSignalling(), BRANCH_ORIGIN);
         commands.Add(new ExecuteCommand(allOfs[0].Append(new FunctionConditionClause(ExecuteTest.If, Branch)),
             GetLeaving(context)));
+    }
+
+    /* An "if" and "else" whose branches are one command each, both only giving the same register a value, written
+     * as the else branch's command, then the then branch's under each all-of of the condition, when the condition
+     * and the then branch read nothing the else branch's command changes; false, writing nothing, otherwise. As
+     * neither the condition nor the then branch reads the register, the then branch's command gives it the same
+     * value however many all-ofs pass. */
+    private bool TryWriteEach(LoweredIf statement, List<List<ExecuteClause>> allOfs, List<DatapackCommand> commands)
+    {
+        if ((statement.Then.Statements.Count != 1) || (statement.Else.Statements.Count != 1))
+        {
+            return false;
+        }
+        LoweredStatement Then = statement.Then.Statements[0];
+        LoweredStatement Else = statement.Else.Statements[0];
+        if (!IsOnlyGivingValue(Then) || !IsOnlyGivingValue(Else))
+        {
+            return false;
+        }
+        Register Target = Then.Writes.Single();
+        if (!ReferenceEquals(Else.Writes.Single(), Target)
+            || statement.Condition.Reads.Contains(Target, ReferenceEqualityComparer.Instance)
+            || Then.Reads.Contains(Target, ReferenceEqualityComparer.Instance))
+        {
+            return false;
+        }
+
+        CommandEmitter.EmitStatement(Else, commands, _functions);
+        List<DatapackCommand> ThenCommands = new();
+        CommandEmitter.EmitStatement(Then, ThenCommands, _functions);
+        commands.AddRange(allOfs.Select(allOf => Guard(allOf, ThenCommands[0])));
+        return true;
     }
 
     /* An "if" with an "else", written where nothing follows it: a line running the then branch and returning for

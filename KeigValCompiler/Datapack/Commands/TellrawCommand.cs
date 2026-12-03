@@ -3,7 +3,8 @@ using KeigValCompiler.Datapack.Text;
 namespace KeigValCompiler.Datapack.Commands;
 
 /* "tellraw <targets> <message>": shows a text component in the chat of the players the target selects, as an
- * audience's SendMessage does. The message is known when compiling, and written into the command itself. */
+ * audience's SendMessage does. The message is written into the command itself, its score and storage parts naming
+ * what they read when the command runs, for each player, through the resolver. */
 internal sealed class TellrawCommand : DatapackCommand
 {
     // Internal fields.
@@ -24,6 +25,6 @@ internal sealed class TellrawCommand : DatapackCommand
     {
         ArgumentNullException.ThrowIfNull(names, nameof(names));
         return string.Join(CommandSyntax.ARGUMENT_SEPARATOR, CommandSyntax.TELLRAW, Target,
-            TextComponentWriter.Write(Message));
+            TextComponentWriter.Write(Message, names));
     }
 }

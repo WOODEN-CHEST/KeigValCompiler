@@ -1,4 +1,4 @@
-execute if score #kgvl kgvl.flow_m matches 1001.. run return run scoreboard players set #kgvl kgvl.flow_o 0
-scoreboard players operation #kgvl kgvl.flow_o = #kgvl kgvl.flow_m
-scoreboard players add #kgvl kgvl.flow_1m 10
-scoreboard players operation #kgvl kgvl.flow_o += #kgvl kgvl.flow_1m
+scoreboard players operation #kgvl kgvl.flow_1s = #kgvl kgvl.flow_1o
+scoreboard players operation #kgvl kgvl.flow_1s -= #kgvl kgvl.flow_m
+execute store result score #kgvl kgvl.flow_1u run function flow_main:1w
+scoreboard players operation #kgvl kgvl.flow_1p = #kgvl kgvl.flow_1u

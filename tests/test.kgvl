@@ -549,6 +549,20 @@ public class StatementTests
         catch (OtherException) { _count = 3; }
         finally { _count = 4; }
 
+        try { _count = 5; }
+        finally { _count = 6; }
+
+        try { _count = 7; }
+        catch { _count = 8; }
+
+        try { _count = 9; }
+        catch when (n > 0) { _count = 10; }
+        finally { _count = 11; }
+
+        try { _count = 12; }
+        catch (SomeException) { _count = 13; }
+        catch { _count = 14; }
+
         throw new SomeException("message");
     }
 

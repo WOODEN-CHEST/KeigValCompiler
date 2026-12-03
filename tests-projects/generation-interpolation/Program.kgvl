@@ -1,18 +1,28 @@
-/* Messages made of interpolated strings which the compiler does not write into commands. A value other than a
- * string or a component is put in as its text, which the compiler does not work out, so the message is not known,
- * and so is a component given as a value of another type; a null, which no command can hold, and a part which is
- * itself a message no command can hold, are reported as what is wrong with them. A message of known parts, and a
- * string given as an object, report nothing.
- * Expected output, 8 errors:
+/* Messages made of interpolated strings which the compiler does not write into commands, each reported at its line.
+ * An enum's value is not put in as its text, nor is a component worked out when the datapack runs given as an
+ * object, nor a value of a type no score holds which is not known when compiling, whose local is reported as well.
+ * A component read from a variable is not one made where it is sent, and neither is a message whose colour, style
+ * or translation's key is worked out when the datapack runs, one chosen by a condition, or one kept in a variable
+ * and sent later, which would need its values kept in NBT. A value the compiler does not turn into commands is
+ * reported as that value. A null, which no command can hold, given where text is needed, and a part which is itself
+ * a message no command can hold, are reported as what is wrong with them. A message of known parts, a string given
+ * as an object and a null put in as nothing among them, reports nothing.
+ * Expected output, 14 errors:
  *
- *   line 27 GN error 3     an int put in as its text
- *   line 28 GN error 3     a bool put in as its text
- *   line 29 GN error 3     a colour put in as its text
- *   line 30 GN error 3     a component given as an object, put in as its text
- *   line 31 GN error 6     a null string
- *   line 32 GN error 6     a null alone, which has no type of its own
- *   line 33 GN error 6     a null component
- *   line 34 GN error 5     a component of a colour out of range, after known parts
+ *   line 39 GN error 9     a local of the type long, which no score holds
+ *   line 40 GN error 9     a local of the type TextComponent, which no score holds
+ *   line 41 GN error 16    an enum's value put in as its text
+ *   line 42 GN error 16    a component worked out when the datapack runs, given as an object
+ *   line 43 GN error 16    the long local's value put in as its text
+ *   line 44 GN error 3     a component read from a local, put in as a component
+ *   line 45 GN error 3     a colour's amount worked out when the datapack runs
+ *   line 46 GN error 3     a style worked out when the datapack runs
+ *   line 47 GN error 3     a translation's key holding a value worked out when the datapack runs
+ *   line 48 GN error 3     a message chosen by a condition
+ *   line 49 GN error 8     a division put in as its text
+ *   line 50 GN error 6     a null where a translation's key is needed, in an interpolated string
+ *   line 51 GN error 5     a component of a colour out of range, after known parts
+ *   line 52 GN error 3     a message holding a value worked out when the datapack runs, kept in a variable
  */
 
 using KGVL.Server;
@@ -24,14 +34,28 @@ public class Program
 {
     public static void Main()
     {
-        MinecraftServer.SendMessage($"{5}");
-        MinecraftServer.SendMessage($"{true}");
-        MinecraftServer.SendMessage($"{TextColor.Gold}");
-        MinecraftServer.SendMessage($"{(object)TextComponent.Create("c")}");
-        MinecraftServer.SendMessage($"{(string)null}");
-        MinecraftServer.SendMessage($"{null}");
-        MinecraftServer.SendMessage($"a {(TextComponent)null}");
+        int n = 4;
+        bool flag = n > 2;
+        long wide = 5;
+        TextComponent kept = $"kept {n}";
+        MinecraftServer.SendMessage($"{Kind.First}");
+        MinecraftServer.SendMessage($"{(object)(TextComponent)$"b {n}"}");
+        MinecraftServer.SendMessage($"{wide}");
+        MinecraftServer.SendMessage($"a {kept}");
+        MinecraftServer.SendMessage(TextComponent.Create("red", TextColor.Create(n, 0, 0)));
+        MinecraftServer.SendMessage(TextComponent.Create("bold").WithBold(flag));
+        MinecraftServer.SendMessage(TextComponent.CreateTranslatable($"key.{n}"));
+        MinecraftServer.SendMessage(flag ? "yes" : "no");
+        MinecraftServer.SendMessage($"{n / 2}");
+        MinecraftServer.SendMessage($"a {TextComponent.CreateTranslatable(null)}");
         MinecraftServer.SendMessage($"a {"b"} {TextComponent.Create("c", TextColor.Create(0, 256, 0))}");
-        MinecraftServer.SendMessage($"known {"parts"} and {(object)"text"}");
+        MinecraftServer.SendMessage(kept);
+        MinecraftServer.SendMessage($"known {"parts"} and {(object)"text"} and {(string)null}");
     }
+}
+
+public enum Kind
+{
+    First,
+    Second
 }

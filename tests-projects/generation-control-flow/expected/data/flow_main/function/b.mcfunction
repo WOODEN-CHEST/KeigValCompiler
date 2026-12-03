@@ -1,2 +1,4 @@
-execute if score #kgvl kgvl.flow_2 > #kgvl kgvl.flow_3 run return run function flow_main:c
-scoreboard players set #kgvl kgvl.flow_G 3
+scoreboard players operation #kgvl kgvl.flow_K = #kgvl kgvl.flow_2
+scoreboard players operation #kgvl kgvl.flow_K -= #kgvl kgvl.flow_3
+scoreboard players operation #kgvl kgvl.flow_J = #kgvl kgvl.flow_K
+return 1

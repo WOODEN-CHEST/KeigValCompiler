@@ -1,0 +1,31 @@
+/* Error test source file for the clauses of "try", each error compared with what C# reports: a "try" with neither
+ * a "catch" nor a "finally" clause, and a "catch" clause after the one with no exception type, which catches every
+ * exception. Run it with:
+ *
+ *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-errors
+ *
+ * Expected output, 2 errors and 0 warnings:
+ *
+ *   line 20 ST error 8      a "try" with neither a "catch" nor a "finally" clause (C#'s CS1524)
+ *   line 29 ST error 40     a "catch" clause after the one with no exception type (C#'s CS1017)
+ */
+
+namespace Fixtures.Catches;
+
+public class Clauses
+{
+    public void Neither()
+    {
+        int before = 0;
+        try { before = 1; }
+        int after = 2;
+    }
+
+    public void AfterGeneral()
+    {
+        int count = 0;
+        try { count = 1; }
+        catch { count = 2; }
+        catch (KGVL.Exception) { count = 3; }
+    }
+}

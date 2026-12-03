@@ -1,5 +1,4 @@
 using KeigValCompiler.Datapack.NumberProviders;
-using KeigValCompiler.Datapack.Text;
 using KeigValCompiler.Error;
 using KeigValCompiler.Generation.Lowered;
 using KeigValCompiler.Semantician.Binding;
@@ -18,8 +17,8 @@ namespace KeigValCompiler.Generation;
  * body is lowered with the statements around it, as its locals have registers of their own. A local's declaration
  * gives it its starting value, and a constant's needs nothing, as each use of a constant is its value; an
  * assignment, a compound assignment, "++" and "--" standing as statements, and a call to a function of the
- * program's are lowered by the ValueLowerer. A call sending a message known when compiling to the server, the
- * audience of every player online, is a message sent, as spec/audiences.md gives it.
+ * program's are lowered by the ValueLowerer. A call sending a message to the server, the audience of every player
+ * online, is a message sent, as spec/audiences.md gives it, which the MessageLowerer lowers.
  *
  * Control flow keeps its shape: an "if" is an "if" of the intermediate form with a block for each branch, after the
  * statements working its condition out, and a loop is a loop with blocks for its condition, its body and its
@@ -33,8 +32,8 @@ namespace KeigValCompiler.Generation;
  *
  * Every other statement, call and value is reported as one the compiler does not turn into commands, at the line of
  * what it is about, and none is dropped: the first such part of a statement gives up the statement, and the blocks
- * of an "if" or a loop whose condition is given up are still lowered for what they report. A message made of values
- * known when compiling which no command can hold is reported as what is wrong with it. */
+ * of an "if" or a loop whose condition is given up are still lowered for what they report. A message which no
+ * command can hold, or one holding a value the compiler does not put in, is reported as what is wrong with it. */
 internal sealed class FunctionLowerer
 {
     // Internal fields.
@@ -49,7 +48,7 @@ internal sealed class FunctionLowerer
     private readonly PackFunction _function;
     private readonly FunctionRegisters _registers;
     private readonly ValueLowerer _valueLowerer;
-    private readonly ValueEvaluator _values;
+    private readonly MessageLowerer _messageLowerer;
 
     /* The loops being lowered, by the label their bound "break" and "continue" statements name them by. */
     private readonly Dictionary<LoopLabel, LoweredLoopLabel> _loops = new(ReferenceEqualityComparer.Instance);
@@ -60,12 +59,14 @@ internal sealed class FunctionLowerer
     internal FunctionLowerer(PackResolutionContext context,
         CompilerMessageCollection messages,
         ConstantPool constants,
+        MessageTextPlaces textPlaces,
         ProgramLowerer program,
         PackFunction function)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _messages = messages ?? throw new ArgumentNullException(nameof(messages));
         ArgumentNullException.ThrowIfNull(constants, nameof(constants));
+        ArgumentNullException.ThrowIfNull(textPlaces, nameof(textPlaces));
         ArgumentNullException.ThrowIfNull(program, nameof(program));
         _function = function ?? throw new ArgumentNullException(nameof(function));
 
@@ -84,7 +85,7 @@ internal sealed class FunctionLowerer
         Lowered = new(function, _registers.Parameters, _registers.Locals, _registers.Temporaries, new(),
             IsReturningValue(function), IsReturningBool, _registers.ReturnedValue, _registers.Outcome);
         _valueLowerer = new(context.ErrorCreator, _registers, constants, program, Lowered);
-        _values = new(context.ErrorCreator);
+        _messageLowerer = new(context.ErrorCreator, _valueLowerer, textPlaces);
     }
 
 
@@ -252,13 +253,7 @@ internal sealed class FunctionLowerer
         {
             return _valueLowerer.LowerCallStatement(call);
         }
-        if (!_values.TryGetMessage(call.Arguments[0], out TextComponentValue? Message,
-            out ErrorCreateOptions? Problem))
-        {
-            throw new NotLoweredException(Problem ?? _context.ErrorCreator.MessageNotKnown.CreateOptions(),
-                call.Syntax);
-        }
-        return new() { new LoweredSendMessage(Message!, Operation == IntrinsicOperation.SendActionBar) };
+        return _messageLowerer.Lower(call.Arguments[0], Operation == IntrinsicOperation.SendActionBar, call.Syntax);
     }
 
     /* "if": the statements working its condition out, then an "if" with a block for each branch, or, when the
