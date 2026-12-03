@@ -218,7 +218,7 @@ After resolution, `Compiler.GenerateDataPack` makes the datapack:
   top-level execution of its own, and the model holds the start function first and the end function last: the start
   function removes and adds the objective of every register the commands use, since one a run left behind keeps its
   scores, sets the registers of the `ConstantPool`, and sets the stack, `Stack`, to an empty list when the commands
-  use it; the end function removes the objectives, the stack and the places of `MessageTextPlaces` the commands use.
+  use it; the end function removes the objectives, the stack and the compound of `MessageTextPlaces` the commands use.
   What C# runs before a function the datapack runs, initializing the type holding it, is a GN message: its static
   constructor, and the starting values of its static fields and properties which are not constants.
 - The intermediate form, `Generation/Lowered/`, is a tree over registers which keeps the code's control flow, every
@@ -275,15 +275,15 @@ After resolution, `Compiler.GenerateDataPack` makes the datapack:
   the blocks of an `if` or a loop whose condition is given up still lowered for what they report, and nothing is
   dropped.
 - `MessageLowerer` lowers a message given straight to `SendMessage` or `SendActionBar`, which is sent at once, as
-  `spec/text.md` writes a component sent right away: the `ValueEvaluator` works the message out and finds, in the
-  order C# works them out, the `int`s and `bool`s in it worked out when the datapack runs; the `ValueLowerer` works
-  those out left to right (`LowerValues`) into registers holding them until the message is sent, an operand reading a
-  variable which a later value changes copied first; and the evaluator works the message out again with a part reading
-  each: a score part for an `int`, and for a `bool` a storage part reading its text, `True` or `False`, which the send
-  puts into a place of `MessageTextPlaces` right before the message, every message's n-th bool sharing the n-th place,
-  a key of its own at the storage's root. The send names every register it reads, so that liveness keeps them and a
-  call leading back between their working out and the send saves them in the frame. A value worked out into a constant
-  after all is put in as its text.
+  `spec/text.md` writes a component sent right away: the `ValueEvaluator` works the message out and finds, in the order
+  C# works them out, the `int`s and `bool`s in it worked out when the datapack runs; the `ValueLowerer` works those out
+  left to right (`LowerValues`) into registers holding them until the message is sent, an operand reading a variable
+  which a later value changes copied first; and the evaluator works the message out again with a part reading each: a
+  score part for an `int`, and for a `bool` a storage part reading its text, `True` or `False`, which the send puts into
+  a place of `MessageTextPlaces` right before the message, every message's n-th bool sharing the n-th place, a key of
+  its own in the compound `MessageText` at the storage's root, which setting a key makes when it is missing. The send
+  names every register it reads, so that liveness keeps them and a call leading back between their working out and the
+  send saves them in the frame. A value worked out into a constant after all is put in as its text.
 - `CallGraph` holds the calls the lowered functions make, those in their blocks included, and the cycles among them,
   the strongly connected components Tarjan's algorithm finds: a call can lead back into its caller exactly when the
   function it calls is in the caller's component, and only such a call can change the caller's registers.
@@ -338,17 +338,18 @@ After resolution, `Compiler.GenerateDataPack` makes the datapack:
   data get storage <main> Stack[-1].<key>`, and `data remove storage <main> Stack[-1]`.
 - `ValueEvaluator` works out messages, and the values known when compiling which constants are not: text components,
   builders and colours the library's builtin text functions make (`PackFunction.Intrinsic`), and the component an
-  interpolated string is made into, which holds each run of its text and each of its values as a part, with no text
-  and no style of its own: a value of the type `TextComponent` as the component it is, and any other as the text its
-  `ToString` gives, a conversion keeping the value, as one to `object`, looked through: a constant's, but for an
-  enum's, as an integer's digits, `True` or `False`, a char itself and a decimal as `TwoIntDecimal` writes it; an
-  interpolated string's, its parts' texts in turn; the full name of the type of a component, a builder or a colour
-  known when compiling, as `Object.ToString` gives it; and nothing for a null. While a message is worked out, an `int`
-  or a `bool` not known when compiling is put in by the part the `MessageLowerer` gives, and a string holding one is a
-  `RunTimeTextValue`, the parts showing it, which is plain text where it is a component's text or is made one. A call
-  is worked out receiver first, then its arguments in the order written. A message made of known values which no
-  command can hold, a colour's amount out of range or a null where text is needed, has a GN message saying so, and so
-  has a value it does not put in as its text, rather than the one for a message the compiler does not write.
+  interpolated string is made into, which holds each run of its text and each of its values as a part, with no text and
+  no style of its own: a value of the type `TextComponent` as the component it is, and any other as the text its
+  `ToString` gives, a conversion keeping the value, as one to `object`, looked through: a constant's, as an integer's
+  digits, `True` or `False`, a char itself, a decimal as `TwoIntDecimal` writes it and an enum's value as the name of
+  its constant, the first declared where several have it, or its digits where none has it; an interpolated string's, its
+  parts' texts in turn; the full name of the type of a component, a builder or a colour known when compiling, as
+  `Object.ToString` gives it; and nothing for a null. While a message is worked out, an `int` or a `bool` not known when
+  compiling is put in by the part the `MessageLowerer` gives, and a string holding one is a `RunTimeTextValue`, the
+  parts showing it, which is plain text where it is a component's text or is made one. A call is worked out receiver
+  first, then its arguments in the order written. A message made of known values which no command can hold, a colour's
+  amount out of range or a null where text is needed, has a GN message saying so, and so has a value it does not put in
+  as its text, rather than the one for a message the compiler does not write.
 - `DatapackWriter` names the functions through `DatapackNames`, the name providers of `spec/naming.md`, an admin
   function by its plain name in the `<namespace>_admin` module, and writes the files of `spec/runtime.md`, emptying a
   directory it wrote before, `kgvl-build.json` last, and refusing one it did not, and one which is or holds the

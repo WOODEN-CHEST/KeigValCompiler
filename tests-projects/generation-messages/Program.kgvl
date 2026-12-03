@@ -3,7 +3,8 @@
  * is put into a place of the storage as True or False right before the message, which a storage part reads with
  * interpret:true. They are put into interpolated strings made into components, components joined by "+", built by
  * a builder, given as a translation's arguments, styled, and the text of TextComponent.Create; and into an
- * interpolated string inside another. A constant of each type is its text as its ToString gives it, a null is
+ * interpolated string inside another. A constant of each type is its text as its ToString gives it, an enum's value
+ * the name of its constant, the first declared where two have it, or its digits where none has it; a null is
  * nothing, and a value known when compiling of a type which does not declare ToString, as a component given as an
  * object and a colour, is the full name of its type. A variable read by a value which a later value changes is
  * copied first; calls are worked out where they are, and a call leading back into the function keeps the values
@@ -32,6 +33,8 @@ public class Program
         MinecraftServer.SendMessage(TextComponent.CreateTranslatable("chat.type.text", $"{n}", $"says {b}"));
         MinecraftServer.SendMessage(TextComponent.Create($"Twice({n}) = {Twice(n)}", TextColor.Aqua));
         MinecraftServer.SendMessage($"{5} {-7L} {'c'} {true} {false} {2.5m} {"text"} {(byte)3} {uint.MaxValue}");
+        MinecraftServer.SendMessage($"{Kind.First} {Kind.Alias} {(Kind)7} {(Kind)(-2)} {(object)Kind.Last} "
+            + $"{(int)Kind.Second}");
         MinecraftServer.SendMessage($"[{(string)null}] [{null}] [{(TextComponent)null}]");
         MinecraftServer.SendMessage($"{(object)TextComponent.Create("c")} {TextColor.Gold} {(object)n} "
             + $"{TextColor.Gold.RedAmount}");
@@ -68,4 +71,13 @@ public class Program
         MinecraftServer.SendMessage($"Count({n}): {below} below, {Count(n - 1) + 1} again, {n > 1}");
         return below + 1;
     }
+}
+
+/* An enum two of whose constants have the same value. */
+public enum Kind
+{
+    First,
+    Second,
+    Alias = 1,
+    Last = 5
 }

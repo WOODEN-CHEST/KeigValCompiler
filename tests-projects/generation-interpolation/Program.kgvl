@@ -1,6 +1,6 @@
 /* Messages made of interpolated strings which the compiler does not write into commands, each reported at its line.
- * An enum's value is not put in as its text, nor is a component worked out when the datapack runs given as an
- * object, nor a value of a type no score holds which is not known when compiling, whose local is reported as well.
+ * An enum's value or a component given as an object, worked out when the datapack runs, is not put in as its text,
+ * nor is a value of a type no score holds which is not known when compiling, whose local is reported as well.
  * A component read from a variable is not one made where it is sent, and neither is a message whose colour, style
  * or translation's key is worked out when the datapack runs, one chosen by a condition, or one kept in a variable
  * and sent later, which would need its values kept in NBT. A value the compiler does not turn into commands is
@@ -11,7 +11,7 @@
  *
  *   line 39 GN error 9     a local of the type long, which no score holds
  *   line 40 GN error 9     a local of the type TextComponent, which no score holds
- *   line 41 GN error 16    an enum's value put in as its text
+ *   line 41 GN error 16    an enum's value worked out when the datapack runs, put in as its text
  *   line 42 GN error 16    a component worked out when the datapack runs, given as an object
  *   line 43 GN error 16    the long local's value put in as its text
  *   line 44 GN error 3     a component read from a local, put in as a component
@@ -38,7 +38,7 @@ public class Program
         bool flag = n > 2;
         long wide = 5;
         TextComponent kept = $"kept {n}";
-        MinecraftServer.SendMessage($"{Kind.First}");
+        MinecraftServer.SendMessage($"{(Kind)n}");
         MinecraftServer.SendMessage($"{(object)(TextComponent)$"b {n}"}");
         MinecraftServer.SendMessage($"{wide}");
         MinecraftServer.SendMessage($"a {kept}");

@@ -16,9 +16,5 @@ scoreboard objectives remove kgvl.messages_e
 scoreboard objectives remove kgvl.messages_f
 scoreboard objectives remove kgvl.messages_g
 scoreboard objectives remove kgvl.messages_h
-data remove storage messages:main 0
-data remove storage messages:main 1
-data remove storage messages:main 2
-data remove storage messages:main 3
-data remove storage messages:main 4
+data remove storage messages:main MessageText
 data remove storage messages:main Stack

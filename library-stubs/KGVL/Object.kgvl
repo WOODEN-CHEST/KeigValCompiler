@@ -30,6 +30,8 @@ public builtin class Object
      * is, so it matches Equals left as it is. */
     public virtual builtin int GetHashCode();
 
-    /* This object as text. Unless overridden, the full name of its type, such as "KGVL.Object". */
+    /* This object as text. Unless overridden, the full name of its type, such as "KGVL.Object". An
+     * enum's value, as in C#, is the name of the enum's constant of that value, the first declared
+     * where several have it, or the value's digits where none has it. */
     public virtual builtin string ToString();
 }

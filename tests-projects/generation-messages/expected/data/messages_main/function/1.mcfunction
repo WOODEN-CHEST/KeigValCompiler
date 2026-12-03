@@ -19,22 +19,23 @@ scoreboard players operation #kgvl kgvl.messages_6 = #kgvl kgvl.messages_0
 execute store result score #kgvl kgvl.messages_4 run function messages_main:3
 tellraw @a {text:"",color:"aqua",extra:["Twice(",{score:{name:"#kgvl",objective:"kgvl.messages_0"}},") = ",{score:{name:"#kgvl",objective:"kgvl.messages_4"}}]}
 tellraw @a ["","5"," ","-7"," ","c"," ","True"," ","False"," ","2.5"," ","text"," ","3"," ","4294967295"]
+tellraw @a ["","First"," ","Second"," ","7"," ","-2"," ","Last"," ","1"]
 tellraw @a ["","[","] [","] [","]"]
 tellraw @a ["","KGVL.Text.TextComponent"," ","KGVL.Text.TextColor"," ",{score:{name:"#kgvl",objective:"kgvl.messages_0"}}," ","255"]
 execute store success score #kgvl kgvl.messages_4 if score #kgvl kgvl.messages_0 matches 10..
 execute store success score #kgvl kgvl.messages_5 unless score #kgvl kgvl.messages_3 matches 1
 execute store success score #kgvl kgvl.messages_7 if score #kgvl kgvl.messages_1 matches 3
-data modify storage messages:main 0 set value "False"
-execute if score #kgvl kgvl.messages_3 matches 1 run data modify storage messages:main 0 set value "True"
-data modify storage messages:main 1 set value "False"
-execute if score #kgvl kgvl.messages_4 matches 1 run data modify storage messages:main 1 set value "True"
-data modify storage messages:main 2 set value "False"
-execute if score #kgvl kgvl.messages_5 matches 1 run data modify storage messages:main 2 set value "True"
-data modify storage messages:main 3 set value "False"
-execute if score #kgvl kgvl.messages_3 matches 1 run data modify storage messages:main 3 set value "True"
-data modify storage messages:main 4 set value "False"
-execute if score #kgvl kgvl.messages_7 matches 1 run data modify storage messages:main 4 set value "True"
-tellraw @a ["",{storage:"messages:main",nbt:"0",interpret:true}," ",{storage:"messages:main",nbt:"1",interpret:true}," ",{storage:"messages:main",nbt:"2",interpret:true}," ",{storage:"messages:main",nbt:"3",interpret:true}," ",{storage:"messages:main",nbt:"4",interpret:true}]
+data modify storage messages:main MessageText.0 set value "False"
+execute if score #kgvl kgvl.messages_3 matches 1 run data modify storage messages:main MessageText.0 set value "True"
+data modify storage messages:main MessageText.1 set value "False"
+execute if score #kgvl kgvl.messages_4 matches 1 run data modify storage messages:main MessageText.1 set value "True"
+data modify storage messages:main MessageText.2 set value "False"
+execute if score #kgvl kgvl.messages_5 matches 1 run data modify storage messages:main MessageText.2 set value "True"
+data modify storage messages:main MessageText.3 set value "False"
+execute if score #kgvl kgvl.messages_3 matches 1 run data modify storage messages:main MessageText.3 set value "True"
+data modify storage messages:main MessageText.4 set value "False"
+execute if score #kgvl kgvl.messages_7 matches 1 run data modify storage messages:main MessageText.4 set value "True"
+tellraw @a ["",{storage:"messages:main",nbt:"MessageText.0",interpret:true}," ",{storage:"messages:main",nbt:"MessageText.1",interpret:true}," ",{storage:"messages:main",nbt:"MessageText.2",interpret:true}," ",{storage:"messages:main",nbt:"MessageText.3",interpret:true}," ",{storage:"messages:main",nbt:"MessageText.4",interpret:true}]
 scoreboard players set #kgvl kgvl.messages_8 5
 scoreboard players operation #kgvl kgvl.messages_4 = #kgvl kgvl.messages_8
 scoreboard players operation #kgvl kgvl.messages_5 = #kgvl kgvl.messages_8
@@ -51,9 +52,9 @@ scoreboard players add #kgvl kgvl.messages_6 1
 execute store result score #kgvl kgvl.messages_5 run function messages_main:3
 tellraw @a ["",{score:{name:"#kgvl",objective:"kgvl.messages_4"}}," and ",{score:{name:"#kgvl",objective:"kgvl.messages_5"}}]
 tellraw @a ["","inner ",{score:{name:"#kgvl",objective:"kgvl.messages_0"}}," and ","constant 5"]
-data modify storage messages:main 0 set value "False"
-execute if score #kgvl kgvl.messages_3 matches 1 run data modify storage messages:main 0 set value "True"
-title @a actionbar ["","action bar ",{score:{name:"#kgvl",objective:"kgvl.messages_0"}},", ",{storage:"messages:main",nbt:"0",interpret:true}]
+data modify storage messages:main MessageText.0 set value "False"
+execute if score #kgvl kgvl.messages_3 matches 1 run data modify storage messages:main MessageText.0 set value "True"
+title @a actionbar ["","action bar ",{score:{name:"#kgvl",objective:"kgvl.messages_0"}},", ",{storage:"messages:main",nbt:"MessageText.0",interpret:true}]
 scoreboard players set #kgvl kgvl.messages_a 0
 function messages_main:2
 execute if score #kgvl kgvl.messages_1 matches 1.. run tellraw @a ["","a is positive: ",{score:{name:"#kgvl",objective:"kgvl.messages_1"}}]

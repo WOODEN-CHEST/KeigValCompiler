@@ -65,7 +65,9 @@ the branch then returns too, which the branch tells it by its own return value:
 An `if` and `else` whose branches are one command each, both giving the same variable a value, as a `?:` does, may
 instead run the `else` branch's command first and then the `if` branch's under the condition, as in
 `scoreboard players set <m> 2` followed by `execute if ... run scoreboard players set <m> 1`, which needs no function.
-This is only done where the `else` branch's command changes nothing the condition reads.
+This is only done where the `else` branch's command changes nothing the condition or the `if` branch reads, so that
+`r = c ? r + 1 : 5` keeps its function, and where the condition calls no function, which would otherwise run after
+the `else` branch's command.
 
 
 

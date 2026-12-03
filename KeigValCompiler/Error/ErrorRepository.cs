@@ -2320,7 +2320,7 @@ internal class ErrorRepository
         CompilerMessageCategory.Generation,
         "The compiler does not put this value into the message sent here as its text. It puts a value of the " +
         "type TextComponent into an interpolated string's message as the component it is, and any other as the " +
-        "text its ToString gives: a constant, but for an enum's value, an int or a bool worked out when the " +
+        "text its ToString gives: a constant, an enum's value among them, an int or a bool worked out when the " +
         "datapack runs, which the command reads as it sends the message, and a value known when compiling, a " +
         "null being nothing");
 

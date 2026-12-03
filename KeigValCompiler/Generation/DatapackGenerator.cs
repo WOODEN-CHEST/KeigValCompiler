@@ -125,10 +125,10 @@ internal sealed class DatapackGenerator
     {
         DatapackUses Uses = new(model);
         StoragePlace Stack = new(StorageKey.CreateFixed(DatapackSyntax.STACK_KEY));
-        if (Uses.StorageRoots.Any(root => !root.Equals(Stack.Root) && !textPlaces.IsPlaceRoot(root)))
+        if (Uses.StorageRoots.Any(root => !root.Equals(Stack.Root) && !root.Equals(textPlaces.Root)))
         {
             throw new NotImplementedException("The datapack's commands keep data in its storage outside the stack "
-                + "and the places of messages' texts, which the load operation's start and end functions do not "
+                + "and the compound of messages' texts, which the load operation's start and end functions do not "
                 + "prepare and remove.");
         }
         if ((Uses.Registers.Count == 0) && (Uses.StorageRoots.Count == 0))

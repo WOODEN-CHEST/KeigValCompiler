@@ -19,16 +19,16 @@ namespace KeigValCompiler.Generation;
  *
  * An interpolated string made into a component holds each run of its text, and each of its values, as a part: a
  * value of the type TextComponent as the component it is, with its own style, and any other as the text its
- * ToString gives, as spec/text.md says: a constant's, but for an enum's, as an int's digits, a bool's True or False
- * and a char itself; an interpolated string's, as its parts' texts one after another; and that of a value known
- * when compiling whose type does not declare ToString, the full name of the type, as Object's ToString gives it, a
- * conversion which keeps the value, as one to object, looked through. A null is nothing. While a message is worked
- * out, an int or a bool worked out when the datapack runs, which is not known when compiling, is put in by a part
- * reading it when the command sending the message runs, which the message's lowering gives; a string holding such
- * values, as an interpolated string does, is known as the parts showing it (RunTimeTextValue), and is plain text
- * where it is a component's text or is made one. Values are worked out in the order C# works them out: a call's
- * receiver, then its arguments in the order they are written, so that the values worked out when the datapack runs
- * are met in that order too.
+ * ToString gives, as spec/text.md says: a constant's, as an int's digits, a bool's True or False, a char itself and
+ * an enum's value the name of its constant; an interpolated string's, as its parts' texts one after another; and
+ * that of a value known when compiling whose type does not declare ToString, the full name of the type, as Object's
+ * ToString gives it, a conversion which keeps the value, as one to object, looked through. A null is nothing.
+ * While a message is worked out, an int or a bool worked out when the datapack runs, which is not known when
+ * compiling, is put in by a part reading it when the command sending the message runs, which the message's lowering
+ * gives; a string holding such values, as an interpolated string does, is known as the parts showing it
+ * (RunTimeTextValue), and is plain text where it is a component's text or is made one. Values are worked out in the
+ * order C# works them out: a call's receiver, then its arguments in the order they are written, so that the values
+ * worked out when the datapack runs are met in that order too.
  *
  * What a value works out to is a string, a RunTimeTextValue, an integer, a bool, a TextColorValue, a
  * TextComponentValue, a TextBuilderValue, a list for an array, or null for a value known to be null. A builder made
@@ -196,9 +196,19 @@ internal sealed class ValueEvaluator
             : TextComponentValue.PlainText((string)text);
     }
 
-    private static bool IsEnum(SemanticType? type)
+    /* The enum a type is, or null when it is no enum. */
+    private static PackEnumeration? GetEnum(SemanticType? type)
     {
-        return type is DeclaredType { Declaration: PackEnumeration };
+        return (type as DeclaredType)?.Declaration as PackEnumeration;
+    }
+
+    /* The text of an enum's value, as its ToString gives it: the name of the enum's constant of that value, the
+     * first declared where several have it, which C# leaves open, or the value's digits where none has it. */
+    private static string GetEnumText(PackEnumeration enumeration, Int128 value)
+    {
+        PackEnumerationConstant? Named = enumeration.Constants.FirstOrDefault(
+            constant => (constant.Value != null) && (constant.Value.Integer == value));
+        return Named?.Name ?? value.ToString(CultureInfo.InvariantCulture);
     }
 
     /* The full name of a known value's type, as Object's ToString gives it, when the value is of one of the
@@ -405,17 +415,19 @@ internal sealed class ValueEvaluator
     }
 
     /* A constant's text, as its type's ToString gives it: a string itself, an integer's digits, a char itself, a
-     * bool's True or False, and a decimal's digits, as TwoIntDecimal writes them; null for a null, which is
-     * nothing. The text of an enum's value is a problem. */
+     * bool's True or False, a decimal's digits, as TwoIntDecimal writes them, and an enum's value the name of its
+     * constant; null for a null, which is nothing. */
     private bool TryGetConstantText(ConstantValue constant, SemanticType? type, out object? text)
     {
+        PackEnumeration? Enumeration = GetEnum(type);
         text = constant.Kind switch
         {
             ConstantValueKind.String => constant.Text,
             ConstantValueKind.Char => ((char)constant.Integer).ToString(),
             ConstantValueKind.Boolean => constant.Boolean ? KGVL.BOOLEAN_TRUE_TEXT : KGVL.BOOLEAN_FALSE_TEXT,
             ConstantValueKind.Decimal => constant.Decimal.ToString(),
-            ConstantValueKind.Integer when !IsEnum(type) => constant.Integer.ToString(CultureInfo.InvariantCulture),
+            ConstantValueKind.Integer when Enumeration != null => GetEnumText(Enumeration, constant.Integer),
+            ConstantValueKind.Integer => constant.Integer.ToString(CultureInfo.InvariantCulture),
             _ => null
         };
         if ((text == null) && (constant.Kind != ConstantValueKind.Null))
@@ -427,15 +439,17 @@ internal sealed class ValueEvaluator
     }
 
     /* The text of a value known when compiling which is no constant, as its ToString gives it: a string itself, an
-     * integer's digits, and a component, a builder or a colour the full name of its type; null for a null, which
-     * is nothing. Any other value is a problem. */
+     * integer's digits, an enum's value the name of its constant, and a component, a builder or a colour the full
+     * name of its type; null for a null, which is nothing. Any other value is a problem. */
     private bool TryGetKnownText(object? known, SemanticType? type, out object? text)
     {
+        PackEnumeration? Enumeration = GetEnum(type);
         text = known switch
         {
             null => null,
             string Text => Text,
-            Int128 Integer when !IsEnum(type) => Integer.ToString(CultureInfo.InvariantCulture),
+            Int128 Integer when Enumeration != null => GetEnumText(Enumeration, Integer),
+            Int128 Integer => Integer.ToString(CultureInfo.InvariantCulture),
             _ => GetObjectText(known, type)
         };
         if ((text == null) && (known != null))
