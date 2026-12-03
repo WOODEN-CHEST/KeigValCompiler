@@ -3,6 +3,8 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using KeigValCompiler.Datapack.Commands;
 using KeigValCompiler.Datapack.Naming;
+using KeigValCompiler.Datapack.NumberProviders;
+using KeigValCompiler.Datapack.Storage;
 using KeigValCompiler.Error;
 
 namespace KeigValCompiler.Datapack.Pack;
@@ -10,11 +12,17 @@ namespace KeigValCompiler.Datapack.Pack;
 /* Writes a datapack's model into its directory, as spec/runtime.md describes: pack.mcmeta, with the project's
  * description and the format the compiler targets as both the oldest and the newest the pack works with;
  * kgvl-build.json, with the compiler's version; each function in the main module, named by the function name
- * provider in the order the model holds them; and the load and tick tags of the minecraft namespace, each only
- * when it lists a function. A directory holding kgvl-build.json is emptied first, so that nothing of an older
- * build is left behind, such as a tick tag which would keep running its functions; one which is not empty and does
- * not hold it is not written into, so that the compiler never deletes files it did not write. Nor is one which is,
- * or holds, a directory the code was read from, which emptying it would delete. */
+ * provider in the order the model holds them, but for the admin functions, each in the admin module under its
+ * plain name; and the load and tick tags of the minecraft namespace, each only when it lists a function. A
+ * directory holding kgvl-build.json is emptied first, so that nothing of an older build is left behind, such as a
+ * tick tag which would keep running its functions; one which is not empty and does not hold it is not written
+ * into, so that the compiler never deletes files it did not write. Nor is one which is, or holds, a directory the
+ * code was read from, which emptying it would delete.
+ *
+ * It names what the commands refer to, as spec/naming.md says, while it writes them: every register is a score of
+ * the fake player "kgvl", in an objective of its own from the objective name provider, the storage is
+ * "<namespace>:main", and each generated key of it has a name from the storage key name provider. A register or
+ * a key is named when it is first written, and keeps that name. Tables are not written, so none is named. */
 internal sealed class DatapackWriter : IDatapackNameResolver
 {
     // Static fields.
@@ -34,6 +42,11 @@ internal sealed class DatapackWriter : IDatapackNameResolver
     private readonly ErrorRepository _errorCreator;
     private readonly CompilerMessageCollection _messages;
     private readonly Dictionary<DatapackFunction, string> _functionNames = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Register, string> _objectives = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<StorageKey, string> _generatedKeys = new(ReferenceEqualityComparer.Instance);
+
+    /* The datapack's name providers, from when it starts being written. */
+    private DatapackNames? _names;
 
 
     // Constructors.
@@ -62,10 +75,17 @@ internal sealed class DatapackWriter : IDatapackNameResolver
         ArgumentNullException.ThrowIfNull(compilerVersion, nameof(compilerVersion));
         ArgumentNullException.ThrowIfNull(sourceDirectories, nameof(sourceDirectories));
 
-        DatapackNames Names = new(projectNameSpace);
+        _names = new(projectNameSpace);
         foreach (DatapackFunction Function in model.Functions)
         {
-            _functionNames.Add(Function, Names.Functions.Request());
+            CheckMacroLines(Function);
+            string Name = (Function.AdminName == null) ? _names.Functions.Request()
+                : _names.AdminModule + DatapackSyntax.IDENTIFIER_SEPARATOR + Function.AdminName;
+            if ((Function.AdminName != null) && _functionNames.ContainsValue(Name))
+            {
+                throw new InvalidOperationException($"Two admin functions are named \"{Function.AdminName}\".");
+            }
+            _functionNames.Add(Function, Name);
         }
 
         try
@@ -184,6 +204,16 @@ internal sealed class DatapackWriter : IDatapackNameResolver
         return path.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar });
     }
 
+    /* Refuses a macro line in a plain function, which no call gives arguments, before anything is written. */
+    private static void CheckMacroLines(DatapackFunction function)
+    {
+        if (!function.IsMacro && function.Commands.Any(command => command is MacroLineCommand))
+        {
+            throw new InvalidOperationException($"The function made from \"{function.Origin}\" holds a macro line, "
+                + "but is not a macro function, which no call gives arguments.");
+        }
+    }
+
     /* Whether a directory is another one, or is inside it, both with their links followed. Case is ignored, since
      * on some systems names differing only in case are one directory, and refusing a directory which is not one
      * the code was read from is safer than emptying one which is. */
@@ -291,6 +321,12 @@ internal sealed class DatapackWriter : IDatapackNameResolver
         });
     }
 
+    /* The name providers, which exist only once writing has started. */
+    private DatapackNames GetNames()
+    {
+        return _names ?? throw new InvalidOperationException("Names are given only while a datapack is written.");
+    }
+
 
     // Inherited methods.
     public string GetFunctionName(DatapackFunction function)
@@ -304,4 +340,48 @@ internal sealed class DatapackWriter : IDatapackNameResolver
         }
         return Name;
     }
+
+    public string GetScoreHolder(Register register)
+    {
+        ArgumentNullException.ThrowIfNull(register, nameof(register));
+        return DatapackSyntax.SCORE_HOLDER;
+    }
+
+    public string GetObjective(Register register)
+    {
+        ArgumentNullException.ThrowIfNull(register, nameof(register));
+
+        if (!_objectives.TryGetValue(register, out string? Name))
+        {
+            Name = GetNames().Objectives.Request();
+            _objectives.Add(register, Name);
+        }
+        return Name;
+    }
+
+    public string GetTableIdentifier(ProviderTable table)
+    {
+        throw new NotImplementedException($"The table \"{table}\" is referred to, but the writer writes no "
+            + "number provider files, so no table has an identifier.");
+    }
+
+    public string GetMainStorage() => GetNames().MainStorage;
+
+    public string GetStorageKey(StorageKey key)
+    {
+        ArgumentNullException.ThrowIfNull(key, nameof(key));
+
+        if (!key.IsGenerated)
+        {
+            return key.FixedName!;
+        }
+        if (!_generatedKeys.TryGetValue(key, out string? Name))
+        {
+            Name = GetNames().StorageKeys.Request();
+            _generatedKeys.Add(key, Name);
+        }
+        return Name;
+    }
+
+    public string GetStorageRoot(StorageKey root) => GetStorageKey(root);
 }

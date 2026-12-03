@@ -71,7 +71,9 @@ limits on how deeply base lists and constants may wait on each other, and the
 limit on how deeply code may be nested. It exits
 with 1 when anything fails. A header is the contract: change it with the
 fixture, never to make a run pass. `NumberProviderTester` checks the provider
-model against the game's semantics, `DecimalTableTester` the decimal tables'
+model against the game's semantics, `DatapackCommandTester` the exact text of
+the datapack model's commands and the names `DatapackWriter` gives what they
+refer to, `DecimalTableTester` the decimal tables'
 constants against values to sixty digits, and `TwoIntDecimalTester` checks
 `TwoIntDecimal`'s operations and `Sqrt` against exact arithmetic, `Cbrt` against
 exact cube roots, and `RootN`, `Pow`, `Exp10`, `Exp`, the logarithms, the

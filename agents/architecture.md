@@ -222,18 +222,33 @@ After resolution, `Compiler.GenerateDataPack` makes the datapack:
   one, put in as its text, is not worked out. A message made of known values which no command can hold, a colour's
   amount out of range or a null where text is needed, an interpolated string's included, has a GN message saying so,
   rather than the one for a message not known.
-- `DatapackWriter` names the functions through `DatapackNames`, the name providers of `spec/naming.md`, and writes
-  the files of `spec/runtime.md`, emptying a directory it wrote before, `kgvl-build.json` last, and refusing one it
-  did not, and one which is or holds the project's or the library's directory, symbolic links followed one at a
-  time as the system follows them (more than 40 on one path is taken for a loop, PJ 26).
+- `DatapackWriter` names the functions through `DatapackNames`, the name providers of `spec/naming.md`, an admin
+  function by its plain name in the `<namespace>_admin` module, and writes the files of `spec/runtime.md`, emptying a
+  directory it wrote before, `kgvl-build.json` last, and refusing one it did not, and one which is or holds the
+  project's or the library's directory, symbolic links followed one at a time as the system follows them (more than
+  40 on one path is taken for a loop, PJ 26). It names what the commands refer to as it writes them: each register a
+  score of the fake player `kgvl` in an objective of its own, the storage `<namespace>:main`, and each generated key
+  of it a base-62 name, each keeping the name it is first given. It names no table, as it writes no number provider
+  files.
 
 The model is not text: a `DatapackCommand` writes itself, naming what it refers to through an
-`IDatapackNameResolver`, only when the datapack is written, so that the model can be changed before then.
+`IDatapackNameResolver`, only when the datapack is written, so that the model can be changed before then. The
+resolver extends `IProviderNameResolver`, so that commands and the providers in them are named by one writer.
+`DatapackUses` lists what a model's commands use, every register and every root of the main storage, each once, by
+writing them through a resolver of its own which records what it is asked to name.
 
 
 ## Datapack pieces (`Datapack/`)
 
-- `Pack/`, `Commands/`, `Naming/`: the model of a datapack, its commands, and the name providers.
+- `Pack/`, `Naming/`: the model of a datapack, and the name providers. A `DatapackFunction` is plain or a macro
+  function, which every call gives its arguments and which alone may hold macro lines.
+- `Commands/`: a class for each command, writing one line as 26.3's grammar reads it, the game's words in
+  `CommandSyntax`: scoreboard objectives and scores, `execute` with its clauses and the command it runs, which is a
+  model of its own, `return`, `function`, `data`, `gamerule`, `say`, `schedule`, macro lines, `tellraw` and `title`.
+  Each refuses what the game would not read as meant, such as adding a negative number, an `execute` ending with a
+  store, or text which a function's file would not keep as written.
+- `Storage/`: places in the main storage (`StoragePlace`, an NBT path from a key at its root), its keys
+  (`StorageKey`, fixed, such as `Stack`, or generated), and NBT values known when compiling, written as SNBT.
 - `Text/`: text components and colours known when compiling, and `TextComponentWriter`, which writes a component as
   the SNBT the game's codec reads, quoting and escaping strings as the game's own `StringTag.quoteAndEscape` does.
   `TextSyntax` holds the game's side of it, its colours' names included. Which of the library's `TextColor`

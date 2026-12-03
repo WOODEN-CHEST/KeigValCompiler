@@ -39,6 +39,12 @@ internal static class DatapackSyntax
     internal const char IDENTIFIER_SEPARATOR = ':';
     internal const char PATH_SEPARATOR = '/';
 
+    /* Names which are not generated: the module of the admin functions, "<namespace>_admin", the path of the
+     * main storage's identifier, "<namespace>:main", and the fake player holding every score of the datapack. */
+    internal const string ADMIN_MODULE_SUFFIX = "_admin";
+    internal const string MAIN_STORAGE_PATH = "main";
+    internal const string SCORE_HOLDER = "kgvl";
+
     /* The digits counters are written with in generated names, most significant first: base 36 for the main
      * module's items, whose identifiers are lowercase, and base 62 for scoreboard objectives and entity tags. */
     internal const string BASE_36_DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz";

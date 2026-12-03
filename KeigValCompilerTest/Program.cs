@@ -33,6 +33,7 @@ internal class Program
             new ConstantDepthTester(Library),
             new NestingDepthTester(Library),
             new NumberProviderTester(),
+            new DatapackCommandTester(),
             new DecimalTableTester(),
             new TwoIntDecimalTester()
         };
