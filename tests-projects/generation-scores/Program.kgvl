@@ -1,0 +1,71 @@
+/* Ints and bools worked out while the datapack runs, kept in scores, in every form the compiler turns into
+ * scoreboard commands: a local of each type, declared with and without a starting value, and a constant one, which
+ * needs no command; "=", as a statement and as a value, "a = b = 10" giving each 10; "+=", "-=" and "*=", a
+ * constant added or removed as it is, a negative one removed, and one multiplied by from a register the start
+ * function sets; "x = x + n" and "x = n + x" in place, "c = a + b" straight into c, and "c = a - c", which reads c
+ * after a would be copied into it, through a temporary; unary "-", in place for "e = -e", and "+"; a char constant
+ * widened to int, which is folded, and a conversion to the same type; "++" and "--" before and after, as values and
+ * as statements, "a++" giving the value a had; "a + (a = 2)", whose left side keeps the value it read; an int
+ * wrapping around; the comparisons, one with a constant as a range, the constant on either side, and one which never
+ * holds as false; "!", "&&", "||", "&", "|", "^", "==" of bools, "!=" of ints; "p = !p", a single test reading p,
+ * and "p = p && q", through a temporary; "&="; a block with a local of its own; a message sent; and a "return" at
+ * the end. The load tag runs the start function, which makes the objective of every register Main's commands use,
+ * removing it first, and sets the constants, then Main's function, then the end function, which removes every
+ * objective. */
+
+using KGVL.Server;
+
+namespace Scores;
+
+public class Program
+{
+    public static void Main()
+    {
+        int a = 5;
+        int b;
+        b = -3;
+        const int Limit = 10;
+        int c = a + b;
+        c += 7;
+        c -= 2;
+        c += -4;
+        c *= 31;
+        c = c + Limit;
+        c = 1 + c;
+        c = c - a;
+        c = a - c;
+        int d = a * b + c * a;
+        int e = -a;
+        e = -e;
+        e = +e;
+        int f = (int)'A' + (int)a;
+        a = b = 10;
+        int g = a++;
+        int h = ++a;
+        a--;
+        --b;
+        int i = a + (a = 2);
+        var j = 2147483647;
+        j++;
+        bool p = a < b;
+        bool q = a <= Limit;
+        bool r = 5 > a;
+        bool s = a == b;
+        bool t = a != 3;
+        bool u = a < int.MinValue;
+        bool v = !p;
+        bool w = p && q;
+        bool x = p || q;
+        bool y = (p & q) | (r ^ s);
+        bool z = p == q;
+        p = !p;
+        p = p && q;
+        q &= r;
+        {
+            int k = c * c;
+            c = k;
+        }
+        MinecraftServer.SendMessage("Done");
+        return;
+    }
+}

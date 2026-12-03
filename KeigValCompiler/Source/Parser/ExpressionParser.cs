@@ -892,7 +892,9 @@ internal class ExpressionParser : AbstractParserBase
             return ParseIdentifierPrimary();
         }
 
-        throw new SourceFileReadException(Parser, ErrorCreator.ExpectedValue.CreateOptions(Character));
+        /* At the end of the file there is no character to name. */
+        throw new SourceFileReadException(Parser, Parser.IsMoreDataAvailable
+            ? ErrorCreator.ExpectedValue.CreateOptions(Character) : ErrorCreator.ExpectedValueAtEnd.CreateOptions());
     }
 
     private Statement ParseIdentifierPrimary()

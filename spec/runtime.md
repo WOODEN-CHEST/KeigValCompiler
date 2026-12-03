@@ -302,7 +302,7 @@ For example, a `Person` class that has the names `Age` and `Name` may be stored 
 ```NBT
 {
     "Age": 37,
-    "Name:": "Ben"
+    "Name": "Ben"
 }
 ```
 
@@ -316,7 +316,7 @@ So in this case:
 ```NBT
 {
     "Age": 37,
-    "Name:": "Ben",
+    "Name": "Ben",
     "Address": {
         "#ref": "0039678"
     }

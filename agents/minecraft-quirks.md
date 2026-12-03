@@ -84,6 +84,10 @@ In 26.3, what a function gives its caller is what its `return` gives:
 - `execute if function f` passes when `f` returns a value other than 0. A function ending without a `return` fails,
   so `unless function f` passes then, as it does for `return 0` and `return fail`.
 - `scoreboard players remove` and `scoreboard players operation` give the target's new value as their result.
+- `execute store result|success ... if <test> if <test>` stores only when the command reaches its last test: when a
+  test before it fails, nothing is stored and the target keeps its old value, while a failing last test stores 0. A
+  score meant to hold whether several tests pass is therefore set to 0 first, then to 1 under the tests, unless one
+  test decides it.
 - Calls have no depth limit: only the queue's 10,000,000 entries and the command quota bound them.
 
 Measured on a Paper 26.3 server, each call with a callee returning at once: `function f` 0.28 µs,

@@ -1,0 +1,25 @@
+/* A project whose integer arithmetic is checked by default, as its "checked_arithmetic" setting makes it: outside
+ * "unchecked", an operation which can overflow throws OverflowException when its result does not fit, which the
+ * compiler does not turn into commands, while one inside "unchecked" wraps around, which it does, and so does a
+ * comparison, which never overflows. Expected output, 3 errors:
+ *
+ *   line 19 GN error 7     "++"
+ *   line 20 GN error 7     "+"
+ *   line 21 GN error 7     "-="
+ */
+
+namespace CheckedDefault;
+
+public class Program
+{
+    public static void Main()
+    {
+        int a = 1;
+        bool p = a < 5;
+        a++;
+        a = a + 1;
+        a -= 2;
+        unchecked { a++; a = a * 3; }
+        a = unchecked(-a);
+    }
+}

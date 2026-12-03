@@ -210,11 +210,37 @@ A `builtin` member is implemented by the compiler, which knows it by its signatu
 After resolution, `Compiler.GenerateDataPack` makes the datapack:
 - `EntryPointFinder` finds `Main`, as `spec/runtime.md` says, by the `main_class` setting or as the only one a class
   or a structure holds. When none does, each `Main` held by a namespace or an interface is reported where it is.
-- `DatapackGenerator` builds a `DatapackModel` with only what the code needs: `Main` as a `DatapackFunction`, which the
-  load tag runs. `FunctionLowerer` turns a bound body into commands, statement by statement. It handles a call sending
-  a message known when compiling to the server, and a `return` at the end; anything else is a GN message at its
-  line, and nothing is dropped. So is what C# runs before `Main`, initializing the type holding it: its static
-  constructor, and the starting values of its static fields and properties which are not constants.
+- `DatapackGenerator` builds a `DatapackModel` with only what the code needs: `Main`, lowered into the intermediate form
+  and written as a `DatapackFunction`. When its commands use no register (`DatapackUses`), the load tag runs it alone.
+  Otherwise the load tag runs a start function, `Main`'s and an end function, each a top-level execution of its own,
+  and the model holds them in that order: the start function removes and adds the objective of every register the
+  commands use, since one a run left behind keeps its scores, and sets the registers of the `ConstantPool`; the end
+  function removes the objectives. What C# runs before `Main`, initializing the type holding it, is a GN message: its
+  static constructor, and the starting values of its static fields and properties which are not constants.
+- The intermediate form, `Generation/Lowered/`, is a plain tree over registers, every read and write of one named in
+  it. A `LoweredFunction` holds its `PackFunction`, a `Register` of its own for each parameter passed by value and each
+  local of a type a score holds, `int`, or `bool` as 1 or 0, its temporaries, whether it returns a value, and its body,
+  a `LoweredBlock` of `LoweredStatement`s: `LoweredSet` a register to a constant, `LoweredCopy` one into another,
+  `LoweredAdd` a constant (a negative one removes), `LoweredOperation` (`+=`, `-=` or `*=` of two registers),
+  `LoweredSetCondition` a register to a condition's truth, and `LoweredSendMessage`. A `LoweredCondition` tests
+  registers: `LoweredComparison` of two, `LoweredRangeTest` of one against constants, and `LoweredNot`, `LoweredAllOf`
+  and `LoweredAnyOf`. A constant an operation needs as a score is a register of the program's one `ConstantPool`.
+- `FunctionLowerer` lowers a bound body statement by statement, over its `FunctionRegisters`: blocks, local
+  declarations, statements giving a local or a parameter a value, a call sending a message known when compiling to
+  the server, and a `return` at the end. A temporary serves one statement, and is free for the statements after it.
+  `ValueLowerer` lowers `int` and `bool` values as `spec/integers.md` compiles short unchecked code, every operation a
+  scoreboard operation: from left to right, as C# works them out, a variable an operand reads copied first when an
+  operand after it gives the variable a value; straight into the register a value goes to, in place for `x = x + 1`,
+  and through a temporary when what is worked out later reads that register's variable. A bool an operator works out
+  is a condition, kept as any-of of all-ofs of single tests, and put into a register only where a value is needed;
+  `&&` and `||` are lowered only when their right side gives no variable a value, or when the left side's value is
+  known. Anything else, checked arithmetic, `/` and `%`, a value of another type, a call, is a GN message at the line
+  of what it is about: the first in a statement gives up the statement (`NotLoweredException`), and nothing is
+  dropped.
+- `CommandEmitter` writes the intermediate form as commands: `scoreboard players set|add|remove|operation`, `tellraw`
+  and `title` for messages, and a condition as `execute` clauses. `execute store success` puts a single test into a
+  register; any other condition sets the register to 0, then to 1 under each of its all-ofs, as an `execute` stopped
+  by a test before its last stores nothing.
 - `ValueEvaluator` works out the values known when compiling which constants are not: text components, builders and
   colours the library's builtin text functions make from known values (`PackFunction.Intrinsic`), and the component
   an interpolated string is made into when each of its parts is a run of text, a known string or a known value of

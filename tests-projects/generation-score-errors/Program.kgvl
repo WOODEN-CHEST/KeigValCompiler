@@ -1,0 +1,89 @@
+/* What the compiler does not turn into commands in code working out ints and bools, each reported at its line, and
+ * nothing dropped: checked arithmetic, which throws OverflowException, written in "checked" as a value and as a
+ * block; "/" and "%", which throw DivideByZeroException; values of the types a score does not hold, locals of them, a
+ * conversion to a smaller type, which narrows, one from a type a score does not hold, and an operator between strings;
+ * calls to the program's own functions and to the library's, in a value and as a statement; a right side of "&&" or
+ * "||" which gives a variable a value; any other value: an int's "&", "~" and "<<", "?:", and a field, read, given a
+ * value and incremented; and statements other than declarations and those giving values, "if", "while" and a
+ * "return" before the end. The statement after that "return" is turned into commands, and reports nothing.
+ * Expected output, 29 errors:
+ *
+ *   line 53 GN error 7     checked "+"
+ *   line 54 GN error 7     checked "++", in a block
+ *   line 55 GN error 7     checked unary "-"
+ *   line 56 GN error 7     checked "*="
+ *   line 57 GN error 8     "/"
+ *   line 58 GN error 8     "%="
+ *   line 59 GN error 9     a local of the type long
+ *   line 60 GN error 9     a local of the type uint
+ *   line 61 GN error 9     a local of the type decimal
+ *   line 62 GN error 9     a local of the type string
+ *   line 63 GN error 9     a local of the type byte
+ *   line 64 GN error 9     a cast to byte, which narrows, and is converted back to int
+ *   line 65 GN error 9     a cast to int of a long
+ *   line 66 GN error 9     strings compared
+ *   line 67 GN error 2     a call to a function of the program's in a value
+ *   line 68 GN error 2     a call to a function of the program's as a statement
+ *   line 69 GN error 2     a call to a function of the library's
+ *   line 70 GN error 11    "&&" whose right side gives a variable a value
+ *   line 71 GN error 11    "||" whose right side increments a variable
+ *   line 72 GN error 10    an int's "&"
+ *   line 73 GN error 10    "~"
+ *   line 74 GN error 10    "<<"
+ *   line 75 GN error 10    "?:"
+ *   line 76 GN error 10    a static field read
+ *   line 77 GN error 10    a static field given a value
+ *   line 78 GN error 10    a static field incremented
+ *   line 79 GN error 1     "if"
+ *   line 80 GN error 1     "while"
+ *   line 81 GN error 1     a "return" which is not the last statement
+ */
+
+using KGVL.Server;
+
+namespace ScoreErrors;
+
+public class Program
+{
+    private static int Counter;
+
+    public static void Main()
+    {
+        int a = 1;
+        a = checked(a + 1);
+        checked { a++; }
+        a = checked(-a);
+        checked { a *= 3; }
+        int b = a / 2;
+        a %= 3;
+        long l = 5;
+        uint u = 1;
+        decimal m = 1.5;
+        string s = "x";
+        byte n = (byte)a;
+        a = (byte)a;
+        int h = (int)l;
+        bool t = s == "y";
+        int c = Helper();
+        Helper();
+        a = int.Parse("5");
+        bool p = (a > 0) && ((a = 5) > 0);
+        bool q = (a < 0) || (a++ > 0);
+        int d = a & 3;
+        int e = ~a;
+        int f = a << 2;
+        bool r = (a > 0) ? true : false;
+        int g = Counter;
+        Counter = 5;
+        Counter++;
+        if (a > 0) { }
+        while (a < 0) { }
+        return;
+        a = 2;
+    }
+
+    private static int Helper()
+    {
+        return 1;
+    }
+}

@@ -1,0 +1,19 @@
+/* Error test source file for a file which ends where a value is expected, here a local's starting value. The end
+ * of the file is reported as such, rather than as a character found there. Run it with:
+ *
+ *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-errors
+ *
+ * Expected output, 3 errors and 0 warnings:
+ *
+ *   line 19 EX error 135    the file ends where the local's starting value is expected (C#'s CS1733)
+ *   line 19 ST error 3      the function's body is not closed (C#'s CS1513)
+ *   line 19 TMC error 4     the class's body is not closed (C#'s CS1513)
+ */
+
+namespace Fixtures.EndOfFile;
+
+public class Truncated
+{
+    public void Cut()
+    {
+        int value =

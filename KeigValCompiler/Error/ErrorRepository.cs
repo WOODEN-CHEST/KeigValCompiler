@@ -1,4 +1,5 @@
 ﻿using KeigValCompiler.Main.Commandline;
+using KeigValCompiler.Main.Project;
 using KeigValCompiler.Semantician;
 using System;
 using System.Collections.Generic;
@@ -1603,6 +1604,11 @@ internal class ErrorRepository
         "the code is compiled, and as in C#, one which does not fit is an error, unless the cast is written inside " +
         $"\"{KGVL.KEYWORD_UNCHECKED}\", where the value wraps around instead, keeping the bits which fit");
 
+    internal virtual ErrorDefinition ExpectedValueAtEnd { get; } = new(135,
+        CompilerMessageCategory.Expression,
+        "Expected a value here, but the file ends first. " +
+        "A value is a literal, a name, a call, or any of those combined with operators");
+
 
     /* Return typed members: fields, properties, indexers, functions, constructors and operators. */
     internal virtual ErrorDefinition ExpectedFieldOrPropertyOrFunction { get; } = new(1,
@@ -2200,10 +2206,13 @@ internal class ErrorRepository
     /* Generation: what the compiler does not turn into commands. */
     internal virtual ErrorDefinition StatementNotGenerated { get; } = new(1,
         CompilerMessageCategory.Generation,
-        "The compiler does not turn this statement into commands. In the datapack's code it handles calls which " +
-        $"send a message known when compiling, as \"MinecraftServer{KGVL.MEMBER_ACCESS}SendMessage" +
-        $"{KGVL.OPEN_PARENTHESIS}{KGVL.DOUBLE_QUOTE}Hello{KGVL.DOUBLE_QUOTE}{KGVL.CLOSE_PARENTHESIS}\" does, " +
-        $"and a \"{KGVL.KEYWORD_RETURN}\" at the end of a function");
+        "The compiler does not turn this statement into commands. In the datapack's code it handles blocks, the " +
+        "declarations of locals, statements giving a local or a parameter a value, as " +
+        $"\"x {KGVL.ASSIGN} 5{KGVL.SEMICOLON}\", \"x {KGVL.ASSIGN_ADD} 2{KGVL.SEMICOLON}\" and " +
+        $"\"x{KGVL.OPERATOR_INCREMENT}{KGVL.SEMICOLON}\" do, calls which send a message known when compiling, as " +
+        $"\"MinecraftServer{KGVL.MEMBER_ACCESS}SendMessage{KGVL.OPEN_PARENTHESIS}{KGVL.DOUBLE_QUOTE}Hello" +
+        $"{KGVL.DOUBLE_QUOTE}{KGVL.CLOSE_PARENTHESIS}\" does, and a \"{KGVL.KEYWORD_RETURN}\" at the end of a " +
+        "function");
 
     internal virtual ErrorDefinition CallNotGenerated { get; } = new(2,
         CompilerMessageCategory.Generation,
@@ -2233,6 +2242,44 @@ internal class ErrorRepository
         CompilerMessageCategory.Generation,
         "A null is given here where text or a component is needed, so the message sent here is not one the " +
         "compiler can write into a command. Give text or a component in its place");
+
+    internal virtual ErrorDefinition CheckedArithmeticNotGenerated { get; } = new(7,
+        CompilerMessageCategory.Generation,
+        "This operation is checked: it throws {0} when its result does not fit its type, and the compiler does " +
+        "not turn throwing an exception into commands. It turns into commands the integer operations which wrap " +
+        $"around instead, those written inside \"{KGVL.KEYWORD_UNCHECKED}\", and those written outside both " +
+        $"\"{KGVL.KEYWORD_CHECKED}\" and \"{KGVL.KEYWORD_UNCHECKED}\" when the project's " +
+        $"\"{ProjectFileSyntax.KEY_CHECKED_ARITHMETIC}\" is false");
+
+    internal virtual ErrorDefinition DivisionNotGenerated { get; } = new(8,
+        CompilerMessageCategory.Generation,
+        "The compiler does not turn the integer operator \"{0}\" into commands: dividing by zero throws {1}, which " +
+        "the compiler does not turn into commands, and the scoreboard's own division and remainder round down, " +
+        "where KGVL's round towards zero, as C#'s do");
+
+    internal virtual ErrorDefinition ValueTypeNotGenerated { get; } = new(9,
+        CompilerMessageCategory.Generation,
+        "The compiler does not turn a value of the type \"{0}\" into commands here. In the datapack's code it " +
+        $"works out values of the types \"{KGVL.KEYWORD_INT}\" and \"{KGVL.KEYWORD_BOOL}\", which it keeps in " +
+        "scores, and the messages it sends, which it knows when compiling");
+
+    internal virtual ErrorDefinition ValueNotGenerated { get; } = new(10,
+        CompilerMessageCategory.Generation,
+        "The compiler does not turn this value into commands. In the datapack's code it works out constants, the " +
+        $"locals and parameters of the types \"{KGVL.KEYWORD_INT}\" and \"{KGVL.KEYWORD_BOOL}\", the operators " +
+        $"\"{KGVL.OPERATOR_ADD}\" and \"{KGVL.OPERATOR_SUBTRACT}\", unary and binary, and " +
+        $"\"{KGVL.OPERATOR_MULTIPLY}\" of ints and their comparisons, the operators \"{KGVL.OPERATOR_NOT}\", " +
+        $"\"{KGVL.OPERATOR_CONDITIONAL_AND}\", \"{KGVL.OPERATOR_CONDITIONAL_OR}\", \"{KGVL.OPERATOR_BITWISE_AND}\", " +
+        $"\"{KGVL.OPERATOR_BITWISE_OR}\", \"{KGVL.OPERATOR_BITWISE_XOR}\", \"{KGVL.OPERATOR_EQUALS}\" and " +
+        $"\"{KGVL.OPERATOR_NOT_EQUALS}\" of bools, and giving a local or a parameter a value with " +
+        $"\"{KGVL.ASSIGN}\", \"{KGVL.OPERATOR_INCREMENT}\", \"{KGVL.OPERATOR_DECREMENT}\" and the compound " +
+        "assignments of those operators");
+
+    internal virtual ErrorDefinition ConditionalEffectNotGenerated { get; } = new(11,
+        CompilerMessageCategory.Generation,
+        "The right side of \"{0}\" gives a variable a value, and it runs only when the left side does not decide " +
+        "the result. The compiler does not turn code which runs only under a condition into commands, so it does " +
+        "not turn this \"{0}\" into commands");
 
 
     /* Standard library. */
