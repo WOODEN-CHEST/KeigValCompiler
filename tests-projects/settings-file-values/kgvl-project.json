@@ -1,7 +1,7 @@
 /* Values of the right kind which their settings do not take, each reported at its line: a name which cannot name
  * a directory, a namespace the game does not take, a version of five parts, a level out of range, another far
  * beyond what any of the compiler's whole numbers holds, which is still a whole number, an empty output directory,
- * and a command limit of 0, below the least one.
+ * and a command limit of 255, one below the least one.
  * Expected output, 7 errors:
  *
  *   line 16 PJ error 11    the name
@@ -10,7 +10,7 @@
  *   line 19 PJ error 14    "optimization_level" of 3
  *   line 20 PJ error 14    "security_level" of 99999999999999999999
  *   line 21 PJ error 15    the output directory
- *   line 22 PJ error 27    "command_limit" of 0
+ *   line 22 PJ error 27    "command_limit" of 255
  */
 {
     "name": "a/b",
@@ -19,5 +19,5 @@
     "optimization_level": 3,
     "security_level": 99999999999999999999,
     "output_directory": "",
-    "command_limit": 0
+    "command_limit": 255
 }

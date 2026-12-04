@@ -9,7 +9,12 @@
  * object and a colour, is the full name of its type. A variable read by a value which a later value changes is
  * copied first; calls are worked out where they are, and a call leading back into the function keeps the values
  * worked out before it in the frame. Messages are sent in a loop, in a branch, and from a recursive function whose
- * messages hold a call of itself. */
+ * messages hold a call of itself. An argument which, after a part of its value is worked out, calls a function
+ * leading to the one it is given to, as "G(3, six - G(1, 2))" does, is worked out in a temporary, since the call
+ * gives that function's parameters other values, and so is one holding such an operation as its left operand, as
+ * "G((six - G(1, 2)) * 2, 1)" does; one whose call comes first, as "G(H() - 1, 2)", or whose operation is worked out
+ * before anything goes into the parameter, as the negation in "G(-(six - G(1, 2)), 3)" is, in the parameter
+ * itself. */
 
 using KGVL.Server;
 using KGVL.Text;
@@ -54,6 +59,15 @@ public class Program
         }
         int counted = Count(3);
         MinecraftServer.SendMessage($"Count(3) = {counted}");
+        int six = 6;
+        int right = G(3, six - G(1, 2));
+        int left = G(1 + G(2, 3), 4);
+        int through = G(1 + H(), 7);
+        int first = G(H() - 1, 2);
+        int chosen = G(six > 0 ? 1 + G(5, 6) : 0, 8);
+        int scaled = G((six - G(1, 2)) * 2, 1);
+        int negated = G(-(six - G(1, 2)), 3);
+        MinecraftServer.SendMessage($"G: {right}, {left}, {through}, {first}, {chosen}, {scaled}, {negated}");
     }
 
     private static int Twice(int value)
@@ -70,6 +84,20 @@ public class Program
         int below = Count(n - 1);
         MinecraftServer.SendMessage($"Count({n}): {below} below, {Count(n - 1) + 1} again, {n > 1}");
         return below + 1;
+    }
+
+    /* Sends its parameters, then gives their sum. */
+    private static int G(int a, int b)
+    {
+        MinecraftServer.SendMessage($"G {a} {b}");
+        return a + b;
+    }
+
+    /* Calls G, then gives 5. */
+    private static int H()
+    {
+        G(100, 100);
+        return 5;
     }
 }
 

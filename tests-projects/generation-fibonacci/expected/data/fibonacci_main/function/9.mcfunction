@@ -1,3 +1,5 @@
-say Unhandled exception. CommandSequenceLengthLimitReached: the datapack reached its limit of 33554432 commands in one operation, and has stopped. Run "function fibonacci_admin:resume" to start it again.
-data modify storage fibonacci:main Stopped set value "b92d174970e5c5c9"
-data modify storage fibonacci:main StoppedBy set value "CommandSequenceLengthLimitReached"
+execute if data storage fibonacci:main {Stopped:"829e25cdca5315f8"} run return 0
+function fibonacci_main:c with storage fibonacci:main
+data remove storage fibonacci:main SavedMaxSequenceLength
+execute if score #kgvl kgvl.fibonacci_0 matches 0 run function fibonacci_main:a
+function fibonacci_main:b

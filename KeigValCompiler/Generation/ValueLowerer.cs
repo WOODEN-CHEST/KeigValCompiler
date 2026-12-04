@@ -37,13 +37,14 @@ namespace KeigValCompiler.Generation;
  * in the order they are written, and given to the called function's parameters: an argument which calls a function
  * or gives a variable a value is worked out where it is written, into its parameter, or into a temporary when the
  * parameter could be given another value before the call, as what is worked out after it can call a function
- * leading to the one called, or the function calls itself, whose parameters are its own variables. Any other
- * argument is worked out by the call's arguments block, right before the call, into its parameter, in place when it
- * reads the parameter itself, as "n - 1" given to n is, unless what is worked out after it gives a variable it
- * reads a value: then it is worked out where it is written, as such an operand is. A function calling itself gives
- * its parameters their values in an order in which none is read after it is given its new one, and an argument
- * which no order allows is worked out into a temporary where it is written. The function's value goes straight into
- * the register it is needed in.
+ * leading to the one called, or the argument itself can, after it has put a part of its value into the parameter,
+ * as the right operand of "x - G(1, 2)" given to G does, or the function calls itself, whose parameters are its own
+ * variables. Any other argument is worked out by the call's arguments block, right before the call, into its
+ * parameter, in place when it reads the parameter itself, as "n - 1" given to n is, unless what is worked out after
+ * it gives a variable it reads a value: then it is worked out where it is written, as such an operand is. A function
+ * calling itself gives its parameters their values in an order in which none is read after it is given its new one,
+ * and an argument which no order allows is worked out into a temporary where it is written. The function's value
+ * goes straight into the register it is needed in.
  *
  * Values read together once all of them are worked out, as a message sent at once reads its values, are worked out
  * as operands in the order given, one reading a variable which a value after it gives a value copied first.
@@ -1099,8 +1100,9 @@ internal sealed class ValueLowerer
             {
                 continue;
             }
-            WrittenFirst[Position] = (IsCallToSelf || Later.Any(later => CanLeadTo(later, Callee)))
-                ? _registers.TakeTemporary() : Parameters[Position];
+            bool CanParameterChange = IsCallToSelf || IsGivenInParts(call.Arguments[Position], Callee)
+                || Later.Any(later => CanLeadTo(later, Callee));
+            WrittenFirst[Position] = CanParameterChange ? _registers.TakeTemporary() : Parameters[Position];
         }
         List<int> Order = IsCallToSelf ? OrderOwnParameters(call, Parameters, WrittenFirst)
             : Enumerable.Range(0, Parameters.Length).ToList();
@@ -1150,6 +1152,30 @@ internal sealed class ValueLowerer
         Register? Variable = (node is BoundExpression Value) ? _registers.FindVariable(Value) : null;
         IEnumerable<Register> Below = node.Children.SelectMany(GetVariablesRead);
         return (Variable == null) ? Below : Below.Prepend(Variable);
+    }
+
+    /* Whether working out a value into a register gives the register a part of the value before a call which can
+     * lead to a function runs, which can give the register another value when it is one of that function's
+     * parameters: int arithmetic, whose left operand goes into the register before its right one is worked out,
+     * with such a call in its right operand, or in its left one where that is given in parts itself, and "?:" with
+     * either value so. Any other value goes into the register once all it runs has run, as a call, whose value is
+     * stored when it returns, does. */
+    private bool IsGivenInParts(BoundExpression value, LoweredFunction callee)
+    {
+        if ((GetConstant(value) != null) || IsConditionExpression(value))
+        {
+            return false;
+        }
+        return value switch
+        {
+            BoundConversion Conversion => IsGivenInParts(Conversion.Operand, callee),
+            BoundUnaryOperator Unary when GetIntrinsic(Unary.Source, Unary.Method) == IntrinsicOperation.Plus
+                => IsGivenInParts(Unary.Operand, callee),
+            BoundBinaryOperator Binary => IsGivenInParts(Binary.Left, callee) || CanLeadTo(Binary.Right, callee),
+            BoundConditional Conditional => IsGivenInParts(Conditional.WhenTrue, callee)
+                || IsGivenInParts(Conditional.WhenFalse, callee),
+            _ => false
+        };
     }
 
     /* Whether working out a value can lead to a call of a function: whether it calls a function which can, or one

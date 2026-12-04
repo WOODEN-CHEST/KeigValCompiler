@@ -1,0 +1,6 @@
+{
+    // A program which never ends, whose cleanup is longer than its command limit of 256 commands.
+    "name": "cleanup",
+    "namespace": "cleanup",
+    "command_limit": 256
+}

@@ -1,2 +1,2 @@
-scoreboard players operation #kgvl kgvl.flow_1n = #kgvl kgvl.flow_1m
-return run scoreboard players operation #kgvl kgvl.flow_1n *= #kgvl kgvl.flow_F
+scoreboard players operation #kgvl kgvl.flow_1v = #kgvl kgvl.flow_1u
+return run scoreboard players operation #kgvl kgvl.flow_1v *= #kgvl kgvl.flow_N

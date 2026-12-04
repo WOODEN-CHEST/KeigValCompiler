@@ -1,9 +1,6 @@
-/* A namespace of 73 characters, which makes the message the load operation says when it reaches the command limit,
- * naming the admin function resume, longer than the 256 characters "say" takes. It is reported before anything is
- * written.
- * Expected output, 1 error:
- *
- *   PJ error 28            the message is 263 characters long
+/* A namespace of 73 characters, which makes the message the load operation says when it is stopped before its end,
+ * naming the admin function resume, longer than the 256 characters "say" takes: it is said in two lines, the first
+ * cut at the last space which leaves it within 256 characters.
  */
 {
     "name": "long",

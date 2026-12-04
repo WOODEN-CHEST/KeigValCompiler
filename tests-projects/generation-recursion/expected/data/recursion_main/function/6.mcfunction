@@ -1,2 +1,2 @@
-scoreboard players operation #kgvl kgvl.recursion_q = #kgvl kgvl.recursion_n
-return run scoreboard players operation #kgvl kgvl.recursion_q *= #kgvl kgvl.recursion_m
+scoreboard players operation #kgvl kgvl.recursion_r = #kgvl kgvl.recursion_o
+return run scoreboard players operation #kgvl kgvl.recursion_r *= #kgvl kgvl.recursion_n

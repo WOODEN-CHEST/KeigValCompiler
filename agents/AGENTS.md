@@ -72,7 +72,8 @@ limit on how deeply code may be nested. It exits
 with 1 when anything fails. A header is the contract: change it with the
 fixture, never to make a run pass. `NumberProviderTester` checks the provider
 model against the game's semantics, `DatapackCommandTester` the exact text of
-the datapack model's commands, what they cost of the command quota, the names
+the datapack model's commands, the lines a text too long for one `say` is cut
+into, what they cost of the command quota, the names
 `DatapackWriter` gives what they refer to, and the build's identifier it works
 out, `DecimalTableTester` the decimal tables'
 constants against values to sixty digits, and `TwoIntDecimalTester` checks

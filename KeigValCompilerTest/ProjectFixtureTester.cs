@@ -1,4 +1,5 @@
 using KeigValCompiler.Error;
+using KeigValCompiler.Main;
 using KeigValCompiler.Main.Project;
 
 namespace KeigValCompilerTest;
@@ -20,7 +21,11 @@ namespace KeigValCompilerTest;
  * holding an "expected" directory has to be written into "build", its output directory by default, as the one
  * directory there, of exactly the files that directory holds, with the same contents. A project whose comments
  * list an error has to leave the directory its copy is in as it was, since a compilation which fails writes
- * nothing. Each project is a test. */
+ * nothing. Each project is a test.
+ *
+ * One more test reads the settings of a project directory which is no full path, as the compiler, which always
+ * passes a full one, never does: the default output directory then cannot be worked out, which has to be reported
+ * as PJ 29 rather than throw. */
 internal class ProjectFixtureTester : ICodeTester
 {
     // Static fields.
@@ -28,6 +33,9 @@ internal class ProjectFixtureTester : ICodeTester
     private const string OUTPUT_DIRECTORY_NAME = "build";
     private const string ARGUMENTS_FILE_NAME = "arguments.txt";
     private const string SOURCE_FILE_PATTERN = "*.kgvl";
+    private const string RELATIVE_DIRECTORY_TEST_NAME = "settings of a project directory which is no full path";
+    private const string RELATIVE_PROJECT_DIRECTORY = "a-relative-project-directory";
+    private const int DEFAULT_OUTPUT_DIRECTORY_INVALID_CODE = 29;
     private const string ALL_FILES_PATTERN = "*";
     private const char PATH_SEPARATOR = '/';
     private const string LINE_SEPARATOR = "\n";
@@ -280,6 +288,32 @@ internal class ProjectFixtureTester : ICodeTester
                 Failures.Add(new(Path.GetFileName(Project), Problems));
             }
         }
-        return new(Projects.Length, Failures.ToArray());
+        string? RelativeProblem = CheckRelativeProjectDirectory();
+        if (RelativeProblem != null)
+        {
+            Failures.Add(new(RELATIVE_DIRECTORY_TEST_NAME, RelativeProblem));
+        }
+        return new(Projects.Length + 1, Failures.ToArray());
+    }
+
+    /* The settings of a project directory which is no full path, with nothing given: the default output directory
+     * cannot be worked out from it, which has to be reported as PJ 29, not thrown. Null when it is. */
+    private static string? CheckRelativeProjectDirectory()
+    {
+        CompilerMessageCollection Messages = new();
+        try
+        {
+            new ProjectSettingsReader(new ErrorRepository(), Messages).Read(RELATIVE_PROJECT_DIRECTORY,
+                new Dictionary<ProjectSetting, string>(), new CompilerArguments().GetSettingNames());
+        }
+        catch (Exception e)
+        {
+            return $"reading the settings threw {e.GetType().Name}: {e.Message}";
+        }
+        bool IsReported = Messages.Any(message => message.IsError
+            && (message.Definition?.Category == CompilerMessageCategory.Project)
+            && (message.Definition.Code == DEFAULT_OUTPUT_DIRECTORY_INVALID_CODE));
+        return IsReported ? null : "PJ 29 was not reported; reported: "
+            + string.Join("; ", Messages.Select(message => message.Message));
     }
 }

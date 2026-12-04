@@ -51,20 +51,24 @@ error if there is none or more than one.
 
 
 The datapack initially defines 3 functions each in the load and tick tag of the `minecraft` namespace, not replacing existing ones.
+The load tag holds a fourth, before its last, which raises the command limit for it (see
+[operation end](#operation-end)).
 The tags are `data/minecraft/tags/function/load.json` and `tick.json`.
 
 Like the rest of the runtime, each of these functions is only generated when what it does is needed. The command limit
 is only raised when the compiler cannot show that the operation stays within it, and the tick tag only exists when
-something runs every tick.
+something runs every tick. The compiler shows that the operation stays within the limit when no function it runs holds
+a loop or a call which can lead back into it, and the most commands it can run, counting every branch as taken, is
+within both the project's limit and 65,536, the game rule's default, which the compiler takes as the world's own limit.
 
 For both load and tick, the 3 functions are like start, execute and stop functions. The first one begins the operation,
 the second one executes it, and third one ends it.
 
 The following operation start, middle and end descriptions state that the mcfunction files do, not the KGVL code.
 
-Each of the three functions first checks the main storage's `Stopped` tag. While it holds the identifier of this build
+Each of these functions first checks the main storage's `Stopped` tag. While it holds the identifier of this build
 of the datapack, the datapack has [stopped for good](/spec/exceptions.md), and the function does nothing more. The
-start function removes a `Stopped` tag which another build left.
+start function removes a `Stopped` tag which another build left, and the `StoppedBy` tag beside it.
 
 
 ### Operation start.
@@ -80,7 +84,9 @@ it could affect other unrelated functionality in the world.
 
 **The fix to the 2nd issue is storing the sequence length at the start of the operation and restore it at the end.**
 The current sequence length is queried and stored in the main NBT storage's `SavedMaxSequenceLength` int property.
-Using a macro, the score value is restored in the end function, and storage data deleted.
+Using a macro, the score value is restored in the end function, and storage data deleted. It is not stored while
+`SavedMaxSequenceLength` is still there, as an operation which never reached its end leaves it, so that the world's own
+value is the one kept.
 
 **The fix to the 1st issue is to split the sequence length storing and updating into separate call stacks.**
 The split is done in the load and tick tags, as Minecraft creates a new call stack for each called function in a tag.s
@@ -150,6 +156,22 @@ The sequence length is read again, and, using a macro, the sequence length is re
 
 Lastly, it checks the sequence limit scoreboard. If it's still 0, this means that the limit was reached.
 The datapack throws a `CommandSequenceLengthLimitReached` error, which goes uncaught, thus stopping the datapack.
+Its message, sent with `say`, reads `Unhandled exception. CommandSequenceLengthLimitReached: the datapack's operation
+was stopped by its limit of <limit> commands, or by more than 10,000,000 queued, as deep recursion queues them. Run
+"function <namespace>_admin:resume" to start it again.`, and the mark's `StoppedBy` tag holds
+`CommandSequenceLengthLimitReached`. The game also stops an operation when more than 10,000,000 commands wait in its
+queue, as very deep recursion leaves them, and the scoreboard is then still 0 too: the datapack cannot tell the two
+apart.
+
+Before the end function, the load tag runs a function which raises the command limit for it. The end function's own
+commands are known when compiling, so the most of them it can run is too, its cleanup included, however many objectives
+the program has. The function sets the game rule to one more than that number, which the end function then runs with,
+since the game reads the rule when each function of the tag starts; one more, as the game also stops an execution which
+uses up its quota exactly, while the ends of its functions are still queued. It first ends when the `Stopped` tag holds
+the identifier of this build, as the others do, and it only sets the rule when `SavedMaxSequenceLength` is there, so
+that the end function can always restore the world's own value: with a world limit so small that the start function
+could not save it, nothing changes. The project's limit is at least 256, as the operation's own commands need some of
+it.
 
 
 ### Main load function.
@@ -184,20 +206,31 @@ so a datapack whose code needs no runtime, such as one whose `Main` only sends a
 * `status` tells whether the datapack is running, has ended or is stopped, which uncaught exception stopped it, and the
   identifier of its build.
 * `resume` removes the `Stopped` mark (see [exceptions](/spec/exceptions.md)) and starts the datapack at the next tick,
-  by scheduling the load operation's three functions in their order. A scheduled function runs as a top-level
+  by scheduling the load operation's functions in their order. A scheduled function runs as a top-level
   execution of its own, as a function of the load tag does, so no datapack has to be reloaded.
 * `stop` asks the program to stop, as Ctrl+C asks a console program. The program is told by an event it can handle,
   as C#'s `Console.CancelKeyPress` lets a console program handle Ctrl+C, and when it does not handle it, it stops as
   with `kill`.
 * `kill` ends the program at once, whatever it is doing: none of its code runs after that, its scheduled functions are
-  cleared, and the runtime's shutdown code removes its data.
+  cleared, the command limit is restored when a raised one is still saved, and the runtime's shutdown code removes its
+  data.
 * `uninstall` removes everything the datapack keeps in the world, its `Stopped` mark included, so that its files can be
-  deleted leaving nothing behind.
+  deleted leaving nothing behind. It restores the command limit first when a raised one is still saved.
 
-`stop` and `kill` leave the `Stopped` mark, so the datapack stays stopped through reloads until `resume`.
+`stop` and `kill` leave the `Stopped` mark, its `StoppedBy` tag holding `stop` or `kill`, so the datapack stays stopped
+through reloads until `resume`.
 
 `status` answers the operator who ran it with `tellraw`, and returns a number for the state, which the server's console
-shows. The other functions also `say` what they did, which every player and the server's log see.
+shows: 2 when the datapack is stopped, 1 while it is running, and 0 when it has ended. The other functions also `say`
+what they did, which every player and the server's log see. A text longer than the 256 characters `say` takes is said
+as several lines, each cut at the last space within 256 characters, or at 256 where there is none. The texts name the
+datapack by its namespace:
+* `status`: `<namespace>: stopped by <what stopped it>, build <identifier>`, or `<namespace>: ended, build
+  <identifier>`.
+* `resume`: `<namespace>: resumed. Its load operation runs again at the next tick.`
+* `stop`: `<namespace>: stopped. It stays stopped until "function <namespace>_admin:resume" runs.`, and `kill` the
+  same with `killed`.
+* `uninstall`: `<namespace>: uninstalled. Nothing of it is left in the world, and its files can be deleted.`
 
 
 ## Entire datapack end.

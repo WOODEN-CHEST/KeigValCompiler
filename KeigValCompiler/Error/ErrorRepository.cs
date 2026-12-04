@@ -996,9 +996,10 @@ internal class ErrorRepository
 
     internal virtual ErrorDefinition ExpectedInterpolationSectionEnd { get; } = new(21,
         CompilerMessageCategory.Expression,
-        $"Expected '{KGVL.INTERPOLATION_SECTION_END}' to close a substituted section of an " +
+        $"Expected '{KGVL.CLOSE_CURLY_BRACKET_IN_MESSAGE}' to close a substituted section of an " +
         $"interpolated string. To put a literal brace in the text, double it as " +
-        $"\"{KGVL.DOUBLE_CURLY_OPEN}\" or \"{KGVL.DOUBLE_CURLY_CLOSE}\"");
+        $"\"{KGVL.OPEN_CURLY_BRACKET_IN_MESSAGE}{KGVL.OPEN_CURLY_BRACKET_IN_MESSAGE}\" or " +
+        $"\"{KGVL.CLOSE_CURLY_BRACKET_IN_MESSAGE}{KGVL.CLOSE_CURLY_BRACKET_IN_MESSAGE}\"");
 
     internal virtual ErrorDefinition ExpectedNumberValue { get; } = new(22,
         CompilerMessageCategory.Expression,
@@ -2025,8 +2026,9 @@ internal class ErrorRepository
 
     internal virtual ErrorDefinition CatchClauseAfterGeneralCatch { get; } = new(40,
         CompilerMessageCategory.Statement,
-        $"This \"{KGVL.KEYWORD_CATCH}\" clause follows one with no exception type, which catches every exception, " +
-        $"so it could never catch anything. The \"{KGVL.KEYWORD_CATCH}\" clause with no type comes last");
+        $"This \"{KGVL.KEYWORD_CATCH}\" clause follows one with neither an exception type nor a " +
+        $"\"{KGVL.KEYWORD_WHEN}\" condition, which catches every exception, so it could never catch anything. The " +
+        $"\"{KGVL.KEYWORD_CATCH}\" clause with neither comes last");
 
 
     /* Command line. */
@@ -2108,7 +2110,8 @@ internal class ErrorRepository
 
     internal virtual ErrorDefinition ProjectSettingNotInteger { get; } = new(8,
         CompilerMessageCategory.Project,
-        "The setting \"{0}\", given by \"{1}\", has to be a whole number");
+        "The setting \"{0}\", given by \"{1}\", has to be a whole number written in digits, with no fraction and " +
+        "no exponent");
 
     internal virtual ErrorDefinition ProjectSettingMissing { get; } = new(9,
         CompilerMessageCategory.Project,
@@ -2146,7 +2149,12 @@ internal class ErrorRepository
     internal virtual ErrorDefinition ProjectCommandLimitInvalid { get; } = new(27,
         CompilerMessageCategory.Project,
         "The setting \"{0}\", given by \"{1}\", is {2}, and has to be from {3} to {4}, as it is the most commands " +
-        "one operation of the datapack may run");
+        "one operation of the datapack may run, and the load operation's own commands need the least of them");
+
+    internal virtual ErrorDefinition ProjectDefaultOutputDirectoryInvalid { get; } = new(29,
+        CompilerMessageCategory.Project,
+        "The default output directory, \"{0}\" in the project's directory \"{1}\", is not a valid path, so give " +
+        "the setting \"{2}\" one");
 
     internal virtual ErrorDefinition EntryPointNotFound { get; } = new(16,
         CompilerMessageCategory.Project,
@@ -2208,12 +2216,6 @@ internal class ErrorRepository
         CompilerMessageCategory.Project,
         "\"{0}\" is reached through more than {1} symbolic links, as a loop of them makes it, so the compiler " +
         "cannot tell whether the datapack's directory holds the code being compiled, and writes no datapack");
-
-    internal virtual ErrorDefinition DataPackMessageTooLong { get; } = new(28,
-        CompilerMessageCategory.Project,
-        "The function made from \"{0}\" sends a message with \"say\" which is {1} characters long once the names " +
-        "in it are written, but the game reads one of at most {2}. The names are made from the project's " +
-        "namespace, \"{3}\", which is too long for it, so choose a shorter one");
 
 
     /* Generation: what the compiler does not turn into commands. */

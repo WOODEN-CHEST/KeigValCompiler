@@ -1,2 +1,2 @@
-scoreboard players remove #kgvl kgvl.flow_Y 1
+scoreboard players remove #kgvl kgvl.flow_16 1
 return 1

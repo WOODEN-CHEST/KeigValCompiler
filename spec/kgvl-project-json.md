@@ -44,6 +44,7 @@ every mandatory setting.
 
     "command_limit": 33554432 // The most commands one load or tick operation of the datapack may run: the operation
                               // sets max_command_sequence_length to it while it runs. See spec/runtime.md.
-                              // From 1 to 2147483647. Optional, defaults to 33554432.
+                              // From 256, which the operation's own commands need, to 2147483647. Optional,
+                              // defaults to 33554432.
 }
 ```

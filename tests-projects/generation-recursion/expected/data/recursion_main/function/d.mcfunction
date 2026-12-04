@@ -1,2 +1,2 @@
-scoreboard players operation #kgvl kgvl.recursion_y = #kgvl kgvl.recursion_d
-scoreboard players remove #kgvl kgvl.recursion_y 2
+scoreboard players operation #kgvl kgvl.recursion_z = #kgvl kgvl.recursion_e
+scoreboard players remove #kgvl kgvl.recursion_z 2

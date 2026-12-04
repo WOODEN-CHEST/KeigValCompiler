@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using KeigValCompiler.Datapack;
 using KeigValCompiler.Datapack.Commands;
+using KeigValCompiler.Datapack.Naming;
 using KeigValCompiler.Datapack.NumberProviders;
 using KeigValCompiler.Datapack.Pack;
 using KeigValCompiler.Datapack.Storage;
@@ -14,12 +15,14 @@ namespace KeigValCompilerTest;
 
 /* Checks the datapack model's commands and how they are named: the exact text of every kind of command, written
  * with TestDatapackNames' fixed names, nested commands, places in the storage, SNBT, messages reading scores and the
- * storage, and macro lines included; that the model refuses what the game would not read as meant; what each costs
- * of the command quota, and the bound CommandQuotaBound gives a call of a function; the files DatapackWriter writes
- * for a model made here, with the names it gives registers, keys of the storage and functions, an admin function's
- * included, and the build's identifier, the start of the SHA-256 of the files the test expects, worked out here; and
- * what DatapackUses lists of that model, and of a message's parts. Every text expected here was read by Java 26.3's
- * own command dispatcher, as the game reads a function's file, with sample values put into each macro line first. */
+ * storage, and macro lines included; the lines a text too long for one "say" is cut into; that the model refuses
+ * what the game would not read as meant; what each costs of the command quota, and the bound CommandQuotaBound gives
+ * a call of a function; the files DatapackWriter writes for a model made here, with the names it gives registers,
+ * keys of the storage and functions, an admin function's included, which a message names by the identifier
+ * DatapackNames gives it, and the build's identifier, the start of the SHA-256 of the files the test expects, worked
+ * out here; and what DatapackUses lists of that model, and of a message's parts. Every text expected here was read
+ * by Java 26.3's own command dispatcher, as the game reads a function's file, with sample values put into each macro
+ * line first. */
 internal class DatapackCommandTester : ICodeTester
 {
     // Static fields.
@@ -315,22 +318,21 @@ internal class DatapackCommandTester : ICodeTester
         yield return ("the command limit queried",
             new GameruleCommand(CommandSyntax.RULE_MAX_COMMAND_SEQUENCE_LENGTH, null),
             "gamerule max_command_sequence_length");
+        yield return ("the command limit set when it is saved", new ExecuteCommand(
+            new DataConditionClause(ExecuteTest.If, new StoragePlace(SAVED_LENGTH)),
+            new GameruleCommand(CommandSyntax.RULE_MAX_COMMAND_SEQUENCE_LENGTH, 24)),
+            "execute if data storage test:main SavedMaxSequenceLength run gamerule max_command_sequence_length 24");
         yield return ("a message", new SayCommand("Fib(15) = 610, \"done\" (at last)"),
             "say Fib(15) = 610, \"done\" (at last)");
         yield return ("a message with an @ which starts no selector", new SayCommand("kgvl@Abc, 5 @ 6, and @"),
             "say kgvl@Abc, 5 @ 6, and @");
         yield return ("a message as long as the game reads", new SayCommand(new string('x', 256)),
             "say " + new string('x', 256));
-        yield return ("a message naming a function", new SayCommand(SayPart.FromText("Run \"function "),
-            SayPart.FromFunction(RESUME), SayPart.FromText("\" to start it again.")),
+        yield return ("a message naming an admin function",
+            new SayCommand("Run \"function test_admin:resume\" to start it again."),
             "say Run \"function test_admin:resume\" to start it again.");
-        yield return ("a message ending in a function's name", new SayCommand(SayPart.FromText("Run "),
-            SayPart.FromFunction(FIB)),
-            "say Run test:fib");
-        yield return ("a function's name alone", new SayCommand(SayPart.FromFunction(FIB)), "say test:fib");
-        yield return ("a message as long as the game reads, with a function's name", new SayCommand(
-            SayPart.FromText(new string('x', 248)), SayPart.FromFunction(FIB)),
-            "say " + new string('x', 248) + "test:fib");
+        yield return ("a message starting with a surrogate pair", new SayCommand("\U0001F600 and more"),
+            "say \U0001F600 and more");
         yield return ("a function scheduled", new ScheduleFunctionCommand(FIB, 1),
             "schedule function test:fib 1t append");
         yield return ("an admin function scheduled", new ScheduleFunctionCommand(RESUME, 20),
@@ -374,6 +376,7 @@ internal class DatapackCommandTester : ICodeTester
         DatapackFunction Reporter = new("report", true);
         DatapackFunction Resume = DatapackFunction.CreateAdmin("resume", "resume");
         DatapackFunction End = new("end");
+        string ResumeName = DatapackNames.GetAdminFunction(PROJECT_NAMESPACE, Resume.AdminName!);
         Model.Functions.AddRange(new[] { Start, Fib, Restore, Reporter, Resume, End });
         Model.LoadFunctions.AddRange(new[] { Start, End });
 
@@ -416,7 +419,7 @@ internal class DatapackCommandTester : ICodeTester
             new DataRemoveCommand(new StoragePlace(Stopped)),
             new ScheduleFunctionCommand(Start, 1),
             new SayCommand("The datapack starts again."),
-            new SayCommand(SayPart.FromText("It runs "), SayPart.FromFunction(Start), SayPart.FromText(" first.")),
+            new SayCommand($"Run \"function {ResumeName}\" to start it again."),
             new TellrawCommand(CommandSyntax.SELECTOR_SELF, TextComponentValue.Join(
                 TextComponentValue.PlainText("Build "), TextComponentValue.BuildId()))
         });
@@ -475,7 +478,7 @@ internal class DatapackCommandTester : ICodeTester
                 "data remove storage abcd:main Stopped",
                 "schedule function abcd_main:0 1t append",
                 "say The datapack starts again.",
-                "say It runs abcd_main:0 first.",
+                "say Run \"function abcd_admin:resume\" to start it again.",
                 $"tellraw @s [\"\",\"Build \",\"{DatapackSyntax.BUILD_ID_PLACEHOLDER}\"]",
                 ""),
             ["data/abcd_main/function/4.mcfunction"] = string.Join("\n",
@@ -622,6 +625,36 @@ internal class DatapackCommandTester : ICodeTester
         }
     }
 
+    /* The lines a text is cut into when it is longer than one message, as "say" commands. */
+    private static IEnumerable<FailedTestResult?> CheckMessageLines()
+    {
+        string Pair = "\U0001F600";
+        (string TestName, string Text, string[] Expected)[] Cases =
+        {
+            ("a text as long as the game reads, one message", new string('x', 256),
+                new[] { new string('x', 256) }),
+            ("a text cut at the space right after the most the game reads, which is dropped",
+                new string('a', 250) + " bbbbb ccc", new[] { new string('a', 250) + " bbbbb", "ccc" }),
+            ("a text cut at its last space within the most the game reads",
+                new string('a', 200) + " " + new string('b', 100),
+                new[] { new string('a', 200), new string('b', 100) }),
+            ("a text with no space, cut after the most the game reads", new string('x', 300),
+                new[] { new string('x', 256), new string('x', 44) }),
+            ("a text whose only space starts it, cut after the most the game reads", " " + new string('x', 300),
+                new[] { " " + new string('x', 255), new string('x', 45) }),
+            ("a surrogate pair at the cut, kept whole in the next line",
+                new string('x', 255) + Pair + new string('y', 10),
+                new[] { new string('x', 255), Pair + new string('y', 10) }),
+            ("a text of three lines", new string('a', 256) + " " + new string('b', 256) + " ccc",
+                new[] { new string('a', 256), new string('b', 256), "ccc" })
+        };
+        foreach ((string TestName, string Text, string[] Expected) in Cases)
+        {
+            yield return CheckText(TestName, string.Join("\n", SayCommand.CreateLines(Text)
+                .Select(line => line.Write(NAMES))), string.Join("\n", Expected.Select(line => "say " + line)));
+        }
+    }
+
     private static IEnumerable<FailedTestResult?> CheckRefusals()
     {
         Register Score = new("n");
@@ -670,19 +703,16 @@ internal class DatapackCommandTester : ICodeTester
             () => new SayCommand("a\t"));
         yield return CheckRefused<ArgumentException>("a message joining the next line",
             () => new SayCommand("a\\"));
-        yield return CheckRefused<ArgumentException>("a message of no part", () => new SayCommand());
-        yield return CheckRefused<ArgumentException>("a message of empty texts",
-            () => new SayCommand(SayPart.FromText(""), SayPart.FromText("")));
-        yield return CheckRefused<ArgumentException>("a selector across a message's texts",
-            () => new SayCommand(SayPart.FromText("hi @"), SayPart.FromText("a")));
-        yield return CheckRefused<ArgumentException>("an '@' before a function's name, which may start a selector",
-            () => new SayCommand(SayPart.FromText("mail @"), SayPart.FromFunction(Plain)));
-        yield return CheckRefused<ArgumentException>("a message ending in a space after a function's name",
-            () => new SayCommand(SayPart.FromFunction(Plain), SayPart.FromText(" ")));
-        yield return CheckRefused<ArgumentException>("a message's text longer than the game reads",
-            () => new SayCommand(SayPart.FromText(new string('x', 257)), SayPart.FromFunction(Plain)));
-        yield return CheckRefused<MessageTooLongException>("a message made too long by a function's name",
-            () => new SayCommand(SayPart.FromText(new string('x', 249)), SayPart.FromFunction(FIB)).Write(NAMES));
+        yield return CheckRefused<ArgumentException>("an empty text cut into messages",
+            () => SayCommand.CreateLines(""));
+        yield return CheckRefused<ArgumentException>("a selector which a cut into messages would part",
+            () => SayCommand.CreateLines(new string('x', 255) + "@a and more"));
+        yield return CheckRefused<ArgumentException>("a long text ending in a space",
+            () => SayCommand.CreateLines(new string('x', 200) + " " + new string('x', 100) + " "));
+        yield return CheckRefused<ArgumentException>("a long text whose cut leaves a line ending in a space",
+            () => SayCommand.CreateLines(new string('x', 200) + "  " + new string('x', 100)));
+        yield return CheckRefused<ArgumentException>("a long text with a line break",
+            () => SayCommand.CreateLines(new string('x', 200) + "\n" + new string('x', 100)));
         yield return CheckRefused<ArgumentException>("a macro line with no argument",
             () => new MacroLineCommand(MacroLinePart.FromText("say hi")));
         yield return CheckRefused<ArgumentException>("a macro line starting an argument in its text",
@@ -817,11 +847,17 @@ internal class DatapackCommandTester : ICodeTester
                 new ScoreMatchesClause(ExecuteTest.If, Score, ScoreRange.Exactly(0)),
                 new ExecuteCommand(new ScoreMatchesClause(ExecuteTest.Unless, Score, ScoreRange.Exactly(0)),
                     new ReturnFailCommand())), 2),
-            ("a message naming a function, which it does not call", new SayCommand(SayPart.FromText("Run "),
-                SayPart.FromFunction(FIB)), 1),
+            ("a message naming a function, which it does not call",
+                new SayCommand("Run \"function test_admin:resume\""), 1),
             ("a function scheduled, which runs later", new ScheduleFunctionCommand(FIB, 1), 1),
+            ("the command limit set when it is saved", new ExecuteCommand(
+                new DataConditionClause(ExecuteTest.If, new StoragePlace(SAVED_LENGTH)),
+                new GameruleCommand(CommandSyntax.RULE_MAX_COMMAND_SEQUENCE_LENGTH, 24)), 2),
             ("a macro line, whose command is only known when it runs", new MacroLineCommand(
-                MacroLinePart.FromText("say "), MacroLinePart.FromArgument(KEY_A)), null)
+                MacroLinePart.FromText("say "), MacroLinePart.FromArgument(KEY_A)), null),
+            ("a macro line of a known cost, which becomes one command", new MacroLineCommand(1,
+                MacroLinePart.FromText("gamerule max_command_sequence_length "),
+                MacroLinePart.FromArgument(SAVED_LENGTH)), 1)
         };
         foreach ((string TestName, DatapackCommand Command, long? Expected) in Commands)
         {
@@ -833,8 +869,9 @@ internal class DatapackCommandTester : ICodeTester
 
         /* Leaf costs its call and two commands; Twice its call, a call of Leaf and a test of Leaf and of a score;
          * Top its call, a store and a call of Twice, a call of Leaf and a tail call of Twice. A function calling
-         * itself, one holding a macro line, and those calling them have no bound, and a chain of calls each making
-         * two of the next counts as MAX_COUNTED once over it. */
+         * itself, one holding a macro line whose cost is not known, and those calling them have no bound, while a
+         * function calling one whose macro line's cost is given costs its call, that call, the line and a command;
+         * and a chain of calls each making two of the next counts as MAX_COUNTED once over it. */
         DatapackFunction Leaf = new("leaf");
         Leaf.Commands.AddRange(new DatapackCommand[]
         {
@@ -869,6 +906,15 @@ internal class DatapackCommandTester : ICodeTester
         Macro.Commands.Add(new MacroLineCommand(MacroLinePart.FromText("say "), MacroLinePart.FromArgument(KEY_A)));
         DatapackFunction CallsMacro = new("calls macro");
         CallsMacro.Commands.Add(new FunctionCommand(Macro, null));
+        DatapackFunction KnownMacro = new("known macro", true);
+        KnownMacro.Commands.Add(new MacroLineCommand(1,
+            MacroLinePart.FromText("gamerule max_command_sequence_length "),
+            MacroLinePart.FromArgument(SAVED_LENGTH)));
+        DatapackFunction CallsKnownMacro = new("calls known macro");
+        CallsKnownMacro.Commands.AddRange(new DatapackCommand[]
+        {
+            new FunctionCommand(KnownMacro, null), new DataRemoveCommand(new StoragePlace(SAVED_LENGTH))
+        });
         DatapackFunction Chain = new("chain 40");
         for (int Index = 39; Index >= 0; Index--)
         {
@@ -886,6 +932,7 @@ internal class DatapackCommandTester : ICodeTester
             ("a function calling itself", Loop, null),
             ("a function calling one which calls itself", CallsLoop, null),
             ("a function calling a macro function", CallsMacro, null),
+            ("a function calling a macro function whose line's cost is known", CallsKnownMacro, 4),
             ("a chain of calls doubling at each step", Chain, CommandQuotaBound.MAX_COUNTED)
         };
         foreach ((string TestName, DatapackFunction Function, long? Expected) in Functions)
@@ -930,6 +977,7 @@ internal class DatapackCommandTester : ICodeTester
     public TestResults Test()
     {
         FailedTestResult?[] Results = CheckCommands()
+            .Concat(CheckMessageLines())
             .Concat(CheckRefusals())
             .Concat(CheckCosts())
             .Concat(CheckWriter())

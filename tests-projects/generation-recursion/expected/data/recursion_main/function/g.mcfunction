@@ -1,3 +1,5 @@
-say Unhandled exception. CommandSequenceLengthLimitReached: the datapack reached its limit of 33554432 commands in one operation, and has stopped. Run "function recursion_admin:resume" to start it again.
-data modify storage recursion:main Stopped set value "3bfdacd5b4673c7c"
-data modify storage recursion:main StoppedBy set value "CommandSequenceLengthLimitReached"
+execute if data storage recursion:main {Stopped:"60cd5fd8114da4ba"} run return 0
+function recursion_main:j with storage recursion:main
+data remove storage recursion:main SavedMaxSequenceLength
+execute if score #kgvl kgvl.recursion_0 matches 0 run function recursion_main:h
+function recursion_main:i

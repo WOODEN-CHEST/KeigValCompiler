@@ -563,6 +563,10 @@ public class StatementTests
         catch (SomeException) { _count = 13; }
         catch { _count = 14; }
 
+        try { _count = 15; }
+        catch when (n > 0) { _count = 16; }
+        catch { _count = 17; }
+
         throw new SomeException("message");
     }
 

@@ -387,7 +387,8 @@ internal sealed class ProjectSettingsReader
 
     /* The output directory as a full path: a relative one taken from the project's directory when the file gives
      * it, as it does by default, and from the working directory when the command line does. Null when it is not
-     * a valid path, as an empty one is not, which is reported. */
+     * a valid path, as an empty one is not, which is reported: the default, which is not given, only where the
+     * project's directory itself is no full path. */
     private string? ReadOutputDirectory(string projectDirectory,
         Dictionary<ProjectSetting, ProjectSettingValue> values)
     {
@@ -396,12 +397,21 @@ internal sealed class ProjectSettingsReader
         string BaseDirectory = ((Value == null) || Value.IsFromFile) ? projectDirectory
             : Directory.GetCurrentDirectory();
         string? FullPath = GetFullPath(Written, BaseDirectory);
-        if (FullPath == null)
+        if (FullPath != null)
         {
-            Report(_errorCreator.ProjectOutputDirectoryInvalid.CreateOptions(Written, DescribeSource(Value!)),
-                Value!);
+            return FullPath;
         }
-        return FullPath;
+        if (Value == null)
+        {
+            _messages.AddError(_errorCreator.ProjectDefaultOutputDirectoryInvalid.CreateOptions(Written,
+                projectDirectory, ProjectSetting.OutputDirectory.Key), CompilerMessageLocation.None, null);
+        }
+        else
+        {
+            Report(_errorCreator.ProjectOutputDirectoryInvalid.CreateOptions(Written, DescribeSource(Value)),
+                Value);
+        }
+        return null;
     }
 
     /* An optimization or security level, from 0 to 2, 1 when not given. A whole number out of that range, however
@@ -425,8 +435,9 @@ internal sealed class ProjectSettingsReader
         return (int)Level;
     }
 
-    /* The most commands one operation of the datapack may run, from 1 to the most the game rule holds,
-     * 33,554,432 when not given. A whole number out of that range, however big, is reported as one. */
+    /* The most commands one operation of the datapack may run, from 256, which the load operation's own commands
+     * need, to the most the game rule holds, 33,554,432 when not given. A whole number out of that range, however
+     * big, is reported as one. */
     private int ReadCommandLimit(Dictionary<ProjectSetting, ProjectSettingValue> values)
     {
         if (!values.TryGetValue(ProjectSetting.CommandLimit, out ProjectSettingValue? Value))

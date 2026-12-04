@@ -1,13 +1,14 @@
 /* Error test source file for the clauses of "try", each error compared with what C# reports: a "try" with neither
- * a "catch" nor a "finally" clause, and a "catch" clause after the one with no exception type, which catches every
- * exception. Run it with:
+ * a "catch" nor a "finally" clause, and a "catch" clause after the one with neither an exception type nor a "when"
+ * condition, which catches every exception. A clause with no type but a condition lets through what the condition
+ * refuses, so a clause may follow it, as C# allows. Run it with:
  *
  *     dotnet run --project KeigValCompiler -- --check-only <repository root>/tests-errors
  *
  * Expected output, 2 errors and 0 warnings:
  *
- *   line 20 ST error 8      a "try" with neither a "catch" nor a "finally" clause (C#'s CS1524)
- *   line 29 ST error 40     a "catch" clause after the one with no exception type (C#'s CS1017)
+ *   line 21 ST error 8      a "try" with neither a "catch" nor a "finally" clause (C#'s CS1524)
+ *   line 30 ST error 40     a "catch" clause after the one with neither a type nor a condition (C#'s CS1017)
  */
 
 namespace Fixtures.Catches;
@@ -27,5 +28,13 @@ public class Clauses
         try { count = 1; }
         catch { count = 2; }
         catch (KGVL.Exception) { count = 3; }
+    }
+
+    public void AfterFiltered()
+    {
+        int count = 0;
+        try { count = 1; }
+        catch when (count > 0) { count = 2; }
+        catch { count = 3; }
     }
 }

@@ -226,24 +226,33 @@ After resolution, `Compiler.GenerateDataPack` makes the datapack:
   function first and the end function last: the start function removes and adds the objective of every register the
   commands use, since one a run left behind keeps its scores, sets the registers of the `ConstantPool`, and sets the
   stack, `Stack`, to an empty list when the commands use it; the end function removes the objectives, the stack and
-  the compound of `MessageTextPlaces` the commands use. With the limit handled, the load tag runs a start, a middle
-  and an end function, each ending at once while the storage's `Stopped` holds the build's identifier. The start
-  function removes another build's `Stopped` and `StoppedBy`, saves `max_command_sequence_length` in
+  the compound of `MessageTextPlaces` the commands use. With the limit handled, the load tag runs a start, a middle,
+  a raising and an end function, each ending at once while the storage's `Stopped` holds the build's identifier. The
+  start function removes another build's `Stopped` and `StoppedBy`, saves `max_command_sequence_length` in
   `SavedMaxSequenceLength` unless a run which did not end saved it already, sets the rule to the limit, which the
-  functions after it run with, prepares as above, the objective of the completion flag, a register of its own, among
-  the others, and sets the flag to 0 last. The middle function calls `Main`'s and sets the flag to 1. The end function
-  first restores the rule, by a macro function reading `SavedMaxSequenceLength`, which fails, changing nothing, when
-  nothing is saved, and removes that, so that the fewest of its commands run before it under the project's limit;
-  then, when the flag is still 0, which a run stopped by the limit leaves it, it says the uncaught exception
-  `CommandSequenceLengthLimitReached`, naming the admin function `resume`, and sets `Stopped` to the build's
-  identifier and `StoppedBy` to the exception; last it runs the cleanup, which removes every objective and every root
-  of the storage the program uses, the mark kept. After the program's functions the model holds the middle function,
-  the end function, the crash, the cleanup, the restoring macro function and the halt (`schedule clear` of the load
-  tag's three functions, the rule restored, then the cleanup), and then the admin functions: `status` answers the
-  operator with `tellraw @s` and returns 2 when stopped and 0 otherwise, `resume` removes the mark and schedules the
-  load tag's three functions for the next tick in their order, `stop` and `kill` run the halt and leave the mark,
-  `StoppedBy` naming them, and `uninstall` runs the halt and removes the mark. All but `status` `say` what they did,
-  naming the datapack by its namespace.
+  functions after it run with, at least 256 (`ProjectFileSyntax.MIN_COMMAND_LIMIT`), removes and adds the objective
+  of the completion flag, a register of its own, and sets the flag to 0 last: only what the world's own limit, which
+  it runs under, allows whatever the program's size. The middle function, as `spec/runtime.md`'s main load function,
+  prepares as above for the program's registers and storage, under the project's limit, then calls `Main`'s and sets
+  the flag to 1. The raising function sets the rule, when `SavedMaxSequenceLength` holds the
+  world's value, to one more than the end function's bound (`CommandQuotaBound`, at most `int.MaxValue`), the most it
+  can cost, which it then runs with however long its cleanup is, one more as the game logs an execution using up its
+  quota exactly as stopped; with the value not saved it changes nothing, so that the end
+  function can always restore what it finds. The end function first restores the rule, by a macro function reading
+  `SavedMaxSequenceLength`, whose line costs one command, which fails, changing nothing, when nothing is saved, and
+  removes that; then, when the flag is still 0, which a run stopped by the limit, or by its queue passing 10,000,000
+  commands, leaves it, it says the uncaught exception `CommandSequenceLengthLimitReached`, naming both and the admin
+  function `resume`, and sets `Stopped` to the build's identifier and `StoppedBy` to the exception; last it runs the
+  cleanup, which removes every objective and every root of the storage the program uses, the mark kept. After the
+  program's functions the model holds the middle function, the raising function, the end function, the crash, the
+  cleanup, the restoring macro function and the halt (`schedule clear` of the load tag's four functions, the rule
+  restored, then the cleanup), and then the admin functions: `status` answers the operator with `tellraw @s` and
+  returns 2 when stopped and 0 otherwise, `resume` removes the mark and schedules the load tag's four functions for
+  the next tick in their order, `stop` and `kill` run the halt and leave the mark, `StoppedBy` naming them, and
+  `uninstall` runs the halt and removes the mark. All but `status` `say` what they did, naming the datapack by its
+  namespace and an admin function by its identifier (`DatapackNames.GetAdminFunction`, which the writer names admin
+  functions with too), as text known when compiling: a text longer than one message is several `say` lines
+  (`SayCommand.CreateLines`).
 - The intermediate form, `Generation/Lowered/`, is a tree over registers which keeps the code's control flow, every
   read and write of a register named in it: each `LoweredStatement` names the registers it reads and those it gives a
   value, and a statement holding blocks names only what it does itself. A `LoweredFunction` holds its `PackFunction`,
@@ -289,14 +298,15 @@ After resolution, `Compiler.GenerateDataPack` makes the datapack:
   the right side's then replaces; `?:` is a `LoweredIf` putting the value it picks into its register. A call's
   arguments are worked out in the order written: one which calls a function or gives a variable a value where it is
   written, into its parameter, unless what is worked out after it can call a function leading to the one called, or
-  the function calls itself, when it goes into a temporary; any other in the call's arguments block, into its
-  parameter, in place when it reads that parameter, as `n - 1` given to `n`, unless what is worked out after it gives
-  a variable it reads a value. A function calling itself gives its parameters their values in an order in which none
-  is read once given its new one, an argument going through a temporary where no order is. Anything else, checked
-  arithmetic, `/` and `%`, a value of another type, and the statements `switch`, `foreach`, `try` and `throw`, is a GN
-  message at the line of what it is about: the first in a statement gives up the statement (`NotLoweredException`),
-  the blocks of an `if` or a loop whose condition is given up still lowered for what they report, and nothing is
-  dropped.
+  the argument itself can after a part of its value is in the parameter, as the right operand of `x - G(1, 2)` given
+  to `G`, or the function calls itself, when it goes into a temporary; any other in the call's arguments block, into
+  its parameter, in place when it reads that parameter, as `n - 1` given to `n`, unless what is worked out after it
+  gives a variable it reads a value. A function calling itself gives its parameters their values in an order in which
+  none is read once given its new one, an argument going through a temporary where no order is. Anything else,
+  checked arithmetic, `/` and `%`, a value of another type, and the statements `switch`, `foreach`, `try` and
+  `throw`, is a GN message at the line of what it is about: the first in a statement gives up the statement
+  (`NotLoweredException`), the blocks of an `if` or a loop whose condition is given up still lowered for what they
+  report, and nothing is dropped.
 - `MessageLowerer` lowers a message given straight to `SendMessage` or `SendActionBar`, which is sent at once, as
   `spec/text.md` writes a component sent right away: the `ValueEvaluator` works the message out and finds, in the order
   C# works them out, the `int`s and `bool`s in it worked out when the datapack runs; the `ValueLowerer` works those out
@@ -335,18 +345,21 @@ After resolution, `Compiler.GenerateDataPack` makes the datapack:
   instead the else branch's command, then the then branch's under each all-of, with no function, where neither the
   condition nor the then branch reads that register and no call is tested in the condition; it is written so where the
   statement would otherwise need a function: one of its own when code follows it, or one for its then branch as the
-  last code of a function whose value is read. A condition testing a bool function's value right after the call, which
-  nothing reads later, is `execute if|unless function`. A loop is a function its rounds run as: `while` and `for` test
-  first with `execute unless ... run return 0`, `do` after the body, a `do` which cannot return and whose condition is
-  one all-of calling its next round by `execute if ... run function`; the next round is called at the end of the body,
-  by `return run function` when the body can return, a round's value then telling whether it returned, 1, or ended, 0,
-  and the loop is started by `execute if function ... run` returning, and otherwise by `function`. `break` is `return
-  0` in the round and `continue` the step the end of the body runs, through a function of its own when that is more
-  than one command. In a branch's function which leaves on some paths, `break` and `continue` return 1, a `continue`
-  first starting the next round, and in a loop which can also return, each such branch's function puts into the
-  outcome register whether it returned, which the round returns. The writer keeps what each block was written as, by
-  how it was written, and writes each loop once, so that its work grows with the code nested rather than doubling with
-  each level, and orders the functions it made by when they are first called.
+  last code of a function whose value is read. A then branch which only reaches its end, where the value of the
+  function running it by `return run` is read, is a function of its own written as a branch's function run by `if
+  function` is, so that it gives no value, an `if` and `else` ending it included. A condition testing a bool
+  function's value right after the call, which nothing reads later, is `execute if|unless function`. A loop is a
+  function its rounds run as: `while` and `for` test first with `execute unless ... run return 0`, `do` after the
+  body, a `do` which cannot return and whose condition is one all-of calling its next round by `execute if ... run
+  function`; the next round is called at the end of the body, by `return run function` when the body can return, a
+  round's value then telling whether it returned, 1, or ended, 0, and the loop is started by `execute if function ...
+  run` returning, and otherwise by `function`. `break` is `return 0` in the round and `continue` the step the end of
+  the body runs, through a function of its own when that is more than one command. In a branch's function which leaves
+  on some paths, `break` and `continue` return 1, a `continue` first starting the next round, and in a loop which can
+  also return, each such branch's function puts into the outcome register whether it returned, which the round
+  returns. The writer keeps what each block was written as, by how it was written, and writes each loop once, so that
+  its work grows with the code nested rather than doubling with each level, and orders the functions it made by when
+  they are first called.
 - `CommandEmitter` writes the statements which run no code under a condition as commands: `scoreboard players
   set|add|remove|operation`, `tellraw` and `title` for messages, a message showing bools as their text first putting
   each into its place, `data modify storage <main> <place> set value "False"`, then `"True"` under `execute if score
@@ -374,18 +387,18 @@ After resolution, `Compiler.GenerateDataPack` makes the datapack:
   amount out of range or a null where text is needed, has a GN message saying so, and so has a value it does not put in
   as its text, rather than the one for a message the compiler does not write.
 - `DatapackWriter` names the functions through `DatapackNames`, the name providers of `spec/naming.md`, an admin
-  function by its plain name in the `<namespace>_admin` module, and writes the files of `spec/runtime.md`, emptying a
-  directory it wrote before, `kgvl-build.json` last, and refusing one it did not, and one which is or holds the
-  project's or the library's directory, symbolic links followed one at a time as the system follows them (more than
-  40 on one path is taken for a loop, PJ 26). It names what the commands refer to as it writes them: each register a
-  score of the fake player `#kgvl` in an objective of its own, the storage `<namespace>:main`, and each generated key
-  of it a base-62 name, each keeping the name it is first given. It names no table, as it writes no number provider
-  files. The build's identifier, which `Stopped` holds, is worked out from the files: they are made in memory with
-  `DatapackSyntax.BUILD_ID_PLACEHOLDER` in each place of it, the identifier is the first 16 lowercase hexadecimal
-  digits of the SHA-256 over all of them, in the ordinal order of their paths written with `/`, each its path in
-  UTF-8, a 0 byte, its length as 8 bytes, least significant first, and its bytes, and the files are then made again
-  with it and written. So the same code and compiler give the same identifier, and any change to a file another. A
-  `say` message which the names written into it make longer than the game reads is PJ 28, and nothing is written.
+  function by its plain name in the `<namespace>_admin` module (`DatapackNames.GetAdminFunction`), and writes the
+  files of `spec/runtime.md`, emptying a directory it wrote before, `kgvl-build.json` last, and refusing one it did
+  not, and one which is or holds the project's or the library's directory, symbolic links followed one at a time as
+  the system follows them (more than 40 on one path is taken for a loop, PJ 26). It names what the commands refer to
+  as it writes them: each register a score of the fake player `#kgvl` in an objective of its own, the storage
+  `<namespace>:main`, and each generated key of it a base-62 name, each keeping the name it is first given. It names
+  no table, as it writes no number provider files. The build's identifier, which `Stopped` holds, is worked out from
+  the files: they are made in memory with `DatapackSyntax.BUILD_ID_PLACEHOLDER` in each place of it, the identifier is
+  the first 16 lowercase hexadecimal digits of the SHA-256 over all of them, in the ordinal order of their paths
+  written with `/`, each its path in UTF-8, a 0 byte, its length as 8 bytes, least significant first, and its bytes,
+  and the files are then made again with it and written. So the same code and compiler give the same identifier, and
+  any change to a file another.
 
 The model is not text: a `DatapackCommand` writes itself, naming what it refers to and the build's identifier through
 an `IDatapackNameResolver`, only when the datapack is written, so that the model can be changed before then. The
@@ -393,8 +406,8 @@ resolver extends `IProviderNameResolver`, so that commands and the providers in 
 `DatapackUses` lists what a model's commands use, every register and every root of the main storage, each once, by
 writing them through a resolver of its own which records what it is asked to name. Each command also says the most it
 costs of the command quota as 26.3 counts it (`GetMostCost`), a call what its function costs and a macro line nothing
-known, and `CommandQuotaBound` adds them up into the most a call of a function can cost, none for a function which
-leads back into itself.
+known, unless it is given the cost of the one kind of command it becomes, and `CommandQuotaBound` adds them up into
+the most a call of a function can cost, none for a function which leads back into itself.
 
 
 ## Datapack pieces (`Datapack/`)
@@ -404,9 +417,10 @@ leads back into itself.
 - `Commands/`: a class for each command, writing one line as 26.3's grammar reads it, the game's words in
   `CommandSyntax`: scoreboard objectives and scores, `execute` with its clauses, tests of scores, of functions and of
   the main storage, a place of it or a match of its root (`DataConditionClause`), and stores, and the command it runs,
-  which is a model of its own, `return`, `function`, `data`, `gamerule`, `say`, whose message may name functions,
-  `schedule`, macro lines, `tellraw` and `title`. Each refuses what the game would not read as meant, such as adding a
-  negative number, an `execute` ending with a store, or text which a function's file would not keep as written.
+  which is a model of its own, `return`, `function`, `data`, `gamerule`, `say` of text known when compiling, a text
+  too long for one message cut into several, `schedule`, macro lines, `tellraw` and `title`. Each refuses what the
+  game would not read as meant, such as adding a negative number, an `execute` ending with a store, or text which a
+  function's file would not keep as written.
 - `Storage/`: places in the main storage (`StoragePlace`, an NBT path from a key at its root), its keys (`StorageKey`,
   fixed, such as `Stack`, or generated), and NBT values known when compiling, compounds, lists, ints and strings, and
   the build's identifier (`NbtBuildId`), written as SNBT.

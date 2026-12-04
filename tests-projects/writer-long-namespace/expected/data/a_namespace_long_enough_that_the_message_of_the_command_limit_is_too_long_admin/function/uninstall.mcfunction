@@ -1,0 +1,4 @@
+function a_namespace_long_enough_that_the_message_of_the_command_limit_is_too_long_main:9
+data remove storage a_namespace_long_enough_that_the_message_of_the_command_limit_is_too_long:main Stopped
+data remove storage a_namespace_long_enough_that_the_message_of_the_command_limit_is_too_long:main StoppedBy
+say a_namespace_long_enough_that_the_message_of_the_command_limit_is_too_long: uninstalled. Nothing of it is left in the world, and its files can be deleted.

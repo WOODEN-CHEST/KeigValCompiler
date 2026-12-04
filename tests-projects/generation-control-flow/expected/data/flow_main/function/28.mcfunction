@@ -1,2 +1,2 @@
-execute if score #kgvl kgvl.flow_x matches 3.. if score #kgvl kgvl.flow_x matches ..8 run return 0
-scoreboard players add #kgvl kgvl.flow_1L 10
+execute if score #kgvl kgvl.flow_y matches 3.. if score #kgvl kgvl.flow_y matches ..8 run return 0
+scoreboard players add #kgvl kgvl.flow_1T 10

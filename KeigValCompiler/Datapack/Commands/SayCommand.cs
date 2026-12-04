@@ -1,73 +1,81 @@
 namespace KeigValCompiler.Datapack.Commands;
 
-/* "say <message>": sends a message to every player and the server's log. The message is known when compiling but for
- * the names of the functions it names, which the resolver gives when the command is written. The game reads the
- * message as written only when it is 1 to 256 characters long, holds no selector, which the names it selects would
- * replace, and ends the line as a function's file keeps it, so any other message is refused: its text when the
- * command is made, an '@' which the name of a function after it would make a selector of included, and its length,
- * which the names add to, when it is written, by a MessageTooLongException. */
+/* "say <message>": sends a message to every player and the server's log. The game reads the message as written
+ * only when it is 1 to 256 characters long, holds no selector, which the names it selects would replace, and ends
+ * the line as a function's file keeps it, so any other message is refused. A longer text is sent as several
+ * messages, a command for each line it is cut into, so that each line costs what one command does. */
 internal sealed class SayCommand : DatapackCommand
 {
+    // Static fields.
+    /* Where a text too long for one message is cut, which neither line keeps. */
+    private const char WORD_SEPARATOR = ' ';
+
+
     // Internal fields.
-    internal IReadOnlyList<SayPart> Parts => _parts;
-
-
-    // Private fields.
-    private readonly SayPart[] _parts;
+    internal string Message { get; private init; }
 
 
     // Constructors.
-    /* A message of text alone. */
-    internal SayCommand(string message) : this(SayPart.FromText(message)) { }
-
-    internal SayCommand(params SayPart[] parts)
+    internal SayCommand(string message)
     {
-        ArgumentNullException.ThrowIfNull(parts, nameof(parts));
-        _parts = parts.ToArray();
-        if (_parts.Contains(null))
+        ArgumentNullException.ThrowIfNull(message, nameof(message));
+        if ((message.Length == 0) || (message.Length > CommandSyntax.MAX_MESSAGE_LENGTH))
         {
-            throw new ArgumentNullException(nameof(parts));
+            throw new ArgumentException($"\"{message}\" is not from 1 to {CommandSyntax.MAX_MESSAGE_LENGTH} "
+                + "characters long, as the game reads a message.", nameof(message));
         }
+        CheckNoSelector(message, nameof(message));
+        CheckLineText(message, true, nameof(message));
+        Message = message;
+    }
 
-        /* The runs of text around the functions, the last one ending the line. */
-        List<string> Runs = new() { string.Empty };
-        foreach (SayPart Part in _parts)
+
+    // Internal static methods.
+    /* The commands sending a text, in order: the text as one message when the game reads it as one, and otherwise
+     * a message for each line of at most MAX_MESSAGE_LENGTH characters it is cut into, each cut at the last space
+     * which leaves a line of that length or less, the space dropped, or, where there is none but at the line's
+     * start, after MAX_MESSAGE_LENGTH characters, or one fewer where that would part a surrogate pair. A text the
+     * game would not read as written is refused as a message is, its selectors looked for before it is cut, so that
+     * no cut can hide one. */
+    internal static List<SayCommand> CreateLines(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text, nameof(text));
+        CheckNoSelector(text, nameof(text));
+
+        List<SayCommand> Lines = new();
+        string Remaining = text;
+        while (Remaining.Length > CommandSyntax.MAX_MESSAGE_LENGTH)
         {
-            if (Part.Text != null)
+            int Space = Remaining.LastIndexOf(WORD_SEPARATOR, CommandSyntax.MAX_MESSAGE_LENGTH);
+            if (Space > 0)
             {
-                Runs[^1] += Part.Text;
+                Lines.Add(new(Remaining[..Space]));
+                Remaining = Remaining[(Space + 1)..];
+                continue;
             }
-            else
-            {
-                Runs.Add(string.Empty);
-            }
+            int Cut = char.IsSurrogatePair(Remaining[CommandSyntax.MAX_MESSAGE_LENGTH - 1],
+                Remaining[CommandSyntax.MAX_MESSAGE_LENGTH]) ? CommandSyntax.MAX_MESSAGE_LENGTH - 1
+                : CommandSyntax.MAX_MESSAGE_LENGTH;
+            Lines.Add(new(Remaining[..Cut]));
+            Remaining = Remaining[Cut..];
         }
-        int TextLength = Runs.Sum(run => run.Length);
-        if (((TextLength == 0) && (Runs.Count == 1)) || (TextLength > CommandSyntax.MAX_MESSAGE_LENGTH))
+        Lines.Add(new(Remaining));
+        return Lines;
+    }
+
+
+    // Private static methods.
+    /* Refuses a text holding a selector, SELECTOR_START followed by one of SELECTOR_KINDS. */
+    private static void CheckNoSelector(string text, string parameterName)
+    {
+        for (int Index = 0; Index < (text.Length - 1); Index++)
         {
-            throw new ArgumentException($"\"{string.Concat(Runs)}\" is not from 1 to "
-                + $"{CommandSyntax.MAX_MESSAGE_LENGTH} characters long, as the game reads a message.",
-                nameof(parts));
-        }
-        for (int RunIndex = 0; RunIndex < Runs.Count; RunIndex++)
-        {
-            string Run = Runs[RunIndex];
-            bool IsLast = RunIndex == (Runs.Count - 1);
-            for (int Index = 0; Index < (Run.Length - 1); Index++)
+            if ((text[Index] == CommandSyntax.SELECTOR_START)
+                && CommandSyntax.SELECTOR_KINDS.Contains(text[Index + 1]))
             {
-                if ((Run[Index] == CommandSyntax.SELECTOR_START)
-                    && CommandSyntax.SELECTOR_KINDS.Contains(Run[Index + 1]))
-                {
-                    throw new ArgumentException($"\"{Run}\" holds a selector, which the names it selects would "
-                        + "replace.", nameof(parts));
-                }
+                throw new ArgumentException($"\"{text}\" holds a selector, which the names it selects would "
+                    + "replace.", parameterName);
             }
-            if (!IsLast && Run.EndsWith(CommandSyntax.SELECTOR_START))
-            {
-                throw new ArgumentException($"\"{Run}\" ends in '{CommandSyntax.SELECTOR_START}', which the name of "
-                    + "the function after it could make a selector of.", nameof(parts));
-            }
-            CheckLineText(Run, IsLast, nameof(parts));
         }
     }
 
@@ -76,13 +84,6 @@ internal sealed class SayCommand : DatapackCommand
     internal override string Write(IDatapackNameResolver names)
     {
         ArgumentNullException.ThrowIfNull(names, nameof(names));
-        string Message = string.Concat(_parts.Select(part => part.Write(names)));
-        if (Message.Length > CommandSyntax.MAX_MESSAGE_LENGTH)
-        {
-            throw new MessageTooLongException($"\"{Message}\" is {Message.Length} characters long with the names "
-                + $"in it written, longer than the {CommandSyntax.MAX_MESSAGE_LENGTH} the game reads of a message.",
-                Message.Length, CommandSyntax.MAX_MESSAGE_LENGTH);
-        }
         return string.Join(CommandSyntax.ARGUMENT_SEPARATOR, CommandSyntax.SAY, Message);
     }
 }

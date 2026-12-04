@@ -1,2 +1,2 @@
 --command-limit
-40
+256

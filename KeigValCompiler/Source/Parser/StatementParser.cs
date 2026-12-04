@@ -343,8 +343,8 @@ internal class StatementParser : AbstractParserBase
         return TargetStatement;
     }
 
-    /* The "catch" clauses of a "try", none or more. As in C#, nothing may follow the one with no exception type,
-     * which catches every exception. */
+    /* The "catch" clauses of a "try", none or more. As in C#, nothing may follow the one with neither an exception
+     * type nor a "when" condition, which catches every exception. */
     private List<CatchClause> ParseCatchClauses()
     {
         List<CatchClause> Clauses = new();
@@ -355,8 +355,10 @@ internal class StatementParser : AbstractParserBase
 
         while (Keyword == KGVL.KEYWORD_CATCH)
         {
-            if (Clauses.Any(clause => clause.IsGeneral))
+            if (Clauses.Any(clause => clause.IsCatchAll))
             {
+                /* Reported at the keyword, as C# reports it. */
+                Parser.DataIndex = SavedIndex;
                 throw new SourceFileReadException(Parser, ErrorCreator.CatchClauseAfterGeneralCatch.CreateOptions());
             }
             Clauses.Add(ParseSingleCatchClause());

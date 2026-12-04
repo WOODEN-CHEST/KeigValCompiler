@@ -1,3 +1,5 @@
-say Unhandled exception. CommandSequenceLengthLimitReached: the datapack reached its limit of 1000 commands in one operation, and has stopped. Run "function endless_admin:resume" to start it again.
-data modify storage endless:main Stopped set value "ff8c8a05205b657d"
-data modify storage endless:main StoppedBy set value "CommandSequenceLengthLimitReached"
+execute if data storage endless:main {Stopped:"a1023fe847401edc"} run return 0
+function endless_main:8 with storage endless:main
+data remove storage endless:main SavedMaxSequenceLength
+execute if score #kgvl kgvl.endless_0 matches 0 run function endless_main:6
+function endless_main:7

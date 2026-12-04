@@ -1,9 +1,10 @@
 /* A program which holds no loop and no call leading back, whose bound, the most Main's function can cost of the
- * command quota as if every test passed, 53 commands, is over the command limit of 40, which the command line gives
- * over the file's 100,000: so the load operation handles the limit, setting the game rule
- * max_command_sequence_length to 40. Its run stays within it, 30 commands with the middle function's own, as Total
- * of a negative number returns before its sum, which the bound counts for all three calls, so the completion flag is
- * set to 1 and the end function only restores the rule and removes the objectives. */
+ * command quota as if every test passed, 282 commands, is over the command limit of 256, the least the setting
+ * takes, which the command line gives over the file's 100,000: so the load operation handles the limit, setting the
+ * game rule max_command_sequence_length to 256. Its run stays within it, 88 commands with the middle function's
+ * own, which prepare the objectives first, as Total of a negative number returns before its sum, which the bound
+ * counts for all eight calls, so the completion flag is set to 1 and the end function only restores the rule and
+ * removes the objectives. */
 
 using KGVL.Server;
 
@@ -15,11 +16,17 @@ public class Program
     {
         int first = Total(-1);
         int second = Total(-2);
-        int third = Total(3);
-        MinecraftServer.SendMessage($"Totals: {first}, {second} and {third}");
+        int third = Total(-3);
+        int fourth = Total(-4);
+        int fifth = Total(-5);
+        int sixth = Total(-6);
+        int seventh = Total(-7);
+        int eighth = Total(8);
+        MinecraftServer.SendMessage($"Totals: {first}, {second}, {third}, {fourth}, {fifth}, {sixth}, "
+            + $"{seventh} and {eighth}");
     }
 
-    /* n plus 1 to 12, or 0 for a negative n. */
+    /* n plus 1 to 30, or 0 for a negative n. */
     private static int Total(int n)
     {
         if (n < 0)
@@ -39,6 +46,24 @@ public class Program
         sum += 10;
         sum += 11;
         sum += 12;
+        sum += 13;
+        sum += 14;
+        sum += 15;
+        sum += 16;
+        sum += 17;
+        sum += 18;
+        sum += 19;
+        sum += 20;
+        sum += 21;
+        sum += 22;
+        sum += 23;
+        sum += 24;
+        sum += 25;
+        sum += 26;
+        sum += 27;
+        sum += 28;
+        sum += 29;
+        sum += 30;
         return sum;
     }
 }

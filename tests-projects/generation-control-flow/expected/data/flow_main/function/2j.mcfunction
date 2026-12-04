@@ -1,3 +1,3 @@
-execute if data storage flow:main {Stopped:"fa26172aaae81946"} run return 0
-function flow_main:1
-scoreboard players set #kgvl kgvl.flow_22 1
+scoreboard players set #kgvl kgvl.flow_2a 0
+execute if function flow_main:2k run return run scoreboard players get #kgvl kgvl.flow_2b
+return run scoreboard players get #kgvl kgvl.flow_2a

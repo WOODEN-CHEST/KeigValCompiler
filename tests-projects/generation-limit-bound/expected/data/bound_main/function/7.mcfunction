@@ -1,1 +1,11 @@
-$gamerule max_command_sequence_length $(SavedMaxSequenceLength)
+scoreboard objectives remove kgvl.bound_1
+scoreboard objectives remove kgvl.bound_2
+scoreboard objectives remove kgvl.bound_3
+scoreboard objectives remove kgvl.bound_4
+scoreboard objectives remove kgvl.bound_5
+scoreboard objectives remove kgvl.bound_6
+scoreboard objectives remove kgvl.bound_7
+scoreboard objectives remove kgvl.bound_8
+scoreboard objectives remove kgvl.bound_9
+scoreboard objectives remove kgvl.bound_a
+scoreboard objectives remove kgvl.bound_0

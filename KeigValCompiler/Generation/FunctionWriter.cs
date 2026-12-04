@@ -32,7 +32,9 @@ namespace KeigValCompiler.Generation;
  * "if" with one branch which can reach its end with such a condition is put into a function of its own for it. A
  * condition testing whether a bool function called right before it returned true is "if function" itself, when
  * nothing reads the call's value later. A branch which reaches its end is never run by "return run" where the
- * datapack function's value is read, as its command's own value would be taken for one.
+ * datapack function's value is read, as its command's own value would be taken for one: it is a function of its own
+ * there, written as a branch's function called with "if function" is, so that an "if" and "else" ending it gives no
+ * value either.
  *
  * A loop is a function its rounds run as, each calling it again for the next round at the end of the body: "while"
  * and "for" test their condition first, with "execute unless <condition> run return 0", and "do" after the body;
@@ -645,8 +647,10 @@ internal sealed class FunctionWriter
      * own command when it never reaches its end and is one command ending the function, or it run by "return run",
      * in a function of its own written as the code around it; for a branch reaching its end, "return 0" when it is
      * empty, its one command run by "return run" where nothing reads the function's value, and otherwise a function
-     * of its own run by "return run", which ends without a "return" when the branch reaches its end, so that "if
-     * function" takes it as 0, and which returns 1 where the branch leaves. */
+     * of its own run by "return run", written as a branch's function called with "if function" is, which ends
+     * without a "return" when the branch reaches its end, so that "if function" takes it as 0, and which returns 1
+     * where the branch leaves: so a branch which only reaches its end gives no value where one is read, as an "if"
+     * and "else" ending it, written in that form, does not either. */
     private DatapackCommand GetReturningBranch(IReadOnlyList<LoweredStatement> branch,
         PathEnds ends,
         WritingContext context)
@@ -663,9 +667,14 @@ internal sealed class FunctionWriter
         }
         if (ends == PathEnds.End)
         {
+            if (IsValueRead(context))
+            {
+                return new ReturnRunCommand(new FunctionCommand(MakeWith(branch, context.ForSignalling(),
+                    BRANCH_ORIGIN)));
+            }
             WritingContext Inside = context.ForCodeNotLeaving();
-            DatapackCommand? One = IsValueRead(context) ? null : TryWriteOne(branch, Inside, true);
-            return new ReturnRunCommand(One ?? new FunctionCommand(MakeWith(branch, Inside, BRANCH_ORIGIN)));
+            return new ReturnRunCommand(TryWriteOne(branch, Inside, true)
+                ?? new FunctionCommand(MakeWith(branch, Inside, BRANCH_ORIGIN)));
         }
         if (context.IsSignalling || !IsValueRead(context))
         {

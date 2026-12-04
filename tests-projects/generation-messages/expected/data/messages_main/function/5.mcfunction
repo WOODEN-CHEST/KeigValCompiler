@@ -1,3 +1,2 @@
-execute if data storage messages:main {Stopped:"452c8d14c460bf93"} run return 0
-function messages_main:1
-scoreboard players set #kgvl kgvl.messages_i 1
+scoreboard players operation #kgvl kgvl.messages_p = #kgvl kgvl.messages_7
+return run scoreboard players operation #kgvl kgvl.messages_p *= #kgvl kgvl.messages_m

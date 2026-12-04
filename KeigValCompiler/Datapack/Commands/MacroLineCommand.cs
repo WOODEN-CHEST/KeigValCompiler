@@ -8,11 +8,16 @@ namespace KeigValCompiler.Datapack.Commands;
  * words as they are written, and only its arguments are named through the resolver. The game refuses a macro line
  * with no argument, so one is refused here, as is text which would start an argument of its own, start the
  * command with a space or a control character, or break or end the line as a function's file does not keep it.
- * A macro line is a line of its own, which no other command runs. */
+ * A macro line is a line of its own, which no other command runs. What it costs of the command quota is only known
+ * when it is given, for a line which becomes the same kind of command whatever its arguments are, as one setting a
+ * game rule to a saved value does. */
 internal sealed class MacroLineCommand : DatapackCommand
 {
     // Internal fields.
     internal IReadOnlyList<MacroLinePart> Parts => _parts;
+
+    /* The most the command the line becomes can cost, or null when it is not known. */
+    internal long? MostCost { get; private init; }
 
 
     // Private fields.
@@ -20,9 +25,18 @@ internal sealed class MacroLineCommand : DatapackCommand
 
 
     // Constructors.
-    internal MacroLineCommand(params MacroLinePart[] parts)
+    /* A line whose cost is not known, as one whose arguments may make any command. */
+    internal MacroLineCommand(params MacroLinePart[] parts) : this(null, parts) { }
+
+    /* A line whose command costs at most what is given, whatever its arguments are. */
+    internal MacroLineCommand(long? mostCost, params MacroLinePart[] parts)
     {
         ArgumentNullException.ThrowIfNull(parts, nameof(parts));
+        if (mostCost != null)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(mostCost.Value, nameof(mostCost));
+        }
+        MostCost = mostCost;
         _parts = parts.ToArray();
         if (_parts.Contains(null))
         {
@@ -66,11 +80,11 @@ internal sealed class MacroLineCommand : DatapackCommand
 
 
     // Inherited methods.
-    /* Not known: the command is only known when it runs, and may call a function. */
+    /* What was given, or not known: the command is only known when it runs, and may call a function. */
     internal override long? GetMostCost(Func<DatapackFunction, long?> callCost)
     {
         ArgumentNullException.ThrowIfNull(callCost, nameof(callCost));
-        return null;
+        return MostCost;
     }
 
     internal override string Write(IDatapackNameResolver names)

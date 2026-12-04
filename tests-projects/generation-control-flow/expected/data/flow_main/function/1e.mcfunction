@@ -1,4 +1,4 @@
-scoreboard players set #kgvl kgvl.flow_1f 0
-scoreboard players operation #kgvl kgvl.flow_1f -= #kgvl kgvl.flow_1d
-scoreboard players operation #kgvl kgvl.flow_1e = #kgvl kgvl.flow_1f
+scoreboard players set #kgvl kgvl.flow_1n 0
+scoreboard players operation #kgvl kgvl.flow_1n -= #kgvl kgvl.flow_1l
+scoreboard players operation #kgvl kgvl.flow_1m = #kgvl kgvl.flow_1n
 return 1

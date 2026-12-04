@@ -1,1 +1,2 @@
-$gamerule max_command_sequence_length $(SavedMaxSequenceLength)
+scoreboard objectives remove kgvl.endless_1
+scoreboard objectives remove kgvl.endless_0

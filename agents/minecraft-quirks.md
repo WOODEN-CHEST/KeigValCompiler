@@ -54,15 +54,19 @@ While any objective is displayed, a reset that leaves a holder with no scores se
 
 ## Command quota and function tags.
 
-In 26.3, every top-level execution starts with `max_command_sequence_length` (65,536 by default) of quota, at least
-1: a command typed in chat or the console, each function in the `#minecraft:tick` and `#minecraft:load` tags, and
-each scheduled function, whose own call costs 1 of it. Each command costs 1 and each condition or store of an `execute`
-1 more, so `execute store result score ... run compute ...` costs 2, and a condition which fails still costs its 1.
-`function` and `return` cost nothing themselves: each call of a function costs 1, `return run <command>` costs what
-its command does, and `return <n>` nothing. So `function f` costs 1 and then what `f` runs. When the quota runs out,
-the rest of the execution is skipped and only the server log says so ("Command execution stopped due to limit"); the
-tag's next function still runs, with a quota of its own. The queue also holds at most 10,000,000 entries, which no
-game rule changes.
+In 26.3, every top-level execution starts with `max_command_sequence_length` (65,536 by default) of quota, at least 1: a
+command typed in chat or the console, each function in the `#minecraft:tick` and `#minecraft:load` tags, and each
+scheduled function, whose own call costs 1 of it. Each command costs 1 and each condition or store of an `execute` 1
+more, so `execute store result score ... run compute ...` costs 2, and a condition which fails still costs its 1.
+`function` and `return` cost nothing themselves: each call of a function costs 1, `return run <command>` costs what its
+command does, and `return <n>` nothing. So `function f` costs 1 and then what `f` runs. When the quota runs out, the
+rest of the execution is skipped and only the server log says so ("Command execution stopped due to limit"); the tag's
+next function still runs, with a quota of its own. An execution whose last command uses up its quota exactly is stopped
+and logged so too, as the ends of its functions are still queued, though every command has run (seen in game): an
+execution has to cost less than its quota to end without that line. The queue also holds at most 10,000,000 entries,
+which no game rule changes: a command queuing past that empties the queue, and the rest of the execution is skipped as
+when the quota runs out, the log saying "Command execution stopped due to command queue overflow". Deep recursion queues
+the rest of each level's lines, so it can reach this before the quota, and what runs after cannot tell the two apart.
 
 This rule and `max_command_forks` are read only when a top-level execution starts, so a change applies from the next
 one. A function listed first in the tick or load tag can therefore raise the limit for the functions after it, and

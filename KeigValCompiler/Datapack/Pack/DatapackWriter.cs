@@ -93,7 +93,7 @@ internal sealed class DatapackWriter : IDatapackNameResolver
         {
             CheckMacroLines(Function);
             string Name = (Function.AdminName == null) ? _names.Functions.Request()
-                : _names.AdminModule + DatapackSyntax.IDENTIFIER_SEPARATOR + Function.AdminName;
+                : DatapackNames.GetAdminFunction(projectNameSpace, Function.AdminName);
             if ((Function.AdminName != null) && _functionNames.ContainsValue(Name))
             {
                 throw new InvalidOperationException($"Two admin functions are named \"{Function.AdminName}\".");
@@ -101,14 +101,9 @@ internal sealed class DatapackWriter : IDatapackNameResolver
             _functionNames.Add(Function, Name);
         }
 
-        List<(string Path, byte[] Content)>? Files = MakeFiles(model, description, projectNameSpace,
-            compilerVersion);
-        if (Files == null)
-        {
-            return false;
-        }
+        List<(string Path, byte[] Content)> Files = MakeFiles(model, description, compilerVersion);
         _buildId = ComputeBuildId(Files);
-        Files = MakeFiles(model, description, projectNameSpace, compilerVersion)!;
+        Files = MakeFiles(model, description, compilerVersion);
 
         try
         {
@@ -316,11 +311,9 @@ internal sealed class DatapackWriter : IDatapackNameResolver
 
     /* The datapack's files, by their paths in its directory, written with '/', in the order they are written:
      * pack.mcmeta, kgvl-build.json first, so that a directory written only in part is still known to be the
-     * compiler's, then each function and the tags. Null when the names in a message make it longer than the game
-     * reads, which has been reported. */
-    private List<(string Path, byte[] Content)>? MakeFiles(DatapackModel model,
+     * compiler's, then each function and the tags. */
+    private List<(string Path, byte[] Content)> MakeFiles(DatapackModel model,
         string description,
-        string projectNameSpace,
         Version compilerVersion)
     {
         List<(string Path, byte[] Content)> Files = new()
@@ -338,36 +331,21 @@ internal sealed class DatapackWriter : IDatapackNameResolver
         };
         foreach (DatapackFunction Function in model.Functions)
         {
-            byte[]? Content = MakeFunction(Function, projectNameSpace);
-            if (Content == null)
-            {
-                return null;
-            }
             Files.Add((GetItemPath(GetFunctionName(Function), DatapackSyntax.FUNCTION_DIRECTORY,
-                DatapackSyntax.FUNCTION_EXTENSION), Content));
+                DatapackSyntax.FUNCTION_EXTENSION), MakeFunction(Function)));
         }
         AddTag(Files, DatapackSyntax.LOAD_TAG, model.LoadFunctions);
         AddTag(Files, DatapackSyntax.TICK_TAG, model.TickFunctions);
         return Files;
     }
 
-    /* A function's file: each of its commands on a line of its own, in UTF-8. Null when the names in a message
-     * make it longer than the game reads, which is reported. */
-    private byte[]? MakeFunction(DatapackFunction function, string projectNameSpace)
+    /* A function's file: each of its commands on a line of its own, in UTF-8. */
+    private byte[] MakeFunction(DatapackFunction function)
     {
         StringBuilder Text = new();
         foreach (DatapackCommand Command in function.Commands)
         {
-            try
-            {
-                Text.Append(Command.Write(this)).Append(DatapackSyntax.LINE_SEPARATOR);
-            }
-            catch (MessageTooLongException e)
-            {
-                _messages.AddError(_errorCreator.DataPackMessageTooLong.CreateOptions(function.Origin, e.Length,
-                    e.MaxLength, projectNameSpace), CompilerMessageLocation.None, null);
-                return null;
-            }
+            Text.Append(Command.Write(this)).Append(DatapackSyntax.LINE_SEPARATOR);
         }
         return new UTF8Encoding(false).GetBytes(Text.ToString());
     }

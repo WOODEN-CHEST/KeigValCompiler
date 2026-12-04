@@ -13,10 +13,6 @@ internal sealed class DatapackNames
     /* The namespace of the main module, "<namespace>_main", which holds the datapack's own definable items. */
     internal string MainModule { get; private init; }
 
-    /* The namespace of the admin module, "<namespace>_admin", which holds the admin functions under their plain
-     * names. */
-    internal string AdminModule { get; private init; }
-
     /* The identifier of the storage the datapack keeps its data in, "<namespace>:main". */
     internal string MainStorage { get; private init; }
 
@@ -32,7 +28,6 @@ internal sealed class DatapackNames
         ArgumentNullException.ThrowIfNull(projectNameSpace, nameof(projectNameSpace));
 
         MainModule = projectNameSpace + DatapackSyntax.MAIN_MODULE_SUFFIX;
-        AdminModule = projectNameSpace + DatapackSyntax.ADMIN_MODULE_SUFFIX;
         MainStorage = projectNameSpace + DatapackSyntax.IDENTIFIER_SEPARATOR + DatapackSyntax.MAIN_STORAGE_PATH;
         string ScoreboardPrefix = DatapackSyntax.OBJECTIVE_PREFIX + projectNameSpace + DatapackSyntax.NAME_SEPARATOR;
         Objectives = new(counter => ScoreboardPrefix + Write(counter, DatapackSyntax.BASE_62_DIGITS));
@@ -44,6 +39,15 @@ internal sealed class DatapackNames
 
 
     // Internal static methods.
+    /* The identifier of an admin function, "<namespace>_admin:<its name>": the admin module holds the admin
+     * functions under their plain names, which operators type, and which the runtime's messages name them by. */
+    internal static string GetAdminFunction(string projectNameSpace, string name)
+    {
+        ArgumentNullException.ThrowIfNull(projectNameSpace, nameof(projectNameSpace));
+        ArgumentNullException.ThrowIfNull(name, nameof(name));
+        return projectNameSpace + DatapackSyntax.ADMIN_MODULE_SUFFIX + DatapackSyntax.IDENTIFIER_SEPARATOR + name;
+    }
+
     /* A counter's value in the base the digits give, its most significant digit first, so 62 is "10" in base
      * 62. */
     internal static string Write(long value, string digits)

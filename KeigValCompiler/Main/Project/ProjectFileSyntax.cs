@@ -32,10 +32,11 @@ internal static class ProjectFileSyntax
     public const int MIN_LEVEL = 0;
     public const int MAX_LEVEL = 2;
 
-    /* The most commands one operation of the datapack may run: at least one, and at most what the game rule
-     * max_command_sequence_length holds. */
+    /* The most commands one operation of the datapack may run: at least 256, so that the raising function, which
+     * runs under it after the program, always raises the game rule for the end function, which then restores it and
+     * marks a datapack the limit stopped, and at most what the game rule max_command_sequence_length holds. */
     public const int DEFAULT_COMMAND_LIMIT = 33_554_432;
-    public const int MIN_COMMAND_LIMIT = 1;
+    public const int MIN_COMMAND_LIMIT = 256;
     public const int MAX_COMMAND_LIMIT = int.MaxValue;
 
     /* The characters a namespace of the game is made of: lowercase letters, digits, '_', '-' and '.'. */

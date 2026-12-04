@@ -19,7 +19,9 @@
  * a "return" or "continue" between a frame's push and its removal removes it first. An "if" and "else" of one
  * command each, both giving one variable a value, as "?:" into a variable is, is its else branch's command and then
  * its then branch's under the condition, a line for each all-of, with no function, when neither the condition nor
- * the then branch reads that variable, and when no call is tested in the condition. */
+ * the then branch reads that variable, and when no call is tested in the condition. A then branch which only
+ * reaches its end, run by "return run" where its function's value is read, as in a conditional statement's function
+ * which leaves on some paths, is a function of its own giving no value, though an "if" and "else" ends it. */
 
 namespace ControlFlow;
 
@@ -46,6 +48,9 @@ public class Program
         int empty = Empty(-3);
         int tested = CallTests(5);
         int each = Each(2);
+        int branchChoice = ChoiceInBranch(1, 1);
+        int loopChoice = ChoiceInLoop(5);
+        int returnChoice = ChoiceBeforeReturn(5);
     }
 
     /* "if" and "else" with code after them, an "else if" chain with code after it, and a chain ending the function. */
@@ -618,5 +623,86 @@ public class Program
             r += i;
         }
         return (r * 100000) + (s * 1000) + (t * 10) + u;
+    }
+
+    /* A then branch which only reaches its end, ending in an "if" and "else" of one command each, in a function of a
+     * conditional statement which leaves on some paths: its own function gives no value, so that the statement's
+     * is not taken for one which returned. */
+    private static int ChoiceInBranch(int x, int y)
+    {
+        int a = 0;
+        if (x > 0)
+        {
+            if (y > 0)
+            {
+                a = y;
+            }
+            else
+            {
+                a = x;
+            }
+        }
+        else
+        {
+            if (y > 5)
+            {
+                return 7;
+            }
+        }
+        return a;
+    }
+
+    /* The same in a loop's body, whose round would otherwise take the branch's value for a "break". */
+    private static int ChoiceInLoop(int n)
+    {
+        int i = 0;
+        int x = 0;
+        while (i < n)
+        {
+            if (i >= 0)
+            {
+                if (n > 3)
+                {
+                    x = n;
+                }
+                else
+                {
+                    x = i;
+                }
+            }
+            else
+            {
+                break;
+            }
+            i++;
+        }
+        return i;
+    }
+
+    /* The same in a loop which can return, whose round would otherwise take the branch's value for a "return". */
+    private static int ChoiceBeforeReturn(int n)
+    {
+        int i = 0;
+        int x = 0;
+        while (i < n)
+        {
+            if (i < 3)
+            {
+                if (n > 3)
+                {
+                    x = n;
+                }
+                else
+                {
+                    x = i;
+                }
+            }
+            else
+            {
+                return (x * 100) + i;
+            }
+            i++;
+        }
+        return i;
     }
 }

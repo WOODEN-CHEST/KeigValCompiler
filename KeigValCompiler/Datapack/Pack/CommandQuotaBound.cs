@@ -6,9 +6,10 @@ namespace KeigValCompiler.Datapack.Pack;
  * agents/minecraft-quirks.md describes: the call itself, 1, then what each of the function's commands costs, every
  * test counted as passing, so that the bound is at least what any run of the function costs. A function which leads
  * back into itself by its calls, as a loop's rounds and recursion do, has no such bound, and neither has one holding
- * a command whose cost cannot be known when compiling, such as a macro line, or calling such a function. Each
- * function's bound is worked out once. A bound above MAX_COUNTED, more than any game rule holds, is counted as
- * MAX_COUNTED, so that counting stays within a long however many calls the functions make. */
+ * a command whose cost cannot be known when compiling, such as a macro line which can become any command, or
+ * calling such a function. Each function's bound is worked out once. A bound above MAX_COUNTED, more than any game
+ * rule holds, is counted as MAX_COUNTED, so that counting stays within a long however many calls the functions
+ * make. */
 internal sealed class CommandQuotaBound
 {
     // Static fields.

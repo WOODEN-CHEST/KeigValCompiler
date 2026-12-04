@@ -1,0 +1,2 @@
+scoreboard players add #kgvl kgvl.a_namespace_long_enough_that_the_message_of_the_command_limit_is_too_long_1 1
+function a_namespace_long_enough_that_the_message_of_the_command_limit_is_too_long_main:2

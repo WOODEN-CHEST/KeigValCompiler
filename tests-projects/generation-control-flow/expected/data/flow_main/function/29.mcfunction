@@ -1,16 +1,16 @@
-scoreboard players set #kgvl kgvl.flow_1M 0
-scoreboard players operation #kgvl kgvl.flow_1s = #kgvl kgvl.flow_z
-execute if function flow_main:1w run scoreboard players add #kgvl kgvl.flow_1M 1
-scoreboard players operation #kgvl kgvl.flow_1s = #kgvl kgvl.flow_z
-scoreboard players remove #kgvl kgvl.flow_1s 3
+scoreboard players set #kgvl kgvl.flow_1U 0
+scoreboard players operation #kgvl kgvl.flow_1A = #kgvl kgvl.flow_A
+execute if function flow_main:1w run scoreboard players add #kgvl kgvl.flow_1U 1
+scoreboard players operation #kgvl kgvl.flow_1A = #kgvl kgvl.flow_A
+scoreboard players remove #kgvl kgvl.flow_1A 3
 function flow_main:2a
-scoreboard players operation #kgvl kgvl.flow_1s = #kgvl kgvl.flow_z
-scoreboard players add #kgvl kgvl.flow_1s 2
-execute store result score #kgvl kgvl.flow_1N run function flow_main:1w
-execute if score #kgvl kgvl.flow_1N matches 1 run scoreboard players add #kgvl kgvl.flow_1M 100
-scoreboard players operation #kgvl kgvl.flow_1O = #kgvl kgvl.flow_z
+scoreboard players operation #kgvl kgvl.flow_1A = #kgvl kgvl.flow_A
+scoreboard players add #kgvl kgvl.flow_1A 2
+execute store result score #kgvl kgvl.flow_1V run function flow_main:1w
+execute if score #kgvl kgvl.flow_1V matches 1 run scoreboard players add #kgvl kgvl.flow_1U 100
+scoreboard players operation #kgvl kgvl.flow_1W = #kgvl kgvl.flow_A
 function flow_main:2b
-scoreboard players operation #kgvl kgvl.flow_1P = #kgvl kgvl.flow_1M
-scoreboard players set #kgvl kgvl.flow_1Q 0
-execute if score #kgvl kgvl.flow_1N matches 1 run scoreboard players set #kgvl kgvl.flow_1Q 1
-return run scoreboard players operation #kgvl kgvl.flow_1P += #kgvl kgvl.flow_1Q
+scoreboard players operation #kgvl kgvl.flow_1X = #kgvl kgvl.flow_1U
+scoreboard players set #kgvl kgvl.flow_1Y 0
+execute if score #kgvl kgvl.flow_1V matches 1 run scoreboard players set #kgvl kgvl.flow_1Y 1
+return run scoreboard players operation #kgvl kgvl.flow_1X += #kgvl kgvl.flow_1Y
