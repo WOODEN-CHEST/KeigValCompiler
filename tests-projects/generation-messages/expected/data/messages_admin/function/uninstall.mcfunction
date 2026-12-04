@@ -1,4 +1,4 @@
+data modify storage messages:main Stopped set value "7730dae750767d09"
+data modify storage messages:main StoppedBy set value "uninstall"
 function messages_main:f
-data remove storage messages:main Stopped
-data remove storage messages:main StoppedBy
-say messages: uninstalled. Nothing of it is left in the world, and its files can be deleted.
+schedule function messages_main:i 1t append

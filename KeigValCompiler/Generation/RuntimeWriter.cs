@@ -39,13 +39,18 @@ namespace KeigValCompiler.Generation;
  *   nothing, when nothing is; then, when the flag is still 0, it says the uncaught exception and marks the datapack
  *   stopped for good; and last it runs the cleanup, which removes every objective and every root of the storage the
  *   program uses, but the mark.
- * The admin functions act on it: status answers the operator with the state and returns it; resume removes the mark
- * and schedules the load tag's functions for the next tick, in their order; stop and kill each clear those
- * schedules, restore the rule when it is saved, run the cleanup and leave the mark, naming which of them stopped
- * it, stop ending the program as kill does, since no program handles the event it would raise; and uninstall does
- * the same but removes the mark. All but status say what they did, as text known when compiling, cut into several
- * "say" lines when it is too long for one. The texts name the datapack by its namespace, which, unlike the project's
- * name, can hold no selector, and an admin function by the identifier operators type. */
+ * The admin functions act on it: status answers the operator with the state and returns it; resume removes the mark,
+ * clears what stop, kill and uninstall scheduled, and schedules the load tag's functions for the next tick, in their
+ * order. Stop, kill and uninstall run under the world's own limit, which can be too small for the cleanup, so each
+ * ends the program at once and schedules the rest of its work for the next tick, a top-level execution of its own:
+ * it marks the datapack stopped for good, naming itself, clears the schedules of the load tag's functions and of
+ * what any of the three scheduled, saves the rule as the start function does, raises it to one more than the most
+ * that rest can cost, as the raising function does, though never lowering it, since all other code runs under it
+ * until then, and schedules the rest. The rest restores the rule, runs the cleanup and, for uninstall, removes the
+ * mark; stop ends the program as kill does, since no program handles the event it would raise. Resume says what it
+ * did at once, and the other three when the rest has done it, as text known when compiling, cut into several "say"
+ * lines when it is too long for one. The texts name the datapack by its namespace, which, unlike the project's name,
+ * can hold no selector, and an admin function by the identifier operators type. */
 internal sealed class RuntimeWriter
 {
     // Static fields.
@@ -59,17 +64,20 @@ internal sealed class RuntimeWriter
     private const string RESTORE_ORIGIN = "the restoring of the command limit";
     private const string HALT_ORIGIN = "the ending of the program by an operator";
     private const string ADMIN_ORIGIN_PREFIX = "the admin function ";
+    private const string FINISH_ORIGIN_SUFFIX = ", finished at the next tick";
     private const string FLAG_DEBUG_NAME = "the load operation's completion flag";
+    private const string RULE_DEBUG_NAME = "the game rule max_command_sequence_length, read before it is raised";
 
     /* What status returns: the datapack stopped for good, or not running. */
     private const int STATUS_STOPPED = 2;
     private const int STATUS_ENDED = 0;
 
-    /* The uncaught exception of a load operation stopped before its end, and what stop and kill leave in
-     * StoppedBy. */
+    /* The uncaught exception of a load operation stopped before its end, and what stop, kill and uninstall leave in
+     * StoppedBy, uninstall only until the rest of its work removes the mark. */
     private const string LIMIT_REACHED = "CommandSequenceLengthLimitReached";
     private const string STOPPED_BY_STOP = "stop";
     private const string STOPPED_BY_KILL = "kill";
+    private const string STOPPED_BY_UNINSTALL = "uninstall";
 
     /* The texts of the runtime's messages: {0} is the namespace, or the limit in the crash's text, and {1} the
      * identifier of the admin function resume. A top-level execution is stopped by the limit, or by its queue of
@@ -96,6 +104,7 @@ internal sealed class RuntimeWriter
 
     // Private fields.
     private readonly string _nameSpace;
+    private readonly string _resumeName;
     private readonly int _commandLimit;
     private readonly ConstantPool _constants;
     private readonly MessageTextPlaces _textPlaces;
@@ -111,6 +120,7 @@ internal sealed class RuntimeWriter
     internal RuntimeWriter(string nameSpace, int commandLimit, ConstantPool constants, MessageTextPlaces textPlaces)
     {
         _nameSpace = nameSpace ?? throw new ArgumentNullException(nameof(nameSpace));
+        _resumeName = DatapackNames.GetAdminFunction(nameSpace, DatapackSyntax.ADMIN_RESUME);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(commandLimit, nameof(commandLimit));
         _commandLimit = commandLimit;
         _constants = constants ?? throw new ArgumentNullException(nameof(constants));
@@ -178,6 +188,34 @@ internal sealed class RuntimeWriter
             root))));
     }
 
+    /* One more than the most any of the functions can cost of the command quota, which a top-level execution of
+     * any of them then has whole: one more, as the game stops an execution whose quota is used up while the ends of
+     * its functions are still queued, logging it as stopped by the limit. */
+    private static int GetRaisedQuota(params DatapackFunction[] functions)
+    {
+        CommandQuotaBound Bound = new();
+        long Most = functions.Max(function => Bound.GetMostCost(function) ?? throw new InvalidOperationException(
+            $"\"{function.Origin}\" has no bound of what it costs of the command quota."));
+        return (int)Math.Min(Most + 1, int.MaxValue);
+    }
+
+    /* The rule raised to a quota, but never lowered, as all other code runs under it until what it is raised for
+     * runs: an objective added for the rule's value, "execute if score <holder> <objective> matches ..<quota - 1>
+     * run gamerule max_command_sequence_length <quota>", and the objective removed again. */
+    private static IEnumerable<DatapackCommand> CreateRaising(int quota)
+    {
+        Register Rule = new(RULE_DEBUG_NAME);
+        return new DatapackCommand[]
+        {
+            new ObjectiveAddCommand(Rule),
+            new ExecuteCommand(new StoreScoreClause(StoreKind.Result, Rule), new GameruleCommand(
+                CommandSyntax.RULE_MAX_COMMAND_SEQUENCE_LENGTH, null)),
+            new ExecuteCommand(new ScoreMatchesClause(ExecuteTest.If, Rule, ScoreRange.AtMost(quota - 1)),
+                new GameruleCommand(CommandSyntax.RULE_MAX_COMMAND_SEQUENCE_LENGTH, quota)),
+            new ObjectiveRemoveCommand(Rule)
+        };
+    }
+
 
     // Private methods.
     /* What the program needs prepared before Main runs, by the start function, or by the middle function when the
@@ -224,26 +262,12 @@ internal sealed class RuntimeWriter
         DatapackFunction Crash = new(CRASH_ORIGIN);
         DatapackFunction Cleanup = new(CLEANUP_ORIGIN);
         DatapackFunction Restore = new(RESTORE_ORIGIN, true);
-        DatapackFunction Halt = new(HALT_ORIGIN);
-        DatapackFunction Status = CreateAdmin(DatapackSyntax.ADMIN_STATUS);
-        DatapackFunction Resume = CreateAdmin(DatapackSyntax.ADMIN_RESUME);
-        DatapackFunction Stop = CreateAdmin(DatapackSyntax.ADMIN_STOP);
-        DatapackFunction Kill = CreateAdmin(DatapackSyntax.ADMIN_KILL);
-        DatapackFunction Uninstall = CreateAdmin(DatapackSyntax.ADMIN_UNINSTALL);
         DatapackFunction[] LoadFunctions = { Start, Middle, Raise, End };
-        StoragePlace Stopped = new(_stoppedKey);
-        StoragePlace StoppedBy = new(_stoppedByKey);
-        StoragePlace SavedLimit = new(_savedLimitKey);
-        string ResumeName = DatapackNames.GetAdminFunction(_nameSpace, Resume.AdminName!);
 
         Start.Commands.Add(CreateStoppedCheck(new ReturnValueCommand(0)));
-        Start.Commands.Add(new DataRemoveCommand(Stopped));
-        Start.Commands.Add(new DataRemoveCommand(StoppedBy));
-        Start.Commands.Add(new ExecuteCommand(new ExecuteClause[]
-        {
-            new DataConditionClause(ExecuteTest.Unless, SavedLimit),
-            new StoreStorageClause(StoreKind.Result, SavedLimit, 1)
-        }, new GameruleCommand(CommandSyntax.RULE_MAX_COMMAND_SEQUENCE_LENGTH, null)));
+        Start.Commands.Add(new DataRemoveCommand(new StoragePlace(_stoppedKey)));
+        Start.Commands.Add(new DataRemoveCommand(new StoragePlace(_stoppedByKey)));
+        Start.Commands.Add(CreateSaving());
         Start.Commands.Add(new GameruleCommand(CommandSyntax.RULE_MAX_COMMAND_SEQUENCE_LENGTH, _commandLimit));
         Start.Commands.Add(new ObjectiveRemoveCommand(Flag));
         Start.Commands.Add(new ObjectiveAddCommand(Flag));
@@ -260,7 +284,7 @@ internal sealed class RuntimeWriter
             new FunctionCommand(Crash)));
         End.Commands.Add(new FunctionCommand(Cleanup));
 
-        Crash.Commands.AddRange(SayCommand.CreateLines(Format(CRASH_TEXT, _commandLimit, ResumeName)));
+        Crash.Commands.AddRange(SayCommand.CreateLines(Format(CRASH_TEXT, _commandLimit, _resumeName)));
         Crash.Commands.AddRange(CreateMark(LIMIT_REACHED));
 
         Cleanup.Commands.AddRange(GetRemoval(Registers, uses.StorageRoots));
@@ -270,16 +294,49 @@ internal sealed class RuntimeWriter
         Restore.Commands.Add(new MacroLineCommand(RULE_SET_COST, MacroLinePart.FromText(SetRule),
             MacroLinePart.FromArgument(_savedLimitKey)));
 
-        long EndBound = new CommandQuotaBound().GetMostCost(End) ?? throw new InvalidOperationException("The end "
-            + "of the load operation has no bound of what it costs of the command quota.");
-        int EndQuota = (int)Math.Min(EndBound + 1, int.MaxValue);
         Raise.Commands.Add(CreateStoppedCheck(new ReturnValueCommand(0)));
-        Raise.Commands.Add(new ExecuteCommand(new DataConditionClause(ExecuteTest.If, SavedLimit),
-            new GameruleCommand(CommandSyntax.RULE_MAX_COMMAND_SEQUENCE_LENGTH, EndQuota)));
+        Raise.Commands.Add(new ExecuteCommand(new DataConditionClause(ExecuteTest.If, new StoragePlace(
+            _savedLimitKey)), new GameruleCommand(CommandSyntax.RULE_MAX_COMMAND_SEQUENCE_LENGTH,
+            GetRaisedQuota(End))));
 
-        Halt.Commands.AddRange(LoadFunctions.Select(function => new ScheduleClearCommand(function)));
-        Halt.Commands.AddRange(CreateRestoring(Restore));
-        Halt.Commands.Add(new FunctionCommand(Cleanup));
+        model.Functions.Insert(0, Start);
+        model.Functions.AddRange(new[] { Middle, Raise, End, Crash, Cleanup, Restore });
+        model.LoadFunctions.AddRange(LoadFunctions);
+        WriteAdmin(model, LoadFunctions, Cleanup, Restore);
+    }
+
+    /* The admin functions of a program whose load operation, made of these functions, handles the limit, and the
+     * functions they run and schedule, as the type's comment describes them. */
+    private void WriteAdmin(DatapackModel model, DatapackFunction[] loadFunctions, DatapackFunction cleanup,
+        DatapackFunction restore)
+    {
+        DatapackFunction Status = CreateAdmin(DatapackSyntax.ADMIN_STATUS);
+        DatapackFunction Resume = CreateAdmin(DatapackSyntax.ADMIN_RESUME);
+        DatapackFunction Stop = CreateAdmin(DatapackSyntax.ADMIN_STOP);
+        DatapackFunction Kill = CreateAdmin(DatapackSyntax.ADMIN_KILL);
+        DatapackFunction Uninstall = CreateAdmin(DatapackSyntax.ADMIN_UNINSTALL);
+        DatapackFunction Halt = new(HALT_ORIGIN);
+        DatapackFunction StopFinish = CreateFinish(Stop, restore, cleanup);
+        DatapackFunction KillFinish = CreateFinish(Kill, restore, cleanup);
+        DatapackFunction UninstallFinish = CreateFinish(Uninstall, restore, cleanup);
+        DatapackFunction[] Finishes = { StopFinish, KillFinish, UninstallFinish };
+        StoragePlace Stopped = new(_stoppedKey);
+        StoragePlace StoppedBy = new(_stoppedByKey);
+
+        StopFinish.Commands.AddRange(SayCommand.CreateLines(Format(STOP_TEXT, _nameSpace, _resumeName)));
+        KillFinish.Commands.AddRange(SayCommand.CreateLines(Format(KILL_TEXT, _nameSpace, _resumeName)));
+        UninstallFinish.Commands.Add(new DataRemoveCommand(Stopped));
+        UninstallFinish.Commands.Add(new DataRemoveCommand(StoppedBy));
+        UninstallFinish.Commands.AddRange(SayCommand.CreateLines(Format(UNINSTALL_TEXT, _nameSpace)));
+
+        Halt.Commands.AddRange(loadFunctions.Concat(Finishes).Select(function => new ScheduleClearCommand(
+            function)));
+        Halt.Commands.Add(CreateSaving());
+        Halt.Commands.AddRange(CreateRaising(GetRaisedQuota(Finishes)));
+
+        AddHalting(Stop, STOPPED_BY_STOP, Halt, StopFinish);
+        AddHalting(Kill, STOPPED_BY_KILL, Halt, KillFinish);
+        AddHalting(Uninstall, STOPPED_BY_UNINSTALL, Halt, UninstallFinish);
 
         TextComponentValue StoppedText = new[]
         {
@@ -295,29 +352,50 @@ internal sealed class RuntimeWriter
 
         Resume.Commands.Add(new DataRemoveCommand(Stopped));
         Resume.Commands.Add(new DataRemoveCommand(StoppedBy));
-        Resume.Commands.AddRange(LoadFunctions.Select(function => new ScheduleFunctionCommand(function,
+        Resume.Commands.AddRange(Finishes.Select(function => new ScheduleClearCommand(function)));
+        Resume.Commands.AddRange(loadFunctions.Select(function => new ScheduleFunctionCommand(function,
             NEXT_TICK)));
         Resume.Commands.AddRange(SayCommand.CreateLines(Format(RESUME_TEXT, _nameSpace)));
 
-        Stop.Commands.Add(new FunctionCommand(Halt));
-        Stop.Commands.AddRange(CreateMark(STOPPED_BY_STOP));
-        Stop.Commands.AddRange(SayCommand.CreateLines(Format(STOP_TEXT, _nameSpace, ResumeName)));
-
-        Kill.Commands.Add(new FunctionCommand(Halt));
-        Kill.Commands.AddRange(CreateMark(STOPPED_BY_KILL));
-        Kill.Commands.AddRange(SayCommand.CreateLines(Format(KILL_TEXT, _nameSpace, ResumeName)));
-
-        Uninstall.Commands.Add(new FunctionCommand(Halt));
-        Uninstall.Commands.Add(new DataRemoveCommand(Stopped));
-        Uninstall.Commands.Add(new DataRemoveCommand(StoppedBy));
-        Uninstall.Commands.AddRange(SayCommand.CreateLines(Format(UNINSTALL_TEXT, _nameSpace)));
-
-        model.Functions.Insert(0, Start);
         model.Functions.AddRange(new[]
         {
-            Middle, Raise, End, Crash, Cleanup, Restore, Halt, Status, Resume, Stop, Kill, Uninstall
+            Halt, StopFinish, KillFinish, UninstallFinish, Status, Resume, Stop, Kill, Uninstall
         });
-        model.LoadFunctions.AddRange(LoadFunctions);
+    }
+
+    /* "execute unless data storage <main> SavedMaxSequenceLength store result storage <main>
+     * SavedMaxSequenceLength int 1 run gamerule max_command_sequence_length": the rule saved, unless a run which did
+     * not end left it saved, so that the value kept is the one the world had before any run changed it. */
+    private DatapackCommand CreateSaving()
+    {
+        StoragePlace SavedLimit = new(_savedLimitKey);
+        return new ExecuteCommand(new ExecuteClause[]
+        {
+            new DataConditionClause(ExecuteTest.Unless, SavedLimit),
+            new StoreStorageClause(StoreKind.Result, SavedLimit, 1)
+        }, new GameruleCommand(CommandSyntax.RULE_MAX_COMMAND_SEQUENCE_LENGTH, null));
+    }
+
+    /* The function an admin function which ends the program schedules for the next tick, to do the rest of its work
+     * under the raised rule: the rule restored, and the cleanup run, to which the caller adds what is the admin
+     * function's own. */
+    private DatapackFunction CreateFinish(DatapackFunction admin, DatapackFunction restore, DatapackFunction cleanup)
+    {
+        DatapackFunction Finish = new(ADMIN_ORIGIN_PREFIX + admin.AdminName + FINISH_ORIGIN_SUFFIX);
+        Finish.Commands.AddRange(CreateRestoring(restore));
+        Finish.Commands.Add(new FunctionCommand(cleanup));
+        return Finish;
+    }
+
+    /* What an admin function which ends the program does at once: marks the datapack stopped for good, naming
+     * itself, runs the function which halts the program and raises the rule, and schedules the rest of its work for
+     * the next tick. */
+    private void AddHalting(DatapackFunction admin, string stoppedBy, DatapackFunction halt,
+        DatapackFunction finish)
+    {
+        admin.Commands.AddRange(CreateMark(stoppedBy));
+        admin.Commands.Add(new FunctionCommand(halt));
+        admin.Commands.Add(new ScheduleFunctionCommand(finish, NEXT_TICK));
     }
 
     /* The rule restored from SavedMaxSequenceLength by the macro function, which fails, changing nothing, when

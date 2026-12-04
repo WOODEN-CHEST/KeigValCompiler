@@ -1,4 +1,4 @@
-execute if data storage messages:main {Stopped:"5d5d43c11ccfe362"} run return 0
+execute if data storage messages:main {Stopped:"7730dae750767d09"} run return 0
 scoreboard objectives remove kgvl.messages_1
 scoreboard objectives add kgvl.messages_1 dummy
 scoreboard objectives remove kgvl.messages_2

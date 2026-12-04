@@ -1,4 +1,4 @@
+data modify storage endless:main Stopped set value "250223fcffdb60a4"
+data modify storage endless:main StoppedBy set value "uninstall"
 function endless_main:9
-data remove storage endless:main Stopped
-data remove storage endless:main StoppedBy
-say endless: uninstalled. Nothing of it is left in the world, and its files can be deleted.
+schedule function endless_main:c 1t append

@@ -1,4 +1,4 @@
-execute if data storage longloop:main {Stopped:"a7cf5dd7b2f6b580"} run return 0
+execute if data storage longloop:main {Stopped:"b3e5578d63199367"} run return 0
 data remove storage longloop:main Stopped
 data remove storage longloop:main StoppedBy
 execute unless data storage longloop:main SavedMaxSequenceLength store result storage longloop:main SavedMaxSequenceLength int 1 run gamerule max_command_sequence_length

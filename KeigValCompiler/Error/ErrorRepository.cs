@@ -965,7 +965,8 @@ internal class ErrorRepository
     internal virtual ErrorDefinition ExpectedInferredArrayEnd { get; } = new(14,
         CompilerMessageCategory.Expression,
         $"Expected '{KGVL.CLOSE_SQUARE_BRACKET}' directly after '{KGVL.OPEN_SQUARE_BRACKET}'. " +
-        $"An array written as \"{KGVL.KEYWORD_NEW}[] {{ ... }}\" takes its element type from its " +
+        $"An array written as \"{KGVL.KEYWORD_NEW}[] {KGVL.OPEN_CURLY_BRACKET_IN_MESSAGE} ... " +
+        $"{KGVL.CLOSE_CURLY_BRACKET_IN_MESSAGE}\" takes its element type from its " +
         "values, so no length belongs between the brackets");
 
     internal virtual ErrorDefinition ExpectedArrayLengthEnd { get; } = new(15,

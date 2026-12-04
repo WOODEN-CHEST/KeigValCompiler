@@ -1,4 +1,4 @@
-function fibonacci_main:d
-data modify storage fibonacci:main Stopped set value "829e25cdca5315f8"
+data modify storage fibonacci:main Stopped set value "963110a297b54bf8"
 data modify storage fibonacci:main StoppedBy set value "kill"
-say fibonacci: killed. It stays stopped until "function fibonacci_admin:resume" runs.
+function fibonacci_main:d
+schedule function fibonacci_main:f 1t append

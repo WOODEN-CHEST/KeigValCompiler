@@ -1,4 +1,4 @@
+data modify storage flow:main Stopped set value "f6ea63f19dfe1e67"
+data modify storage flow:main StoppedBy set value "uninstall"
 function flow_main:31
-data remove storage flow:main Stopped
-data remove storage flow:main StoppedBy
-say flow: uninstalled. Nothing of it is left in the world, and its files can be deleted.
+schedule function flow_main:34 1t append

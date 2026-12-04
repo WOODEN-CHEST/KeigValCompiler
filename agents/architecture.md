@@ -245,14 +245,18 @@ After resolution, `Compiler.GenerateDataPack` makes the datapack:
   function `resume`, and sets `Stopped` to the build's identifier and `StoppedBy` to the exception; last it runs the
   cleanup, which removes every objective and every root of the storage the program uses, the mark kept. After the
   program's functions the model holds the middle function, the raising function, the end function, the crash, the
-  cleanup, the restoring macro function and the halt (`schedule clear` of the load tag's four functions, the rule
-  restored, then the cleanup), and then the admin functions: `status` answers the operator with `tellraw @s` and
-  returns 2 when stopped and 0 otherwise, `resume` removes the mark and schedules the load tag's four functions for
-  the next tick in their order, `stop` and `kill` run the halt and leave the mark, `StoppedBy` naming them, and
-  `uninstall` runs the halt and removes the mark. All but `status` `say` what they did, naming the datapack by its
-  namespace and an admin function by its identifier (`DatapackNames.GetAdminFunction`, which the writer names admin
-  functions with too), as text known when compiling: a text longer than one message is several `say` lines
-  (`SayCommand.CreateLines`).
+  cleanup and the restoring macro function, then the halt, a finishing function for each of `stop`, `kill` and
+  `uninstall`, and the admin functions. Those three run under the world's own limit, so each sets the mark at once,
+  `StoppedBy` naming it, runs the halt, and schedules its finishing function for the next tick. The halt clears the
+  schedules of the load tag's four functions and of the finishing functions, saves the rule as the start function
+  does, and raises it to one more than the largest finishing function's bound, never lowering it, since all other code
+  runs under it until the next tick: the rule's value is compared in an objective of its own, added and removed around
+  the comparison. A finishing function restores the rule, runs the cleanup, removes the mark for `uninstall`, and says
+  what was done. `status` answers the operator with `tellraw @s` and returns 2 when stopped and 0 otherwise; `resume`
+  removes the mark, clears the finishing functions' schedules, schedules the load tag's four functions for the next
+  tick in their order, and says so. The texts name the datapack by its namespace and an admin function by its
+  identifier (`DatapackNames.GetAdminFunction`, which the writer names admin functions with too), as text known when
+  compiling: a text longer than one message is several `say` lines (`SayCommand.CreateLines`).
 - The intermediate form, `Generation/Lowered/`, is a tree over registers which keeps the code's control flow, every
   read and write of a register named in it: each `LoweredStatement` names the registers it reads and those it gives a
   value, and a statement holding blocks names only what it does itself. A `LoweredFunction` holds its `PackFunction`,

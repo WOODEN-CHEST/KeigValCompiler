@@ -1,4 +1,4 @@
+data modify storage bound:main Stopped set value "73595bea18bb31fe"
+data modify storage bound:main StoppedBy set value "uninstall"
 function bound_main:9
-data remove storage bound:main Stopped
-data remove storage bound:main StoppedBy
-say bound: uninstalled. Nothing of it is left in the world, and its files can be deleted.
+schedule function bound_main:c 1t append

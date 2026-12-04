@@ -1,4 +1,4 @@
-execute if data storage longloop:main {Stopped:"a7cf5dd7b2f6b580"} run return 0
+execute if data storage longloop:main {Stopped:"b3e5578d63199367"} run return 0
 scoreboard objectives remove kgvl.longloop_1
 scoreboard objectives add kgvl.longloop_1 dummy
 scoreboard objectives remove kgvl.longloop_2

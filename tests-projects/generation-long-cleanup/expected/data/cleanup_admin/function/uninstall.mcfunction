@@ -1,4 +1,4 @@
+data modify storage cleanup:main Stopped set value "b0e861c236ada264"
+data modify storage cleanup:main StoppedBy set value "uninstall"
 function cleanup_main:9
-data remove storage cleanup:main Stopped
-data remove storage cleanup:main StoppedBy
-say cleanup: uninstalled. Nothing of it is left in the world, and its files can be deleted.
+schedule function cleanup_main:c 1t append

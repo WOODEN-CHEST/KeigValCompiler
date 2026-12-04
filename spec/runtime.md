@@ -207,7 +207,8 @@ so a datapack whose code needs no runtime, such as one whose `Main` only sends a
   identifier of its build.
 * `resume` removes the `Stopped` mark (see [exceptions](/spec/exceptions.md)) and starts the datapack at the next tick,
   by scheduling the load operation's functions in their order. A scheduled function runs as a top-level
-  execution of its own, as a function of the load tag does, so no datapack has to be reloaded.
+  execution of its own, as a function of the load tag does, so no datapack has to be reloaded. It also cancels what
+  `stop`, `kill` or `uninstall` left for the next tick.
 * `stop` asks the program to stop, as Ctrl+C asks a console program. The program is told by an event it can handle,
   as C#'s `Console.CancelKeyPress` lets a console program handle Ctrl+C, and when it does not handle it, it stops as
   with `kill`.
@@ -220,9 +221,21 @@ so a datapack whose code needs no runtime, such as one whose `Main` only sends a
 `stop` and `kill` leave the `Stopped` mark, its `StoppedBy` tag holding `stop` or `kill`, so the datapack stays stopped
 through reloads until `resume`.
 
+An operator runs these functions under the world's own command limit, which can be too small for removing the
+datapack's data, so `stop`, `kill` and `uninstall` each do at once only what ends the program, and leave the rest to a
+function they schedule for the next tick, which runs as a top-level execution of its own. At once, each sets the
+`Stopped` mark, its `StoppedBy` tag holding `stop`, `kill` or `uninstall`, clears the schedules of the load operation's
+functions and of what any of the three left for the next tick, saves the command limit as the load operation's start
+does, and raises it to one more than the most the scheduled function can cost, as the function before the load
+operation's end does, unless it is that high already: the limit is never lowered, since all other code in the world
+runs under it until the next tick. The scheduled function restores the limit, removes the datapack's data, and, for
+`uninstall`, the mark. Of `stop`, `kill`, `uninstall` and `resume`, when several run before the next tick, the last one
+run is the one that takes effect.
+
 `status` answers the operator who ran it with `tellraw`, and returns a number for the state, which the server's console
 shows: 2 when the datapack is stopped, 1 while it is running, and 0 when it has ended. The other functions also `say`
-what they did, which every player and the server's log see. A text longer than the 256 characters `say` takes is said
+what they did, which every player and the server's log see: `resume` at once, and `stop`, `kill` and `uninstall` when
+the function they scheduled has done it. A text longer than the 256 characters `say` takes is said
 as several lines, each cut at the last space within 256 characters, or at 256 where there is none. The texts name the
 datapack by its namespace:
 * `status`: `<namespace>: stopped by <what stopped it>, build <identifier>`, or `<namespace>: ended, build

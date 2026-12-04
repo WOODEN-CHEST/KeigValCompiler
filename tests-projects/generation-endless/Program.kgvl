@@ -3,11 +3,11 @@
  * holds the build's identifier, removes another build's mark, saves the game rule max_command_sequence_length unless
  * it is saved already, sets it to 1,000, which the middle function runs with, makes the completion flag's objective
  * and sets the flag to 0. The middle function prepares the program's objectives, then runs Main, which the limit
- * stops, so the flag stays 0. The raising function sets the rule to the most the end function can cost, which the
- * end function runs with: it restores the rule through a macro function, then says the uncaught exception, which
- * names the admin function resume, marks the datapack stopped for good, Stopped holding the build's identifier and
- * StoppedBy the exception, and removes the objectives, but leaves the mark. The admin module holds status, resume,
- * stop, kill and uninstall. */
+ * stops, so the flag stays 0. The raising function sets the rule to one more than the most the end function can
+ * cost, which the end function runs with: it restores the rule through a macro function, then says the uncaught
+ * exception, which names the admin function resume, marks the datapack stopped for good, Stopped holding the build's
+ * identifier and StoppedBy the exception, and removes the objectives, but leaves the mark. The admin module holds
+ * status, resume, stop, kill and uninstall. */
 
 using KGVL.Server;
 

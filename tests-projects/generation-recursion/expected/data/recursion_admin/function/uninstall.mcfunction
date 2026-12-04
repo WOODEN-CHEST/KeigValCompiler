@@ -1,4 +1,4 @@
+data modify storage recursion:main Stopped set value "d45a37eff2f1c411"
+data modify storage recursion:main StoppedBy set value "uninstall"
 function recursion_main:k
-data remove storage recursion:main Stopped
-data remove storage recursion:main StoppedBy
-say recursion: uninstalled. Nothing of it is left in the world, and its files can be deleted.
+schedule function recursion_main:n 1t append

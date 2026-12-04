@@ -1,4 +1,4 @@
+data modify storage fibonacci:main Stopped set value "963110a297b54bf8"
+data modify storage fibonacci:main StoppedBy set value "uninstall"
 function fibonacci_main:d
-data remove storage fibonacci:main Stopped
-data remove storage fibonacci:main StoppedBy
-say fibonacci: uninstalled. Nothing of it is left in the world, and its files can be deleted.
+schedule function fibonacci_main:g 1t append

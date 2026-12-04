@@ -1,4 +1,4 @@
-execute if data storage cleanup:main {Stopped:"1f00adb4026c3218"} run tellraw @s ["","cleanup: stopped by ",{storage:"cleanup:main",nbt:"StoppedBy",interpret:true},", build ","1f00adb4026c3218"]
-execute if data storage cleanup:main {Stopped:"1f00adb4026c3218"} run return 2
-tellraw @s ["","cleanup: ended, build ","1f00adb4026c3218"]
+execute if data storage cleanup:main {Stopped:"b0e861c236ada264"} run tellraw @s ["","cleanup: stopped by ",{storage:"cleanup:main",nbt:"StoppedBy",interpret:true},", build ","b0e861c236ada264"]
+execute if data storage cleanup:main {Stopped:"b0e861c236ada264"} run return 2
+tellraw @s ["","cleanup: ended, build ","b0e861c236ada264"]
 return 0

@@ -1,4 +1,4 @@
-execute if data storage bound:main {Stopped:"cdbc233eca1c4052"} run return 0
+execute if data storage bound:main {Stopped:"73595bea18bb31fe"} run return 0
 scoreboard objectives remove kgvl.bound_1
 scoreboard objectives add kgvl.bound_1 dummy
 scoreboard objectives remove kgvl.bound_2

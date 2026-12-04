@@ -1,4 +1,4 @@
+data modify storage longloop:main Stopped set value "b3e5578d63199367"
+data modify storage longloop:main StoppedBy set value "uninstall"
 function longloop_main:9
-data remove storage longloop:main Stopped
-data remove storage longloop:main StoppedBy
-say longloop: uninstalled. Nothing of it is left in the world, and its files can be deleted.
+schedule function longloop_main:c 1t append

@@ -1,4 +1,4 @@
-execute if data storage bound:main {Stopped:"cdbc233eca1c4052"} run return 0
+execute if data storage bound:main {Stopped:"73595bea18bb31fe"} run return 0
 data remove storage bound:main Stopped
 data remove storage bound:main StoppedBy
 execute unless data storage bound:main SavedMaxSequenceLength store result storage bound:main SavedMaxSequenceLength int 1 run gamerule max_command_sequence_length

@@ -28,7 +28,7 @@ runs again, while the same build stays stopped. The identifier is the first 16 h
 the files the compiler writes, taken in the order of their paths, each as its path, its length and its contents, with
 each place the identifier is written in holding 16 zeros while they are hashed. Beside the mark, the `StoppedBy` tag
 holds what stopped the datapack: the uncaught exception's type, or `stop` or `kill`, the admin function an operator
-ran. The printed message names the
+ran, or `uninstall` until that function has removed the mark too. The printed message names the
 [admin function](/spec/runtime.md#admin-functions) which removes the mark and starts the datapack again,
 `function <namespace>_admin:resume`.
 

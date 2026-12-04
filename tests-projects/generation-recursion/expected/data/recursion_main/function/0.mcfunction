@@ -1,4 +1,4 @@
-execute if data storage recursion:main {Stopped:"60cd5fd8114da4ba"} run return 0
+execute if data storage recursion:main {Stopped:"d45a37eff2f1c411"} run return 0
 data remove storage recursion:main Stopped
 data remove storage recursion:main StoppedBy
 execute unless data storage recursion:main SavedMaxSequenceLength store result storage recursion:main SavedMaxSequenceLength int 1 run gamerule max_command_sequence_length

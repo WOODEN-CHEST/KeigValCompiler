@@ -1,4 +1,4 @@
-execute if data storage recursion:main {Stopped:"60cd5fd8114da4ba"} run return 0
+execute if data storage recursion:main {Stopped:"d45a37eff2f1c411"} run return 0
 scoreboard objectives remove kgvl.recursion_1
 scoreboard objectives add kgvl.recursion_1 dummy
 scoreboard objectives remove kgvl.recursion_2

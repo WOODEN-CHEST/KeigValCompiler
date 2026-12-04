@@ -1,4 +1,4 @@
-execute if data storage cleanup:main {Stopped:"1f00adb4026c3218"} run return 0
+execute if data storage cleanup:main {Stopped:"b0e861c236ada264"} run return 0
 scoreboard objectives remove kgvl.cleanup_1
 scoreboard objectives add kgvl.cleanup_1 dummy
 scoreboard objectives remove kgvl.cleanup_2
